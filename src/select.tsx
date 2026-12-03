@@ -42,13 +42,7 @@ export function Select({
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
-  const [open, setOpen] = useState<{
-    left: number;
-    width: number;
-    top?: number;
-    bottom?: number;
-    maxHeight: number;
-  }>();
+  const [open, setOpen] = useState<ReturnType<typeof position>>();
   const [active, setActive] = useState(selected);
 
   useEffect(() => {
@@ -64,11 +58,18 @@ export function Select({
         close();
     }
     function scroll(event: Event) {
-      if (
-        !(event.target instanceof Node) ||
-        !list.current?.contains(event.target)
-      )
-        close();
+      const button = trigger.current;
+      const target = event.target;
+      if (!button || !(target instanceof Node) || !target.contains(button)) return;
+      if (target instanceof Element) {
+        const clip = target.getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        if (rect.bottom <= clip.top || rect.top >= clip.bottom) {
+          close();
+          return;
+        }
+      }
+      setOpen(position());
     }
     window.addEventListener("pointerdown", outside);
     window.addEventListener("resize", close);
@@ -78,27 +79,36 @@ export function Select({
       window.removeEventListener("resize", close);
       window.removeEventListener("scroll", scroll, true);
     };
-  }, [open]);
+  }, [!!open, menuMinWidth]);
   useEffect(() => {
-    if (open)
-      list.current?.children[active]?.scrollIntoView({ block: "nearest" });
+    const popup = list.current;
+    const option = popup?.children[active];
+    if (!open || !popup || !option) return;
+    const bounds = popup.getBoundingClientRect();
+    const item = option.getBoundingClientRect();
+    if (item.top < bounds.top) popup.scrollTop -= bounds.top - item.top;
+    else if (item.bottom > bounds.bottom) popup.scrollTop += item.bottom - bounds.bottom;
   }, [active, open]);
 
-  function show() {
+  function position() {
     const rect = trigger.current?.getBoundingClientRect();
     if (!rect) return;
     const below = window.innerHeight - rect.bottom - 8;
     const above = rect.top - 8;
     const up = below < 220 && above > below;
     const width = Math.min(window.innerWidth - 16, Math.max(rect.width, menuMinWidth));
-    setOpen({
+    return {
       left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
       width,
       ...(up
         ? { bottom: window.innerHeight - rect.top + 4 }
         : { top: rect.bottom + 4 }),
       maxHeight: Math.min(280, Math.max(32, up ? above : below)),
-    });
+    };
+  }
+
+  function show() {
+    setOpen(position());
     setActive(
       selected >= 0 && !options[selected]?.disabled
         ? selected

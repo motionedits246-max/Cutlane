@@ -1,6 +1,7 @@
 import {
   Eye,
   EyeOff,
+  Headphones,
   Lock,
   Unlock,
   Volume2,
@@ -8,6 +9,7 @@ import {
   Type,
   Sparkles,
   Film,
+  Volume1,
   Music2,
   ChevronUp,
   ChevronDown,
@@ -24,6 +26,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { mediaUrl } from "./desktop";
+import { trimClipEdge } from "./editor-tools";
 import {
   clamp,
   editRange,
@@ -33,7 +36,6 @@ import {
   durationOf,
   endOf,
   roundTime,
-  sliceClip,
   timecode,
   type Asset,
   type Clip,
@@ -56,7 +58,7 @@ type Gesture = {
   clip: Clip;
   x: number;
   y: number;
-  mode: "move" | "head" | "tail";
+  mode: "move" | "head" | "tail" | "fadeIn" | "fadeOut";
   next: Clip;
   before?: string;
   scroll: number;
@@ -75,10 +77,12 @@ type Props = {
   openCompound: (id: string) => void;
   snap: boolean;
   seek: (time: number) => void;
+  scrub: (time: number) => void;
   select: (id: string | null, extend?: boolean) => void;
+  selectMany: (ids: string[]) => void;
   context: (id: string, x: number, y: number) => void;
   change: (old: Clip, next: Clip, before?: string, moving?: boolean) => void;
-  toggleTrack: (id: string, key: "muted" | "locked" | "hidden") => void;
+  toggleTrack: (id: string, key: "muted" | "locked" | "hidden" | "solo") => void;
   reorderTrack: (id: string, direction: number) => void;
   editTrack: (id: string) => void;
   editMarker: (marker: Marker) => void;
@@ -99,7 +103,9 @@ export function Timeline({
   openCompound,
   snap,
   seek,
+  scrub,
   select,
+  selectMany,
   context,
   change,
   toggleTrack,
@@ -114,6 +120,30 @@ export function Timeline({
 }: Props) {
   const range = useMemo(() => editRange(project), [project]);
   const scroller = useRef<HTMLDivElement>(null);
+  const marqueeDrag = useRef<{ pointer: number; x: number; y: number; extend: boolean }>(null);
+  const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number }>();
+
+  function drawMarquee(event: ReactPointerEvent, finish = false) {
+    const initial = marqueeDrag.current;
+    if (!initial || initial.pointer !== event.pointerId) return;
+    const box = { left: Math.min(initial.x, event.clientX), top: Math.min(initial.y, event.clientY),
+      width: Math.abs(initial.x - event.clientX), height: Math.abs(initial.y - event.clientY) };
+    if (!finish) { setMarquee(box); return; }
+    const ids = initial.extend ? new Set(selected) : new Set<string>();
+    if (box.width >= 3 || box.height >= 3) {
+      const nodes = scroller.current?.querySelectorAll<HTMLElement>("[data-box-clip]");
+      for (const node of nodes ?? []) {
+        const rect = node.getBoundingClientRect();
+        if (rect.left < box.left + box.width && rect.right > box.left && rect.top < box.top + box.height && rect.bottom > box.top)
+          ids.add(node.dataset.boxClip!);
+      }
+      selectMany([...ids]);
+    } else {
+      select(null);
+    }
+    marqueeDrag.current = null;
+    setMarquee(undefined);
+  }
   const nextScroll = useRef<number | null>(null);
   useEffect(() => {
     const element = scroller.current;
@@ -193,12 +223,12 @@ export function Timeline({
     if (lane) lane.push(clip);
     else clipsByTrack.set(clip.trackId, [clip]);
   }
-  function seekOn(event: ReactPointerEvent<HTMLElement>) {
+  function seekOn(event: ReactPointerEvent<HTMLElement>, audible = false) {
     const root = scroller.current;
     if (!root) return;
     const bounds = root.querySelector(".ruler")?.getBoundingClientRect();
     if (!bounds) return;
-    seek(
+    (audible ? scrub : seek)(
       roundTime(
         clamp(
           (event.clientX - bounds.left) / pps,
@@ -297,14 +327,10 @@ export function Timeline({
       }
     }
     setSnapAt(guide);
-    let delta = guide === null
+    const delta = guide === null
       ? roundTime(nextTime - before, project.fps)
       : nextTime - before;
-    const minimum = 1 / project.fps;
     const asset = original.assetId ? assets.get(original.assetId) : undefined;
-    const sourceDuration =
-      original.compound?.duration ??
-      (asset?.kind === "image" ? undefined : asset?.duration);
     let preview: Clip;
     if (g.mode === "move") {
       g.before = hit?.closest<HTMLElement>(
@@ -331,30 +357,13 @@ export function Timeline({
         start: Math.max(0, original.start + delta),
         trackId: proposedTrack,
       };
-    } else if (g.mode === "head") {
-      delta = clamp(
-        delta,
-        -Math.min(
-          original.start,
-          sourceDuration !== undefined
-            ? original.source / original.rate
-            : original.start,
-        ),
-        original.length - minimum,
-      );
-      preview = sliceClip(original, delta, original.length - delta);
-      preview.source = Math.max(0, preview.source);
+    } else if (g.mode === "fadeIn" || g.mode === "fadeOut") {
+      const initial = original[g.mode];
+      const length = clamp(roundTime(initial + (g.mode === "fadeIn" ? raw : -raw), project.fps), 0, original.length);
+      preview = { ...original, [g.mode]: length };
+      setSnapAt(null);
     } else {
-      const maxLength =
-        sourceDuration !== undefined
-          ? (sourceDuration - original.source) / original.rate
-          : 1800;
-      const length = clamp(
-        original.length + delta,
-        minimum,
-        Math.max(minimum, maxLength),
-      );
-      preview = sliceClip(original, 0, length);
+      preview = trimClipEdge(original, g.mode, delta, project.fps, asset);
     }
     g.next = preview;
     setGhost({
@@ -410,6 +419,8 @@ export function Timeline({
         aria-label={clip.label}
         aria-pressed={selected.has(clip.id)}
         aria-hidden={floating || undefined}
+        data-media-clip={!floating && clip.assetId ? clip.id : undefined}
+        data-box-clip={floating ? undefined : clip.id}
         data-visual-clip={
           track.kind === "video" && !track.locked && !floating
             ? clip.id
@@ -452,6 +463,14 @@ export function Timeline({
             />
           </>
         )}
+        {!track.locked && !floating && (asset?.audio || track.kind === "audio") && tileWidth >= 36 && <>
+          <div className="fade-handle fade-in" title={`Drag audio fade in · ${clip.fadeIn.toFixed(2)} s`}
+            style={{ left: clamp(clip.fadeIn * pps, 9, tileWidth - 18) }}
+            onPointerDown={(event) => begin(event, clip, track, "fadeIn")}><Volume1 size={9} /></div>
+          <div className="fade-handle fade-out" title={`Drag audio fade out · ${clip.fadeOut.toFixed(2)} s`}
+            style={{ right: clamp(clip.fadeOut * pps, 9, tileWidth - 18) }}
+            onPointerDown={(event) => begin(event, clip, track, "fadeOut")}><Volume1 size={9} /></div>
+        </>}
         {track.kind === "video" && (clip.zoomIn || clip.visualFadeIn || clip.zoomOut || clip.visualFadeOut) ? (
           <span className="clip-animation-marker" title="Clip animation" aria-label="Clip animation">
             <Play size={10} />
@@ -515,11 +534,11 @@ export function Timeline({
             className="ruler"
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture(event.pointerId);
-              if (event.button === 0) seekOn(event);
+              if (event.button === 0) seekOn(event, true);
             }}
             onPointerMove={(event) => {
               if (event.currentTarget.hasPointerCapture(event.pointerId))
-                seekOn(event);
+                seekOn(event, true);
             }}
           >
             {range && (
@@ -575,14 +594,14 @@ export function Timeline({
         {project.tracks.map((track) => {
           const ICON = icons[track.kind];
           return (
-            <div key={track.id} className="timeline-row">
+            <div key={track.id} className="timeline-row" style={track.height ? { height: clamp(track.height, 28, 140), minHeight: 0 } : undefined}>
               <div
                 className={`layer-target ${ghost?.before === track.id ? "drop-target" : ""}`}
                 data-insert-track={track.id}
                 title="Drop here to create a track above"
               />
               <div
-                className="track-head"
+                className={`track-head${track.solo ? " track-solo" : ""}`}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   editTrack(track.id);
@@ -616,6 +635,10 @@ export function Timeline({
                 >
                   {track.muted ? <VolumeX /> : <Volume2 />}
                 </button>
+                <button title={track.solo ? "Clear solo" : "Solo track"} aria-label={`Solo ${track.name}`}
+                  aria-pressed={!!track.solo} onClick={() => toggleTrack(track.id, "solo")}>
+                  <Headphones />
+                </button>
                 <button
                   title={track.hidden ? "Show" : "Hide"}
                   aria-label={track.hidden ? "Show track" : "Hide track"}
@@ -634,15 +657,27 @@ export function Timeline({
               <div
                 className={`track-lane ${track.kind} ${track.hidden ? "hidden-track" : ""} ${ghost?.movedLayer && !ghost.before && ghost.clip.trackId === track.id ? "clip-destination" : ""}`}
                 data-lane={track.id}
+                title="Alt-drag empty space to select multiple clips"
+                style={track.height ? { height: "100%" } : undefined}
                 onPointerDown={(event) => {
                   if (
                     event.button === 0 &&
                     event.target === event.currentTarget
                   ) {
-                    select(null);
-                    seekOn(event);
+                    if (event.altKey) {
+                      marqueeDrag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY,
+                        extend: event.shiftKey || event.ctrlKey || event.metaKey };
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      drawMarquee(event);
+                    } else {
+                      select(null);
+                      seekOn(event);
+                    }
                   }
                 }}
+                onPointerMove={(event) => drawMarquee(event)}
+                onPointerUp={(event) => drawMarquee(event, true)}
+                onLostPointerCapture={() => { marqueeDrag.current = null; setMarquee(undefined); }}
               >
                 {(clipsByTrack.get(track.id) ?? []).map((clip) =>
                   visualClip(clip, track),
@@ -697,6 +732,7 @@ export function Timeline({
           <div className="snap-guide" style={{ left: 132 + snapAt * pps }} />
         )}
       </div>
+      {marquee && createPortal(<div className="timeline-marquee" style={marquee} aria-hidden="true" />, document.body)}
       {ghost?.movedLayer &&
         createPortal(
           <div className="clip-drag-overlay">

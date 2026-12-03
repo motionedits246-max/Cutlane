@@ -2,6 +2,7 @@ import {
   createTrack,
   durationOf,
   endOf,
+  type Asset,
   type Clip,
   type Compound,
   type Project,
@@ -84,6 +85,7 @@ export function changeTimeline(
     width: next.width,
     height: next.height,
     fps: next.fps,
+    matchFirstClip: next.matchFirstClip,
     assets: next.assets,
   };
   const sequence = root.sequences?.find(({ id }) => id === address.sequence);
@@ -173,7 +175,52 @@ export function clearVacatedTracks(before: Project, next: Project) {
   };
 }
 
-export type ClipBundle = { clips: Clip[]; tracks: Track[] };
+function mapClipAssets(clip: Clip, map: (id: string) => string): Clip {
+  return {
+    ...clip,
+    assetId: clip.assetId ? map(clip.assetId) : undefined,
+    compound: clip.compound ? { ...clip.compound, clips: clip.compound.clips.map((child) => mapClipAssets(child, map)) } : undefined,
+    transition: clip.transition?.matteAsset
+      ? { ...clip.transition, matteAsset: map(clip.transition.matteAsset) } : clip.transition,
+    motions: clip.motions?.map((motion) => motion.asset ? { ...motion, asset: map(motion.asset) } : motion),
+    frameInputs: clip.frameInputs && Object.fromEntries(Object.entries(clip.frameInputs).map(([key, input]) =>
+      [key, input.asset ? { ...input, asset: map(input.asset) } : input])),
+  };
+}
+
+export function clipboardMedia(clips: Clip[], assets: Asset[]) {
+  const byId = new Map(assets.map((asset) => [asset.id, asset]));
+  const used = new Set<string>();
+  function include(id: string): string {
+    if (used.has(id)) return id;
+    used.add(id);
+    const original = byId.get(id)?.originalAssetId;
+    if (original) include(original);
+    return id;
+  }
+  for (const clip of clips) mapClipAssets(clip, include);
+  return assets.filter((asset) => used.has(asset.id));
+}
+
+export function resolveClipboardMedia(project: Project, bundle: ClipBundle, makeId: () => string) {
+  const existing = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const ids = new Map<string, string>();
+  for (const asset of bundle.assets ?? []) {
+    const stored = existing.get(asset.id);
+    ids.set(asset.id, stored && stored.path !== asset.path ? makeId() : asset.id);
+  }
+  const resolve = (id: string) => ids.get(id) ?? id;
+  const assets = (bundle.assets ?? []).flatMap((asset): Asset[] => {
+    const id = resolve(asset.id);
+    if (existing.has(id)) return [];
+    return [{ ...asset, id, originalAssetId: asset.originalAssetId ? resolve(asset.originalAssetId) : undefined,
+      organization: asset.organization && { ...asset.organization, binId: undefined } }];
+  });
+  const clips = assets.length ? bundle.clips.map((clip) => mapClipAssets(clip, resolve)) : bundle.clips;
+  return { clips, assets: assets.length ? [...project.assets, ...assets] : project.assets };
+}
+
+export type ClipBundle = { clips: Clip[]; tracks: Track[]; assets?: Asset[] };
 
 export function insertClips(
   project: Project,

@@ -4,13 +4,13 @@ This matrix tracks 204 features and acceptance criteria from Cutlane's editor au
 
 | Area | Available | Partial | Open |
 | --- | ---: | ---: | ---: |
-| 1. Media import and organization | 18 | 2 | 4 |
-| 2. Tracks, layers and timeline editing | 34 | 4 | 8 |
+| 1. Media import and organization | 19 | 2 | 3 |
+| 2. Tracks, layers and timeline editing | 35 | 4 | 7 |
 | 3. Clip properties, canvas and viewer | 26 | 4 | 10 |
 | 4. Keyframes, transitions and effects | 26 | 8 | 6 |
-| 5. Editor completeness, export and performance | 7 | 10 | 13 |
+| 5. Editor completeness, export and performance | 10 | 10 | 10 |
 | 6. Masking and editing workflow details | 21 | 1 | 2 |
-| **Total** | **132** | **29** | **43** |
+| **Total** | **137** | **29** | **38** |
 
 ## 1. Media import and organization
 
@@ -24,7 +24,7 @@ This matrix tracks 204 features and acceptance criteria from Cutlane's editor au
 | 006 | Display compatible and invalid drop zones. | Partial | Targets indicate drop placement. Invalid-drop feedback is limited. |
 | 007 | Cancel a drag with Escape or pointer cancellation. | Available |  |
 | 008 | Let the plus button add an asset without dragging. | Available |  |
-| 009 | Select and double-click an asset to insert it. | Available |  |
+| 009 | Double-click an asset to preview or insert a source range. | Available | Use Add in the Source viewer. |
 | 010 | Place the imported clip at the drop time. | Available |  |
 | 011 | Accept a multi-file picker selection without silently truncating it. | Available |  |
 | 012 | Keep successfully imported files when others fail. | Available |  |
@@ -38,7 +38,7 @@ This matrix tracks 204 features and acceptance criteria from Cutlane's editor au
 | 020 | Support folders, bins and labels. | Open |  |
 | 021 | Add favorites for reusable media. | Open |  |
 | 022 | Import image sequences as a single asset. | Open |  |
-| 023 | Add source preview and source in/out points. | Open |  |
+| 023 | Add source preview and source in/out points. | Available |  |
 | 024 | Import separate audio, image and video selections in one pass. | Available |  |
 
 ## 2. Tracks, layers and timeline editing
@@ -82,7 +82,7 @@ This matrix tracks 204 features and acceptance criteria from Cutlane's editor au
 | 059 | Extract a range and close the gap. | Open |  |
 | 060 | Add slip and slide tools. | Open |  |
 | 061 | Add rolling trim between neighboring clips. | Open |  |
-| 062 | Add insert and overwrite edit modes. | Open |  |
+| 062 | Add insert and overwrite edit modes. | Available |  |
 | 063 | Add track targeting and sync locks. | Open |  |
 | 064 | Pan, zoom and fit the whole timeline. | Available |  |
 | 065 | Add zoom around the playhead and pointer. | Partial | Zoom and Fit work. Cursor-centered zoom is open. |
@@ -187,16 +187,16 @@ This matrix tracks 204 features and acceptance criteria from Cutlane's editor au
 | ID | Feature | Status | Details |
 | --- | --- | --- | --- |
 | 151 | Add automatic caption generation and manual caption editing. | Partial | Manual caption-like text overlays exist. Automated transcription and dedicated caption tracks are open. |
-| 152 | Import and export SRT and VTT captions. | Open |  |
+| 152 | Import and export SRT and VTT captions. | Available |  |
 | 153 | Add editable text style, outlines and backgrounds. | Partial | Text size, color, positioning and presets ship. Outlines and backgrounds are open. |
 | 154 | Add audio peak meters and clipping feedback. | Open |  |
 | 155 | Add pan and stereo routing. | Open |  |
 | 156 | Add normalization, noise reduction and EQ. | Open |  |
 | 157 | Add audio crossfades. | Open |  |
-| 158 | Add audio extraction or detach. | Open |  |
+| 158 | Add audio extraction or detach. | Available |  |
 | 159 | Add a standalone track mixer. | Open |  |
 | 160 | Add reliable draft recovery. | Available |  |
-| 161 | Save portable projects with media collection. | Open |  |
+| 161 | Save portable projects with media collection. | Available |  |
 | 162 | Report offline sources before export. | Partial | The renderer identifies missing clips. Preflight summary is open. |
 | 163 | Support frame-accurate range export. | Available |  |
 | 164 | Add export presets, bitrate and codec controls. | Partial | Resolution and quality presets exist. Manual bitrate and codecs are open. |

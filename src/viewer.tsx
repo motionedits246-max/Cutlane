@@ -103,12 +103,21 @@ function OverlayEffect({ clip, time, width, height, fps, audio }: {
   </>;
 }
 
+export type ViewerZoom = "fit" | "fill" | "100" | "200";
+export type ViewerGuide = "off" | "grid" | "title" | "social";
+export type ViewerBackground = "black" | "checker" | "color";
+
 type Props = {
   project: Project;
   time: number;
   playing: boolean;
+  playbackRate: number;
+  scrubbing?: boolean;
   quality: string;
-  fit: boolean;
+  zoom: ViewerZoom;
+  guide: ViewerGuide;
+  background: ViewerBackground;
+  backgroundColor: string;
   sampleLook?: string;
   selected?: string | null;
   maskEdit?: MaskEdit;
@@ -116,6 +125,7 @@ type Props = {
   onSelect: (id: string) => void;
   onMove: (id: string, change: Partial<Clip>) => void;
   bypassGrade?: boolean;
+  pointPicker?: { clipId: string; choose: (x: number, y: number) => void; cancel: () => void };
   colorPicker?: { clipId: string; choose: (color: string) => void; cancel: () => void };
 };
 
@@ -124,6 +134,8 @@ function Stream({
   asset,
   offset,
   playing,
+  playbackRate,
+  scrubbing,
   audible,
   visible,
   proxy,
@@ -158,6 +170,8 @@ function Stream({
   asset: Asset;
   offset: number;
   playing: boolean;
+  playbackRate: number;
+  scrubbing?: boolean;
   audible: boolean;
   visible: boolean;
   proxy: boolean;
@@ -197,7 +211,8 @@ function Stream({
   const freezeAt = clip.length - freeze;
   const frozen = freeze > 0 && offset >= freezeAt;
   const holding = !splitAudio && (offset < 0 || offset >= clip.length) || frozen;
-  const moving = playing && !holding;
+  const moving = playing && playbackRate > 0 && !holding;
+  const mediaRate = clamp(clip.rate * Math.abs(playbackRate), 0.0625, 16);
   const pose = poseAt(clip, local);
   const scale = pose.scale * animationScale(clip, local);
   const progress = transition
@@ -357,11 +372,11 @@ function Stream({
       Math.max(0, clip.source + sourceTime * clip.rate),
     );
     const drift = Math.abs(element.currentTime - desired);
-    if (force || drift > (moving ? 0.26 : 0.008)) {
+    if (force || drift > (moving && !scrubbing ? 0.26 : 0.008)) {
       if (!element.seeking || force || drift > 0.6)
         element.currentTime = desired;
     }
-    if (element.playbackRate !== clip.rate) element.playbackRate = clip.rate;
+    if (element.playbackRate !== mediaRate) element.playbackRate = mediaRate;
     const fadeIn = Math.max(clip.fadeIn, transition?.centered ? 0 : transition?.duration ?? 0);
     const fadeOut = Math.max(clip.fadeOut, audioTail ?? 0);
     const gain = splitAudio ? 1 : Math.min(
@@ -435,7 +450,7 @@ function Stream({
     maskSize: images.length ? "100% 100%" : undefined,
     maskComposite: images.length > 1 ? "intersect" : undefined,
     filter: !sampling && filters ? filters : undefined,
-    objectFit: clip.fit,
+    objectFit: clip.fit === "stretch" ? "fill" as const : clip.fit,
     visibility: visible ? ("visible" as const) : ("hidden" as const),
   };
   const background = !sampling && visible && effectBackground(clip.effects);
@@ -550,8 +565,13 @@ export function Viewer({
   project,
   time,
   playing,
+  playbackRate,
+  scrubbing,
   quality,
-  fit,
+  zoom,
+  guide,
+  background,
+  backgroundColor,
   sampleLook,
   selected,
   maskEdit,
@@ -560,6 +580,7 @@ export function Viewer({
   onMove,
   bypassGrade,
   colorPicker,
+  pointPicker,
 }: Props) {
   const entries = useMemo(() => renderClips(project), [project]);
   const signal = entries.some(({ clip, track, from, to, cut, outgoingCut }) => {
@@ -601,7 +622,7 @@ export function Viewer({
     entries
       .filter((entry) => (time >= entry.from && time < entry.to || !entry.track.muted && entry.audioWindow
          && time >= entry.audioWindow.from && time < entry.audioWindow.to) &&
-        (!colorPicker || entry.clip.id === colorPicker.clipId))
+        (!colorPicker || entry.clip.id === colorPicker.clipId) && (!pointPicker || entry.clip.id === pointPicker.clipId))
       .map((entry) => [entry.key, entry]),
   );
 
@@ -623,6 +644,11 @@ export function Viewer({
     const bounds = event.currentTarget.getBoundingClientRect();
     const x = (event.clientX - bounds.left) / bounds.width;
     const y = (event.clientY - bounds.top) / bounds.height;
+    if (pointPicker) {
+      event.preventDefault();
+      pointPicker.choose((x - 0.5) * 100, (y - 0.5) * 100);
+      return;
+    }
     if (maskEdit?.draw) return;
     const handle =
       event.target instanceof Element
@@ -757,14 +783,16 @@ export function Viewer({
   }
 
   return (
-    <div className={`viewer-stage ${fit ? "" : "viewer-fill"}`}>
+    <div className={`viewer-stage${zoom === "fill" ? " viewer-fill" : zoom === "fit" ? "" : " viewer-zoomed"}`}>
       <div
-        className={`viewer-canvas ${draft ? "moving" : ""} ${picking ? "picking-chroma" : ""}`}
+        className={`viewer-canvas ${draft ? "moving" : ""} ${picking || pointPicker ? "picking-chroma" : ""}`}
+        data-background={background}
         style={{
           aspectRatio: `${project.width} / ${project.height}`,
-          width: fit
+          backgroundColor: background === "color" ? backgroundColor : undefined,
+          width: zoom === "fit"
             ? `min(100%, calc(var(--stage-height) * ${project.width / project.height}))`
-            : "100%",
+            : zoom === "fill" ? "100%" : `${project.width * Number(zoom) / 100}px`,
         }}
         onPointerDown={startMove}
         onPointerMove={move}
@@ -915,6 +943,8 @@ export function Viewer({
                   asset={asset}
                   offset={offset}
                   playing={playing}
+                  playbackRate={playbackRate}
+                  scrubbing={scrubbing}
                   visible={track.kind === "video" && !track.hidden && time >= entry.from && time < entry.to}
                   audible={!track.muted && asset.audio && (!entry.audioWindow || time >= entry.audioWindow.from && time < entry.audioWindow.to)}
                   splitAudio={!!entry.audioWindow && (offset < 0 || offset >= clip.length)}
@@ -938,6 +968,10 @@ export function Viewer({
           })),
           !!bypassGrade,
         )}
+        {guide !== "off" && !picking && !pointPicker && <div aria-hidden="true" className={`viewer-guide viewer-guide-${guide}`}>
+          {guide === "title" && <><i /><i /></>}
+          {guide === "social" && <i />}
+        </div>}
         {colorPicker && (
           <div className="chroma-picker-guide">
             <div role="status"><Pipette size={14} /> {sampleError || "Click a color in the preview"}</div>
@@ -945,7 +979,13 @@ export function Viewer({
               onClick={colorPicker.cancel} title="Cancel color picking (Esc)">Cancel</button>
           </div>
         )}
-        {maskEdit && !picking && (
+        {pointPicker && (
+          <div className="chroma-picker-guide">
+            <div role="status">Click a detailed point on the subject</div>
+            <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={pointPicker.cancel}>Cancel</button>
+          </div>
+        )}
+        {maskEdit && !picking && !pointPicker && (
           <MaskHandles
             {...maskEdit}
             key={maskEdit.mask.id}

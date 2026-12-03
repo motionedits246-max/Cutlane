@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   List,
   Plus,
+  Pin,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -23,6 +24,7 @@ export type Recent = {
   path: string;
   at: number;
   cover?: string;
+  pinned?: boolean;
 };
 export type HomeTool = "Photo" | "Cutout" | "Motion" | "Color";
 type Destination = "home" | "tools" | "projects";
@@ -34,21 +36,32 @@ const homeTools = [
   { id: "Cutout", label: "Background removal", detail: "Isolate a subject or key out a color", icon: ScanLine, art: "cutout" },
 ] as const;
 
+export function orderedRecent(items: Recent[]) {
+  const pinned = items.filter((item) => item.pinned).sort((a, b) => b.at - a.at);
+  const other = items.filter((item) => !item.pinned).sort((a, b) => b.at - a.at).slice(0, 12);
+  return [...pinned, ...other];
+}
+
+export function storeRecent(items: Recent[]) {
+  const result = orderedRecent(items);
+  try { localStorage.setItem("cutlane.recent", JSON.stringify(result)); } catch { /* Keep the in-memory list. */ }
+  return result;
+}
+
 export function recentProjects(): Recent[] {
   try {
     const items: unknown = JSON.parse(
       localStorage.getItem("cutlane.recent") ?? "[]",
     );
     return Array.isArray(items)
-      ? items
+      ? orderedRecent(items
           .filter(
             (item) =>
               typeof item?.path === "string" &&
               typeof item?.name === "string" &&
               typeof item?.at === "number" &&
               Number.isFinite(item.at),
-          )
-          .slice(0, 12)
+          ))
       : [];
   } catch {
     return [];
@@ -96,6 +109,8 @@ function ProjectTile({
   open,
   title,
   disabled,
+  pinned,
+  pin,
 }: {
   name: string;
   detail: string;
@@ -104,9 +119,12 @@ function ProjectTile({
   open: () => void;
   title?: string;
   disabled: boolean;
+  pinned?: boolean;
+  pin?: () => void;
 }) {
   const [failedCover, setFailedCover] = useState<string>();
   return (
+    <div className="home-project-tile">
     <button
       type="button"
       className={`home-project ${draft ? "home-project-draft" : ""}`}
@@ -136,6 +154,9 @@ function ProjectTile({
         <small>{detail}</small>
       </span>
     </button>
+    {pin && <button type="button" className="home-project-pin" title={pinned ? "Unpin project" : "Pin project"}
+      aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`} aria-pressed={!!pinned} disabled={disabled} onClick={pin}><Pin size={14} /></button>}
+    </div>
   );
 }
 
@@ -148,6 +169,7 @@ export function Dashboard({
   create,
   open,
   openRecent,
+  pinRecent,
   restore,
   continueEdit,
   settings,
@@ -162,6 +184,7 @@ export function Dashboard({
   create: () => void;
   open: () => void;
   openRecent: (path: string) => void;
+  pinRecent: (path: string) => void;
   restore: () => void;
   continueEdit: () => void;
   settings: () => void;
@@ -388,10 +411,12 @@ export function Dashboard({
                     <ProjectTile
                       key={item.path}
                       name={item.name}
-                      detail={new Date(item.at).toLocaleDateString()}
+                      detail={new Date(item.at).toLocaleString()}
                       title={item.path}
                       cover={item.cover}
                       open={() => openRecent(item.path)}
+                      pinned={item.pinned}
+                      pin={() => pinRecent(item.path)}
                       disabled={!!busy}
                     />
                   ))}

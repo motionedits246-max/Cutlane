@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
+import type { EditRange } from "./model";
+
 export type Payload =
-  | { kind: "media"; id: string; label: string }
+  | { kind: "media"; id: string; label: string; range?: EditRange }
   | { kind: "effect"; id: string; label: string; look: boolean }
   | { kind: "text"; id: string; label: string }
   | { kind: "transition"; id: string; cut: boolean; label: string };
@@ -41,7 +43,7 @@ export function useLibraryDrag(
       activeTarget.current = element;
       element?.classList.add("drop-target");
     }
-    function hit(x: number, y: number, item: Payload) {
+    function hit(x: number, y: number, item: Payload, alt: boolean) {
       const under = document.elementFromPoint(x, y);
       if (!under?.closest(".timeline-scroll")) return null;
       if (item.kind === "effect" && item.look)
@@ -64,6 +66,10 @@ export function useLibraryDrag(
         });
         return nearest;
       }
+      if (item.kind === "media" && alt) {
+        const target = under.closest<HTMLElement>("[data-media-clip]");
+        if (target) return target;
+      }
       return under.closest<HTMLElement>("[data-insert-track], [data-lane]");
     }
     function move(event: globalThis.PointerEvent) {
@@ -75,7 +81,7 @@ export function useLibraryDrag(
       )
         return;
       dragged.current = true;
-      updateTarget(hit(event.clientX, event.clientY, start.item));
+      updateTarget(hit(event.clientX, event.clientY, start.item, event.altKey));
       setPreview({ item: start.item, x: event.clientX, y: event.clientY });
     }
     function cancel() {
@@ -87,7 +93,7 @@ export function useLibraryDrag(
       const start = pending.current;
       if (!start || event.pointerId !== start.pointer) return;
       const target = dragged.current
-        ? hit(event.clientX, event.clientY, start.item)
+        ? hit(event.clientX, event.clientY, start.item, event.altKey)
         : null;
       if (target)
         callback.current(start.item, {
@@ -96,7 +102,7 @@ export function useLibraryDrag(
           alt: event.altKey,
           track: target.dataset.lane,
           before: target.dataset.insertTrack,
-          clip: target.dataset.visualClip ?? target.dataset.join,
+          clip: target.dataset.mediaClip ?? target.dataset.visualClip ?? target.dataset.join,
         });
       cancel();
     }

@@ -759,3 +759,99 @@ fn titles_sharpen_and_fade_in_each_line_on_schedule() {
     assert_eq!(bright(&first_line, 124, 160), 0);
     assert!(bright(&all_lines, 124, 160) > 20);
 }
+
+#[test]
+fn renders_aspect_ratio_outputs_and_preserves_an_existing_file() {
+    use media::export_with_title_frames;
+    use std::collections::HashMap;
+
+    let work = tempfile::tempdir().unwrap();
+    let tools = Ffmpeg::locate(None);
+    let source = work.path().join("source.png");
+    assert!(media::quiet_cmd(&tools.ffmpeg)
+        .args(["-v", "error", "-f", "lavfi", "-i", "color=red:s=320x240", "-frames:v", "1", "-threads", "1"])
+        .arg(&source).status().unwrap().success());
+    let asset = tools.probe(&source, "source".into(), work.path()).unwrap();
+    let mut project: Project = serde_json::from_value(json!({
+        "version": 1, "name": "Aspect ratios", "width": 960, "height": 540, "fps": 24,
+        "assets": [asset], "tracks": [track("picture", "video")],
+        "clips": [clip("sample", "picture", "source", 0.0, 0.5)]
+    })).unwrap();
+    let stop = AtomicBool::new(false);
+    let frames = HashMap::new();
+    for (name, width, height) in [("16x9", 960, 540), ("9x16", 540, 960), ("1x1", 540, 540)] {
+        (project.width, project.height) = (width, height);
+        let path = work.path().join(format!("{name}.mp4"));
+        export_with_title_frames(&tools, &project, &path, "fast", None, &frames, &stop, false, |_| {}).unwrap();
+        let rendered = tools.probe(&path, name.into(), work.path()).unwrap();
+        assert_eq!((rendered.width, rendered.height), (width, height));
+        assert!((rendered.duration - 0.5).abs() < 0.09);
+    }
+    let existing = work.path().join("existing.mp4");
+    std::fs::write(&existing, b"existing contents").unwrap();
+    assert!(export_with_title_frames(&tools, &project, &existing, "fast", None, &frames, &stop, false, |_| {}).is_err());
+    assert_eq!(std::fs::read(&existing).unwrap(), b"existing contents");
+}
+
+#[test]
+fn delivery_formats_encode_the_requested_streams() {
+    use media::{export_with_options, ExportFormat, ExportOptions, ExportRange};
+    use std::collections::HashMap;
+
+    let work = tempfile::tempdir().unwrap();
+    let tools = Ffmpeg::locate(None);
+    let source = work.path().join("colors.mkv");
+    assert!(media::quiet_cmd(&tools.ffmpeg)
+        .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=1",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "ffv1", "-c:a", "pcm_s16le"])
+        .arg(&source).status().unwrap().success());
+    let asset = tools.probe(&source, "source".into(), work.path()).unwrap();
+    let project: Project = serde_json::from_value(json!({
+        "version": 1, "name": "Delivery", "width": 320, "height": 240, "fps": 24,
+        "assets": [asset], "tracks": [track("picture", "video")],
+        "clips": [clip("sample", "picture", "source", 0.0, 1.0)]
+    })).unwrap();
+    let stop = AtomicBool::new(false);
+    let frames = HashMap::new();
+    let range = Some(ExportRange { start: 0.25, end: 0.75 });
+    let encoder_list = media::quiet_cmd(&tools.ffmpeg).args(["-hide_banner", "-encoders"]).output().unwrap();
+    let has_encoder = |id| String::from_utf8_lossy(&encoder_list.stdout).lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(id));
+
+    for (format, video, audio, encoder) in [
+        (ExportFormat::H264, Some("h264"), Some("aac"), None),
+        (ExportFormat::Hevc, Some("hevc"), Some("aac"), Some("libx265")),
+        (ExportFormat::Webm, Some("vp9"), Some("opus"), None),
+        (ExportFormat::Gif, Some("gif"), None, None),
+        (ExportFormat::Webp, Some("webp"), None, None),
+        (ExportFormat::Apng, Some("apng"), None, None),
+        (ExportFormat::Png, Some("png"), None, None),
+        (ExportFormat::Jpg, Some("mjpeg"), None, None),
+        (ExportFormat::Mp3, None, Some("mp3"), None),
+        (ExportFormat::Wav, None, Some("pcm_s16le"), None),
+    ] {
+        if encoder.is_some_and(|encoder| !has_encoder(encoder)) { continue; }
+        let path = work.path().join(format!("{}.{}", format.label(), format.extension()));
+        let options = ExportOptions { format, bitrate: video.filter(|_| format.video()).map(|_| 600), legacy_fallback: false };
+        export_with_options(&tools, &project, &path, "fast", range, &frames, &stop, false, options, |_| {})
+            .unwrap_or_else(|error| panic!("{}: {error}", format.label()));
+        if matches!(format, ExportFormat::Webp) {
+            let file = std::fs::read(path).unwrap();
+            assert_eq!(&file[8..12], b"WEBP");
+            assert!(file.windows(4).filter(|bytes| *bytes == b"ANMF").count() > 1);
+            continue;
+        }
+        let probe = media::quiet_cmd(&tools.ffprobe)
+            .args(["-v", "error", "-show_entries", "stream=codec_name,codec_type,r_frame_rate", "-of", "json"])
+            .arg(path).output().unwrap();
+        assert!(probe.status.success());
+        let metadata: Value = serde_json::from_slice(&probe.stdout).unwrap();
+        let streams = metadata["streams"].as_array().unwrap();
+        let stream = |kind| streams.iter().find(|stream| stream["codec_type"] == kind);
+        assert_eq!(stream("video").and_then(|stream| stream["codec_name"].as_str()), video);
+        assert_eq!(stream("audio").and_then(|stream| stream["codec_name"].as_str()), audio);
+        if format.video() { assert_eq!(stream("video").unwrap()["r_frame_rate"], "24/1"); }
+    }
+    assert!(ExportFormat::Mp3.validate_bitrate(Some(600)).is_err());
+    assert!(ExportFormat::H264.validate_bitrate(Some(0)).is_err());
+}

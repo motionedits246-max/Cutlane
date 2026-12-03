@@ -34,6 +34,25 @@ type Result<T> = std::result::Result<T, String>;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AssetOrganization {
+    pub bin_id: Option<String>,
+    pub favorite: Option<bool>,
+    pub rating: Option<u8>,
+    pub label: Option<String>,
+    pub added_at: Option<u64>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaBin {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Asset {
     pub id: String,
     pub name: String,
@@ -43,6 +62,16 @@ pub struct Asset {
     pub width: u32,
     pub height: u32,
     pub audio: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video_codec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio_codec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channels: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) bytes: Option<u64>,
     pub poster: Option<PathBuf>,
     pub proxy: Option<PathBuf>,
     pub peaks: Option<Vec<f32>>,
@@ -54,6 +83,8 @@ pub struct Asset {
     pub alpha_video: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_asset_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<AssetOrganization>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -64,6 +95,10 @@ pub struct Track {
     pub muted: bool,
     pub hidden: bool,
     pub locked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub solo: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -201,6 +236,8 @@ pub struct Clip {
     pub flip_y: Option<bool>,
     pub crop: Option<f64>,
     pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub caption: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word_timing: Option<Vec<CaptionWord>>,
     pub text_box: Option<bool>,
@@ -301,13 +338,16 @@ fn render_layers<'a>(
                 .or_insert(length);
         }
     }
+    let picture_solo = tracks.iter().any(|track| track.kind != "audio" && track.solo && !track.hidden);
+    let audio_solo = tracks.iter().any(|track| track.kind == "audio" && track.solo && !track.muted);
     for track in tracks.iter().rev() {
         let Some(mut entries) = by_track.remove(track.id.as_str()) else {
             continue;
         };
         entries.sort_by(|a, b| a.start.total_cmp(&b.start));
-        let hidden = hidden || track.hidden;
-        let muted = muted || track.muted;
+        let excluded = track.kind != "audio" && picture_solo && !track.solo;
+        let hidden = hidden || track.hidden || excluded;
+        let muted = muted || track.muted || excluded || (audio_solo && (track.kind != "audio" || !track.solo));
         for clip in entries {
             let start = clip.start + shift;
             let cut = cuts.get(clip.id.as_str()).copied();
@@ -394,6 +434,9 @@ pub struct ExportRange {
 }
 
 #[derive(Deserialize, Serialize)]
+pub struct AutomationEdit { pub id: String, pub action: String, pub clip: String }
+
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub version: u32,
@@ -401,10 +444,16 @@ pub struct Project {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub match_first_clip: bool,
     #[serde(default)]
     pub reduce_text_motion: bool,
     #[serde(default)]
     pub reduce_clip_motion: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub automation_edits: Vec<AutomationEdit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bins: Vec<MediaBin>,
     pub assets: Vec<Asset>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sequences: Vec<Sequence>,
@@ -508,9 +557,10 @@ impl Ffmpeg {
         let video = streams
             .iter()
             .find(|v| v["codec_type"] == "video" && v["disposition"]["attached_pic"] != 1);
-        let audio = streams.iter().any(|v| v["codec_type"] == "audio");
+        let audio_stream = streams.iter().find(|v| v["codec_type"] == "audio");
+        let audio = audio_stream.is_some();
         let image = path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
-            ["jpg", "jpeg", "png", "webp", "bmp", "tiff"]
+            ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"]
                 .contains(&ext.to_ascii_lowercase().as_str())
         });
         let kind = if image {
@@ -556,6 +606,13 @@ impl Ffmpeg {
         };
         let (peaks, beats, signal) = audio.then(|| self.waveform(path, duration)).flatten()
             .map_or((None, None, None), |(peaks, beats, signal)| (Some(peaks), Some(beats), signal));
+        let fps = video.filter(|_| !image).and_then(|stream| {
+            ["avg_frame_rate", "r_frame_rate"].into_iter().find_map(|key| {
+                let (numerator, denominator) = stream[key].as_str()?.split_once('/')?;
+                let value = numerator.parse::<f64>().ok()? / denominator.parse::<f64>().ok()?;
+                (value.is_finite() && value > 0.0).then_some(value)
+            })
+        });
         Ok(Asset {
             id,
             name: path
@@ -569,6 +626,11 @@ impl Ffmpeg {
             width: video.and_then(|v| v["width"].as_u64()).unwrap_or(0) as u32,
             height: video.and_then(|v| v["height"].as_u64()).unwrap_or(0) as u32,
             audio,
+            fps,
+            video_codec: video.and_then(|v| v["codec_name"].as_str()).map(str::to_owned),
+            audio_codec: audio_stream.and_then(|v| v["codec_name"].as_str()).map(str::to_owned),
+            channels: audio_stream.and_then(|v| v["channels"].as_u64()),
+            bytes: fs::metadata(path).ok().map(|metadata| metadata.len()),
             poster,
             proxy: None,
             peaks,
@@ -576,6 +638,7 @@ impl Ffmpeg {
             signal,
             alpha_video: false,
             original_asset_id: None,
+            organization: None,
         })
     }
 
@@ -593,13 +656,16 @@ impl Ffmpeg {
     }
 
     pub fn encoders(&self) -> Result<Vec<&'static str>> {
+        self.available_encoders(&["libx264", "libopenh264", "h264_mf", "mpeg4"])
+    }
+
+    fn available_encoders(&self, candidates: &[&'static str]) -> Result<Vec<&'static str>> {
         let output = quiet_cmd(&self.ffmpeg)
             .args(["-hide_banner", "-encoders"])
             .output()
             .map_err(missing_tool)?;
         let text = String::from_utf8_lossy(&output.stdout);
-        Ok(["libx264", "libopenh264", "h264_mf", "mpeg4"]
-            .into_iter()
+        Ok(candidates.iter().copied()
             .filter(|codec| {
                 text.lines()
                     .any(|line| line.split_whitespace().nth(1) == Some(*codec))
@@ -1120,6 +1186,150 @@ fn overlay_program(
     Ok(())
 }
 
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFormat {
+    #[default]
+    H264,
+    Hevc,
+    Webm,
+    Gif,
+    Webp,
+    Apng,
+    Png,
+    Jpg,
+    Mp3,
+    Wav,
+}
+
+impl ExportFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::H264 | Self::Hevc => "mp4",
+            Self::Webm => "webm",
+            Self::Gif => "gif",
+            Self::Webp => "webp",
+            Self::Apng => "apng",
+            Self::Png => "png",
+            Self::Jpg => "jpg",
+            Self::Mp3 => "mp3",
+            Self::Wav => "wav",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::H264 => "MP4 (H.264)",
+            Self::Hevc => "MP4 (H.265)",
+            Self::Webm => "WebM (VP9)",
+            Self::Gif => "Animated GIF",
+            Self::Webp => "Animated WebP",
+            Self::Apng => "Animated PNG",
+            Self::Png => "PNG still frame",
+            Self::Jpg => "JPEG still frame",
+            Self::Mp3 => "MP3 audio",
+            Self::Wav => "WAV audio",
+        }
+    }
+
+    pub fn picture(self) -> bool {
+        !matches!(self, Self::Mp3 | Self::Wav)
+    }
+
+    pub fn video(self) -> bool {
+        matches!(self, Self::H264 | Self::Hevc | Self::Webm)
+    }
+
+    fn sound(self) -> bool {
+        self.video() || !self.picture()
+    }
+
+    pub fn validate_bitrate(self, bitrate: Option<u32>) -> Result<()> {
+        if bitrate.is_some_and(|rate| !self.video() || !(100..=100_000).contains(&rate)) {
+            return Err("Choose a video bitrate between 100 and 100,000 kb/s.".into());
+        }
+        Ok(())
+    }
+
+    fn encoders(self, legacy_fallback: bool) -> &'static [&'static str] {
+        match self {
+            Self::H264 if legacy_fallback => &["h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264", "h264_mf", "mpeg4"],
+            Self::H264 => &["h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264", "h264_mf"],
+            Self::Hevc => &["hevc_nvenc", "hevc_qsv", "hevc_amf", "libx265", "hevc_mf"],
+            Self::Webm => &["vp9_qsv", "libvpx-vp9"],
+            Self::Gif => &["gif"],
+            Self::Webp => &["libwebp_anim"],
+            Self::Apng => &["apng"],
+            Self::Png => &["png"],
+            Self::Jpg => &["mjpeg"],
+            Self::Mp3 => &["libmp3lame"],
+            Self::Wav => &["pcm_s16le"],
+        }
+    }
+
+    fn configure(self, command: &mut Command, codec: &str, quality: &str, bitrate: Option<u32>) {
+        if self.picture() {
+            command.args(["-map", "[vout]", "-c:v", codec]);
+        }
+        if self.sound() {
+            command.args(["-map", "[aout]"]);
+        }
+        if self.video() {
+            command.args(["-pix_fmt", "yuv420p"]);
+            if let Some(bitrate) = bitrate {
+                command.args(["-b:v", &format!("{bitrate}k")]);
+                if matches!(codec, "libx264" | "libx265") {
+                    command.args(["-preset", "veryfast"]);
+                }
+            } else if matches!(codec, "libx265" | "libvpx-vp9") {
+                let factor = match quality { "fast" => "32", "high" => "20", _ => "26" };
+                command.args(["-crf", factor]);
+                if codec == "libx265" {
+                    command.args(["-preset", "veryfast", "-x265-params", "pools=2:log-level=error"]);
+                } else {
+                    command.args(["-b:v", "0", "-cpu-used", "4"]);
+                }
+            } else {
+                if !matches!(codec, "libx264" | "mpeg4") {
+                    let rate = match quality { "fast" => "4000k", "high" => "14000k", _ => "8000k" };
+                    command.args(["-b:v", rate]);
+                }
+                set_codec_options(command, codec, quality);
+            }
+            if codec == "hevc_mf" || (codec == "h264_mf" && bitrate.is_some()) {
+                command.args(["-hw_encoding", "0"]);
+            }
+        }
+        match self {
+            Self::H264 | Self::Hevc => {
+                command.args(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]);
+                if matches!(self, Self::Hevc) { command.args(["-tag:v", "hvc1"]); }
+            }
+            Self::Webm => { command.args(["-c:a", "libopus", "-b:a", "128k"]); }
+            Self::Gif => { command.args(["-loop", "0"]); }
+            Self::Webp => {
+                let value = match quality { "fast" => "63", "high" => "92", _ => "80" };
+                command.args(["-loop", "0", "-quality", value]);
+            }
+            Self::Apng => { command.args(["-plays", "0", "-f", "apng"]); }
+            Self::Png => { command.args(["-frames:v", "1", "-update", "1"]); }
+            Self::Jpg => { command.args(["-frames:v", "1", "-update", "1", "-q:v", "2"]); }
+            Self::Mp3 => {
+                let rate = match quality { "fast" => "128k", "high" => "320k", _ => "192k" };
+                command.args(["-c:a", codec, "-b:a", rate]);
+            }
+            Self::Wav => { command.args(["-c:a", codec, "-ar", "48000", "-ac", "2"]); }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ExportOptions {
+    pub format: ExportFormat,
+    pub bitrate: Option<u32>,
+    pub legacy_fallback: bool,
+}
+
 struct Graph {
     inputs: Vec<(PathBuf, InputMode)>,
     pub filters: String,
@@ -1128,7 +1338,7 @@ struct Graph {
 
 impl Graph {
     fn build(project: &Project, work: &Path, range: Option<ExportRange>,
-        title_frames: &HashMap<usize, PreparedTitle>) -> Result<Self> {
+        title_frames: &HashMap<usize, PreparedTitle>, format: ExportFormat) -> Result<Self> {
         project.validate()?;
         let duration = project.duration();
         if duration <= 0.0 {
@@ -1136,9 +1346,10 @@ impl Graph {
         }
         let (w, h, fps) = (project.width, project.height, project.fps);
         let assets: HashMap<_, _> = project.assets.iter().map(|a| (a.id.as_str(), a)).collect();
-        let mut graph = vec![format!(
-            "color=c=black:s={w}x{h}:r={fps}:d={duration:.6}[base]"
-        )];
+        let mut graph = Vec::new();
+        if format.picture() {
+            graph.push(format!("color=c=black:s={w}x{h}:r={fps}:d={duration:.6}[base]"));
+        }
         let mut inputs = vec![];
         let mut audio = vec![];
         let mut previous = "base".to_owned();
@@ -1173,22 +1384,24 @@ impl Graph {
                 window,
                 groups: target_groups,
             } = layer;
-            let prefix = groups
-                .iter()
-                .zip(&target_groups)
-                .take_while(|((open, _), target)| std::ptr::eq(open.clip, target.clip))
-                .count();
-            close_groups(&mut graph, &mut previous, &mut groups, prefix, i);
-            for (depth, &group) in target_groups.iter().enumerate().skip(prefix) {
-                let tag = format!("group_{i}_{depth}");
-                graph.push(format!(
-                    "color=c=black@0:s={w}x{h}:r={fps}:d={duration:.6},format=rgba[{tag}]"
-                ));
-                groups.push((group, std::mem::replace(&mut previous, tag)));
+            if format.picture() {
+                let prefix = groups
+                    .iter()
+                    .zip(&target_groups)
+                    .take_while(|((open, _), target)| std::ptr::eq(open.clip, target.clip))
+                    .count();
+                close_groups(&mut graph, &mut previous, &mut groups, prefix, i);
+                for (depth, &group) in target_groups.iter().enumerate().skip(prefix) {
+                    let tag = format!("group_{i}_{depth}");
+                    graph.push(format!(
+                        "color=c=black@0:s={w}x{h}:r={fps}:d={duration:.6},format=rgba[{tag}]"
+                    ));
+                    groups.push((group, std::mem::replace(&mut previous, tag)));
+                }
             }
             let (length, source, rate) = (clip.length, clip.source, clip.rate);
             let enable = format!("gte(t,{from:.6})*lt(t,{to:.6})");
-            if track.kind == "text" && !hidden {
+            if format.picture() && track.kind == "text" && !hidden {
                 let text = clip.text.as_deref().unwrap_or(&clip.label);
                 if text.trim().is_empty() {
                     continue;
@@ -1390,7 +1603,7 @@ impl Graph {
                 previous = format!("stage{i}");
                 continue;
             }
-            if track.kind == "effect" && !hidden {
+            if format.picture() && track.kind == "effect" && !hidden {
                 let clock = VisualClock { sources:&active_audio,start:from,span:to-from,zero:0.0 };
                 previous = render_effects(&mut graph, previous, &format!("effect{i}"), &clip.look, &clip.effects, Some(&enable), &clock);
                 overlay_program(&mut graph, &mut inputs, &mut previous, i, fps, program, range, title_frames)?;
@@ -1403,7 +1616,7 @@ impl Graph {
             else {
                 continue;
             };
-            let render_video = track.kind == "video" && asset.kind != "audio" && !hidden;
+            let render_video = format.picture() && track.kind == "video" && asset.kind != "audio" && !hidden;
             let incoming_edit = transition.as_ref().and_then(|cut| library_cuts::edit(&cut.kind).map(|action| (cut, action)));
             let outgoing_edit = outgoing_cut.as_ref().and_then(|cut| library_cuts::edit(&cut.kind).map(|action| (cut, action)));
             let lead = incoming_edit.filter(|(_, action)| matches!(*action, "lead" | "bridge"))
@@ -1418,7 +1631,7 @@ impl Graph {
             let audio_from = if lead > 0.0 { audio_base.max(window.0) } else { from.max(start) };
             let audio_to = if follow > 0.0 { (start + length + follow).min(window.1) } else { to.min(start + length - freeze) };
             let render_audio =
-                asset.audio && !muted && clip.volume > 0.0 && audio_to > audio_from;
+                format.sound() && asset.audio && !muted && clip.volume > 0.0 && audio_to > audio_from;
             if !render_video && !render_audio {
                 continue;
             }
@@ -1457,9 +1670,11 @@ impl Graph {
                 } else {
                     "decrease"
                 };
-                edits.push(format!(
-                    "scale={w}:{h}:force_original_aspect_ratio={ratio}:force_divisible_by=2"
-                ));
+                edits.push(if clip.fit == "stretch" {
+                    format!("scale={w}:{h}")
+                } else {
+                    format!("scale={w}:{h}:force_original_aspect_ratio={ratio}:force_divisible_by=2")
+                });
                 if clip.fit == "cover" {
                     edits.push(format!("crop={w}:{h}"));
                 }
@@ -1791,12 +2006,22 @@ impl Graph {
         } else {
             (String::new(), String::new(), duration)
         };
-        graph.push(format!("[{previous}]{video_trim}format=yuv420p[vout]"));
-        if audio.is_empty() {
+        match format {
+            ExportFormat::Gif => {
+                graph.push(format!("[{previous}]{video_trim}format=rgb24,split[giff][palf]"));
+                graph.push("[palf]palettegen=stats_mode=single[pal]".into());
+                graph.push("[giff][pal]paletteuse=new=1[vout]".into());
+            }
+            ExportFormat::Apng | ExportFormat::Png => graph.push(format!("[{previous}]{video_trim}format=rgb24[vout]")),
+            ExportFormat::Jpg => graph.push(format!("[{previous}]{video_trim}format=yuvj444p[vout]")),
+            _ if format.picture() => graph.push(format!("[{previous}]{video_trim}format=yuv420p[vout]")),
+            _ => {}
+        }
+        if format.sound() && audio.is_empty() {
             graph.push(format!(
                 "anullsrc=r=48000:cl=stereo,atrim=duration={duration:.6}{audio_trim}[aout]"
             ));
-        } else {
+        } else if format.sound() {
             graph.push(format!("{}amix=inputs={}:duration=longest:normalize=0,alimiter=limit=.95:latency=1,apad,atrim=duration={duration:.6}{audio_trim}[aout]",
                 audio.join(""), audio.len()));
         }
@@ -1875,10 +2100,42 @@ pub fn export_with_titles(
     stop: &std::sync::atomic::AtomicBool,
     report: impl Fn(f64),
 ) -> Result<String> {
+    export_with_title_frames(tools, project, output, quality, range, title_frames, stop, true, report)
+}
+
+pub fn export_with_title_frames(
+    tools: &Ffmpeg,
+    project: &Project,
+    output: &Path,
+    quality: &str,
+    range: Option<ExportRange>,
+    title_frames: &HashMap<usize, PreparedTitle>,
+    stop: &std::sync::atomic::AtomicBool,
+    overwrite: bool,
+    report: impl Fn(f64),
+) -> Result<String> {
+    export_with_options(tools, project, output, quality, range, title_frames, stop, overwrite,
+        ExportOptions { legacy_fallback: true, ..ExportOptions::default() }, report)
+}
+
+pub fn export_with_options(
+    tools: &Ffmpeg,
+    project: &Project,
+    output: &Path,
+    quality: &str,
+    range: Option<ExportRange>,
+    title_frames: &HashMap<usize, PreparedTitle>,
+    stop: &std::sync::atomic::AtomicBool,
+    overwrite: bool,
+    options: ExportOptions,
+    report: impl Fn(f64),
+) -> Result<String> {
     use std::io::{BufRead, BufReader};
     use std::sync::{atomic::Ordering, mpsc};
     use std::time::Duration;
 
+    let format = options.format;
+    format.validate_bitrate(options.bitrate)?;
     let folder = output.parent().ok_or("Choose an output directory.")?;
     if project.assets.iter().any(|a| {
         a.path == output
@@ -1890,16 +2147,16 @@ pub fn export_with_titles(
         return Err("Choose a different file name to preserve your source media.".into());
     }
     let work = tempfile::tempdir().map_err(str_error)?;
-    let graph = Graph::build(project, work.path(), range, title_frames)?;
+    let graph = Graph::build(project, work.path(), range, title_frames, format)?;
     fs::write(work.path().join("timeline.ffgraph"), &graph.filters).map_err(str_error)?;
     let pending = tempfile::Builder::new()
-        .suffix(".mp4")
+        .suffix(&format!(".{}", format.extension()))
         .tempfile_in(folder)
         .map_err(str_error)?
         .into_temp_path();
     let output_path: &Path = pending.as_ref();
-    let encoders = tools.encoders()?;
-    let mut last_error = "FFmpeg has no supported video encoder.".to_owned();
+    let encoders = tools.available_encoders(format.encoders(options.legacy_fallback))?;
+    let mut last_error = format!("FFmpeg has no available encoder for {}.", format.label());
     for codec in encoders {
         if stop.load(Ordering::Relaxed) {
             return Err("Canceled".into());
@@ -1916,42 +2173,12 @@ pub fn export_with_titles(
         ]);
         append_inputs(&mut command, &graph, project.fps);
         command.args([
-            "-filter_complex_script",
-            "timeline.ffgraph",
-            "-map",
-            "[vout]",
-            "-map",
-            "[aout]",
-            "-t",
-            &format!("{:.6}", graph.duration),
-            "-c:v",
-            codec,
-            "-threads",
-            "4",
+            "-filter_complex_script", "timeline.ffgraph",
+            "-t", &format!("{:.6}", graph.duration),
+            "-threads", "4",
         ]);
-        if codec != "libx264" && codec != "mpeg4" {
-            let rate = match quality {
-                "fast" => "4000k",
-                "high" => "14000k",
-                _ => "8000k",
-            };
-            command.args(["-b:v", rate]);
-        }
-        set_codec_options(&mut command, codec, quality);
-        command
-            .args([
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                "-progress",
-                "pipe:1",
-                "-nostats",
-            ])
+        format.configure(&mut command, codec, quality, options.bitrate);
+        command.args(["-progress", "pipe:1", "-nostats"])
             .arg(output_path)
             .stdout(Stdio::piped())
             .stderr(stderr);
@@ -1988,19 +2215,21 @@ pub fn export_with_titles(
             }
         };
         let _ = reader.join();
-        if result?.success() && fs::metadata(output_path).is_ok_and(|m| m.len() > 500) {
+        if result?.success() && fs::metadata(output_path).is_ok_and(|m| m.len() > 0) {
             if stop.load(Ordering::Relaxed) {
                 return Err("Canceled".into());
             }
-            pending.persist(output).map_err(str_error)?;
-            return Ok(if codec == "mpeg4" {
-                "MPEG-4 Part 2"
+            if overwrite {
+                pending.persist(output).map_err(str_error)?;
             } else {
-                "H.264"
+                pending.persist_noclobber(output).map_err(str_error)?;
             }
-            .to_string());
+            return Ok(if codec == "mpeg4" { "MP4 (MPEG-4 Part 2)".to_owned() }
+                else { format!("{} · {codec}", format.label()) });
         }
-        last_error = error_tail(&fs::read(work.path().join("render.log")).unwrap_or_default());
+        let detail = error_tail(&fs::read(work.path().join("render.log")).unwrap_or_default());
+        last_error = if detail.is_empty() { format!("{codec} did not produce an output file.") }
+            else { format!("{codec}: {detail}") };
     }
     Err(last_error)
 }
@@ -2025,7 +2254,7 @@ pub fn export_still(tools: &Ffmpeg, project: &Project, output: &Path, at: f64) -
     let start = start.min((project.duration() - frame).max(0.0));
     let end = (start + frame).min(project.duration());
     let work = tempfile::tempdir().map_err(str_error)?;
-    let graph = Graph::build(project, work.path(), Some(ExportRange { start, end }), &HashMap::new())?;
+    let graph = Graph::build(project, work.path(), Some(ExportRange { start, end }), &HashMap::new(), ExportFormat::H264)?;
     fs::write(
         work.path().join("still.ffgraph"),
         format!("{};[aout]anullsink", graph.filters),

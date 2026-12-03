@@ -1,6 +1,6 @@
 {
   "name": "cutlane",
-  "version": "0.9.5",
+  "version": "0.9.9",
   "private": true,
   "type": "module",
   "scripts": {

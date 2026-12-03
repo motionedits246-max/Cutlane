@@ -8,13 +8,37 @@ Open the latest successful [Build Windows editor run](https://github.com/motione
 
 ## Home and workspaces
 
-Cutlane opens Home with shortcuts for creating and opening projects, tools, and a searchable Recent Projects grid. Select the recovery draft card in Recent Projects to restore it. The photo editor uses the active timeline for framing, masks, rotation and color. Save PNG renders the current frame from the active timeline. Motion title templates include scale and lower-third reveals.
+Cutlane opens Home with shortcuts for creating and opening projects, tools, and a searchable Recent Projects grid. Select the recovery draft card in Recent Projects to restore it. The Photo workspace opens a still image for crop, rotation and color adjustments. To save a frame from the timeline, choose PNG or JPEG in Export. Motion title templates include scale and lower-third reveals.
 
-Use **+** on the timeline tab strip to add an independent timeline. Double-click a compound clip to edit its contents. The **Compound clips** manager lists placements across the project and can rename or open them. MP4 and PNG export use the active timeline. Project files keep all timelines and share imported media and canvas settings.
+Use **+** on the timeline tab strip to add an independent timeline. Double-click a compound clip to edit its contents. The **Compound clips** manager lists placements across the project and can rename or open them. Export uses the active timeline. Project files keep all timelines and share imported media and canvas settings.
 
 Use **Ctrl+C**, **Ctrl+V**, **Ctrl+D** and **Ctrl+A** for timeline copy, paste, duplicate and select all. **Ctrl+G** creates a compound. The keyboard icon opens editable bindings. Use trackpad pinch or **Ctrl+wheel** over the timeline to zoom, and two-finger scrolling to pan. The **+** at the seam between adjacent clips opens the transition picker.
 
 The **Color** workspace supports serial grades on individual visual clips and compounds. It includes lift, gamma and gain wheels and RGB values, exposure, contrast, temperature, tint, saturation, hue, linked and per-channel curves, a preview bypass and four source scopes. Scopes sample source media available to the viewer.
+
+## Project, source and timeline tools
+
+- Use **Ctrl+K** to find a command or preset. **Ctrl+F** searches the active timeline for clips, captions, effects and markers. **Ctrl+J** jumps to a timecode.
+- Double-click media to open the Source viewer. Mark **In** and **Out**, then drag the range to the timeline or use **Edit at playhead** for a targeted insert or overwrite. **Shift+F** matches a selected timeline clip to its source frame. **Alt-drag** compatible media onto a clip to replace its source while keeping timeline timing and attributes.
+- **Ctrl+B** splits selected clips and **Ctrl+Shift+B** splits all unlocked tracks. Use the clip context menu to detach audio or copy and paste attributes. Export can render selected clips. The command palette can copy a chapter list from markers.
+- Open **Caption files** from the project menu to import or export SRT or WebVTT. Imports start at the active playhead and become editable caption clips.
+- On Windows, use **Import media folder** for a folder and its subfolders. When sources go missing, select **Relink missing media from folder**. **Collect project with media** creates a movable folder with the project and media copies.
+
+- Use **J**, **K** and **L** to rewind, pause and play forward. Repeating **J** or **L** increases speed. Open the Source viewer and use **,** to insert or **.** to overwrite at the playhead.
+- **Ctrl+X** cuts unlocked selected clips. Cut and copy preserve media references when moving clips between projects. Use **Alt+drag** on empty timeline space for box selection or **Shift+A** to select clips from the playhead onward.
+- Choose **Insert freeze frame** from a video clip's context menu and drag the new still's end to adjust the hold. Use the timeline microphone button to record a voice-over at the playhead. Right-click a track to adjust its height.
+- The command palette can remove unused tracks and close timeline gaps while keeping overlapping audio and video aligned. Drag the small audio handles on a clip to adjust its fades.
+
+## History, delivery and speech editing
+
+- Save a project to keep undo and redo when you reopen it. Recovery drafts and collected project copies also retain history. Open **Project versions** from the project menu or command palette to save a named snapshot, compare it with the active timeline, open a copy or restore it.
+- In Media, use the list view, nested bins, ratings, labels and favorites to organize assets. Move the pointer across a video thumbnail to scrub it. On Home, pin projects to keep them at the top of Recent Projects.
+- Use **Ctrl+Left / Ctrl+Right** for a one-frame nudge, or add **Shift** for ten frames. **Shift+T** cycles between moving a clip, trimming its start and trimming its end. **Shift+Left / Right** steps by a second. **Alt+Up / Down** steps by five seconds. **Up / Down** goes to the previous or next edit.
+- Use the Preview menus for a grid, title-safe or vertical social guide, and select a checkerboard or custom preview background. The headphone button solos a track.
+- In **Export**, select **Multiple aspect ratios** and choose from 16:9, 9:16 and 1:1. Cutlane renders each requested output from the same timeline or selected range into one folder. Jobs shows progress and lets you cancel the remaining outputs.
+- Select a clip with audio, then open **Speech editing** from **Ctrl+K** or the clip menu. Scan for pauses, set how much breathing room to keep, and preview before removing them. Windows speech recognition supplies a timed transcript for word cuts, filler and repeat suggestions, and sentence reordering within the selected shot.
+- To reframe a shot, select it and open **Track subject and reframe to 9:16** or **1:1** from **Ctrl+K**. Click a detailed point on the subject in the first frame. Cutlane follows the point and writes editable framing keyframes. This changes the project canvas dimensions and replaces the selected shot's framing.
+- The project **Edit log** records applied speech edits and guided reframes. The latest logged edit can be reverted there while it remains the latest project change.
 
 ## Editing
 
@@ -26,14 +50,14 @@ Select an image or video clip, then choose **Clip properties → Mask**. Pick a 
 
 Use **M** for a named timeline marker, **[ / ]** to jump between markers, or **I / O** to mark a range. Use the loop button to repeat it in preview. Select **Marked In / Out** in Export to render that section.
 
-The [204-item feature matrix](docs/editor-feature-matrix.md) tracks what is available, partial, or open.
+See the [407-feature master blueprint coverage](docs/master-blueprint-coverage.md) and the [earlier editing feature matrix](docs/editor-feature-matrix.md).
 
 - **Import** a local video, image or audio file. Add it to the timeline with the plus button or drag it from the media bin to a matching track.
 - Drag to move a clip, use its edges to trim, or press **Ctrl+B** to split at the playhead. **Snap**, **Ripple**, track lock, mute, visibility, and undo/redo are available.
 - Add an editable title or caption, adjust framing, speed, color, opacity and volume, and add motion keys. Apply looks, stack effects and apply fades from the library.
 - Create a 540p proxy for difficult footage. The viewer's Auto and Proxy modes use a proxy when one is available. Export uses original media.
 - Save a **.cutlane** project to reopen it later. Source media stays in its current location. Recover the latest background draft from the project menu.
-- **Export** builds a local MP4 and reports progress in Jobs. H.264 is preferred, with MPEG-4 Part 2 as the fallback if the installed tools cannot encode H.264.
+- **Export** supports H.264 and HEVC MP4, VP9 WebM, animated GIF/WebP/APNG, MP3/WAV audio, and PNG/JPEG still frames. Set an output frame rate or video bitrate in the export dialog. Jobs shows progress and cancellation. Available encoders depend on the installed FFmpeg build and Windows hardware.
 
 ## Background removal and presets
 

@@ -3,6 +3,10 @@
 #[cfg(target_os = "windows")]
 mod editor;
 #[cfg(target_os = "windows")]
+mod project_file;
+#[cfg(target_os = "windows")]
+mod silence;
+#[cfg(target_os = "windows")]
 mod cutout;
 #[cfg(target_os = "windows")]
 mod media;
@@ -150,6 +154,16 @@ mod windows {
                 view_status,
                 toggle_view,
                 crate::editor::import_media,
+                crate::editor::import_media_folder,
+                crate::editor::missing_media,
+                crate::editor::relink_folder,
+                crate::editor::collect_project,
+                crate::editor::create_project_version,
+                crate::editor::list_project_versions,
+                crate::editor::open_project_version,
+                crate::editor::save_subtitles,
+                crate::editor::freeze_source_frame,
+                crate::editor::save_voice_take,
                 crate::editor::import_paths,
                 crate::editor::relink_asset,
                 crate::editor::save_project,
@@ -157,12 +171,15 @@ mod windows {
                 crate::editor::backup_project,
                 crate::editor::recover_project,
                 crate::editor::start_export,
+                crate::editor::open_export_output,
+                crate::editor::start_batch_export,
                 crate::editor::upload_title_frames,
                 crate::editor::start_cutout,
                 crate::editor::save_photo,
                 crate::editor::cancel_job,
                 crate::editor::create_proxy,
                 crate::preset_assets::preset_asset,
+                crate::editor::start_pause_scan,
                 crate::editor::start_captions
             ])
             .run(tauri::generate_context!())

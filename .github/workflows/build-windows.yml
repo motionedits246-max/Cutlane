@@ -6,6 +6,9 @@ on:
       - main
     paths-ignore:
       - '**/*.md'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:
@@ -55,6 +58,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Test project history, source edits, captions, and speech
+        run: node scripts/check-blueprint-editing.mjs
+
       - name: Stage pinned media tools
         shell: pwsh
         run: ./scripts/Prepare-MediaTools.ps1
@@ -84,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $env:CUTLANE_FFMPEG_DIR = (Resolve-Path '../media-tools').Path
-          cargo test --locked --release --target x86_64-pc-windows-msvc --features custom-protocol --test timeline_render
+          cargo test --locked --release --target x86_64-pc-windows-msvc --features custom-protocol --bin cutlane --test timeline_render
 
       - name: Verify the optional cutout worker on Windows
         shell: pwsh
@@ -217,4 +223,4 @@ jobs:
             exit 1
           fi
           gh release create "v$version" windows-setup/*-setup.exe --target "$GITHUB_SHA" \
-            --title "Cutlane $version" --notes 'Fixes downloads for Match Cut, Smash Cut, Time Cut, Action Cut, and Eyeline Cut. These transitions still apply as one-frame cuts. All 1,480 downloadable presets are checked by the Cutlane client before publication.'
+            --title "Cutlane $version" --notes 'Adds J/K/L playback, cross-project cut and paste, freeze frames, microphone voice-over, and delivery workflow improvements.'
