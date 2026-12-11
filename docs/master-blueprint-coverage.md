@@ -1,6 +1,6 @@
 # Cutlane master blueprint coverage
 
-Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature Blueprint*. This audit starts from the [Cutlane 0.26.0 release](releases/0.26.0.md). The downloadable preset catalog has its own count.
+Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature Blueprint*, audited against the [Cutlane 0.27.0 release](releases/0.27.0.md). The downloadable preset catalog has its own count.
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
@@ -13,7 +13,7 @@ Implemented rows have a working editor path identified. Partial rows have a rema
 | F001–F250 | 250 | 0 | 0 | 250 |
 | F251–F407 | 21 | 23 | 113 | 157 |
 
-Post-release development continues in [AI Assist](#ai-assist). The transcript assembly, talking-head, and beat assembly workflows below are available in the development source.
+This release adds six [AI Assist](#ai-assist) workflows covering transcript editing and automatic assembly.
 
 ## Foundation
 
