@@ -13,7 +13,7 @@ A `.cutlane` project is a UTF-8 JSON document. The current format is version 1. 
 | `tracks`, `clips` | Ordered tracks and clip placements for the main timeline. |
 | `textStyles` | Optional named appearance definitions shared by title and caption clips. |
 | `audioMix` | Optional role-bus and master settings, dialogue ducking and audio cut smoothing. |
-| `sequences` | Optional list of additional timelines, each with its own ID, name, tracks, clips and markers. |
+| `sequences` | Optional list of additional timelines, each with its own ID, name, tracks, clips and markers. A timeline may specify `canvas: { width, height }` to override the project dimensions in the editor and when exported directly. |
 | `markers`, `rangeIn`, `rangeOut` | Optional markers and work range for the main timeline. |
 | `bins`, `automationEdits` | Optional media bins and recorded automation edits. |
 | `history` | Optional saved undo and redo data. Preserve the field when editing an existing file externally. |

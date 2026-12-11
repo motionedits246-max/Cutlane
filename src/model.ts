@@ -24,13 +24,15 @@ export type Kind = "video" | "audio" | "image";
 export type TrackKind = "text" | "effect" | "video" | "audio";
 export type Tab =
   | "Media"
+  | "Audio"
   | "Text"
   | "Stickers"
-  | "Audio"
-  | "Transitions"
-  | "Animations"
   | "Effects"
-  | "Filters";
+  | "Transitions"
+  | "Captions"
+  | "Filters"
+  | "Adjustment"
+  | "Animations";
 
 export type SourceSubclip = { id: string; name: string; start: number; end: number };
 export type MediaBin = { id: string; name: string; parentId?: string };
@@ -222,7 +224,7 @@ export type Multicam = {
   cuts: { at: number; angle: number }[];
   audio: "follow" | number;
 };
-export type Sequence = TimelineContent & { id: string; name: string };
+export type Sequence = TimelineContent & { id: string; name: string; canvas?: { width: number; height: number } };
 
 export function requiredSourceDuration(clips: Clip[], id: string): number {
   return clips.reduce((duration, clip) => {

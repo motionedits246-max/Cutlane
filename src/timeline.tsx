@@ -26,8 +26,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { mediaUrl } from "./desktop";
-import { AudioEnvelopeCurve } from "./audio-envelope";
-import type { AudioEnvelope } from "./audio-mix";
+import { AudioEnvelopeCurve, VolumeKeyframes } from "./audio-envelope";
+import { clipWaveform, type AudioEnvelope } from "./audio-mix";
 import { trimClipEdge } from "./editor-tools";
 import {
   clamp,
@@ -164,7 +164,7 @@ export function Timeline({
       event.preventDefault();
       const anchor = Math.max(
         0,
-        event.clientX - element.getBoundingClientRect().left - 132,
+        event.clientX - element.getBoundingClientRect().left - 168,
       );
       const baseScroll = nextScroll.current ?? element.scrollLeft;
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
@@ -406,6 +406,10 @@ export function Timeline({
     );
     const tileWidth = clip.length * pps;
     const ICON = clip.compound ? Layers : icons[track.kind];
+    const selectedClip = selected.has(clip.id);
+    const canEditAudio = selectedClip && !track.locked;
+    const hasAudioGraph = asset?.audio && !floating && tileWidth >= 28;
+    const wave = track.kind === "audio" ? clipWaveform(clip, asset, tileWidth) : undefined;
     return (
       <div
         className={`timeline-clip ${track.kind} ${selected.has(clip.id) ? "selected" : ""} ${floating ? "ghost" : ""} ${clip.compound ? "compound" : ""} ${!floating && ghost?.clip.id === clip.id ? "drag-source" : ""}`}
@@ -505,11 +509,15 @@ export function Timeline({
           <ICON size={12} />
           {clip.label}
         </div>
-        {track.kind === "audio" && <Wave peaks={asset?.peaks} />}
-        {audioEnvelope && asset?.audio && !floating && !track.locked && selected.has(clip.id) && tileWidth >= 22 &&
-          <AudioEnvelopeCurve key={audioEnvelope} channel={audioEnvelope} points={clip.audioAutomation?.[audioEnvelope]}
-            current={current - clip.start} length={clip.length} fps={project.fps}
-            onChange={(points) => change(clip, { ...clip, audioAutomation: { ...clip.audioAutomation, [audioEnvelope]: points } })} />}
+        {track.kind === "audio" && <Wave peaks={wave} />}
+        {hasAudioGraph && audioEnvelope === "gain" && (track.kind === "audio" || selectedClip) &&
+          <VolumeKeyframes points={clip.audioAutomation?.gain} length={clip.length} fps={project.fps}
+            editable={canEditAudio} seek={(at) => seek(clip.start + at)}
+            onChange={(gain) => change(clip, { ...clip, audioAutomation: { ...clip.audioAutomation, gain } })} />}
+        {audioEnvelope === "pan" && hasAudioGraph && canEditAudio &&
+          <AudioEnvelopeCurve channel="pan" points={clip.audioAutomation?.pan} current={current - clip.start}
+            length={clip.length} fps={project.fps}
+            onChange={(pan) => change(clip, { ...clip, audioAutomation: { ...clip.audioAutomation, pan } })} />}
         {!floating &&
           clip.keys
             .filter((key) => key.at < clip.length)
@@ -546,7 +554,7 @@ export function Timeline({
         className="timeline-grid"
         style={
           {
-            width: width + 132,
+            width: width + 168,
             "--tick": `${tick * pps}px`,
           } as React.CSSProperties
         }
@@ -763,12 +771,12 @@ export function Timeline({
           <span>Drop here to add a track</span>
         </div>
         {current * pps >= scroll.left - 0.001 && (
-          <div className={`playhead ${current === 0 ? "at-start" : ""}`} style={{ left: 132 + Math.max(0, current) * pps }}>
+          <div className={`playhead ${current === 0 ? "at-start" : ""}`} style={{ left: 168 + Math.max(0, current) * pps }}>
             <span>{timecode(current, project.fps)}</span>
           </div>
         )}
         {snapAt !== null && (
-          <div className="snap-guide" style={{ left: 132 + snapAt * pps }} />
+          <div className="snap-guide" style={{ left: 168 + snapAt * pps }} />
         )}
       </div>
       {marquee && createPortal(<div className="timeline-marquee" style={marquee} aria-hidden="true" />, document.body)}

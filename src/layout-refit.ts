@@ -37,5 +37,5 @@ export function refitLayout(project: Project, width: number, height: number): Pr
     return clip;
   }
   return { ...project, width, height, matchFirstClip: undefined, clips: project.clips.map(visit),
-    sequences: project.sequences?.map((sequence) => ({ ...sequence, clips: sequence.clips.map(visit) })) };
+    sequences: project.sequences?.map((sequence) => sequence.canvas ? sequence : { ...sequence, clips: sequence.clips.map(visit) }) };
 }

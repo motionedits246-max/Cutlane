@@ -215,3 +215,52 @@ export function releasePreviewStrip(element: HTMLMediaElement) {
   routers.get(element)?.nodes.forEach((node) => node.disconnect());
   routers.delete(element);
 }
+
+const maxGainKeys = 64;
+const gainBounds = envelopeBounds.gain;
+
+export function gainKeyTime(at: number, length: number, fps: number) {
+  return limit(Math.round(at * fps) / fps, 0, length);
+}
+
+export function gainKeyAt(points: AudioPoint[], at: number) {
+  return points.find((point) => Math.abs(point.at - at) < .000001);
+}
+
+export function editGainKey(points: AudioPoint[], at: number, value: number, length: number, fps: number, moving?: AudioPoint) {
+  let time = gainKeyTime(at, length, fps);
+  const original = moving ?? gainKeyAt(points, time);
+  if (!original && points.length >= maxGainKeys) return points;
+  if (moving) {
+    const index = points.indexOf(moving);
+    const previous = points[index - 1];
+    const next = points[index + 1];
+    // A trimmed edge may be between frames. Keep its current position available.
+    const first = previous ? Math.min(moving.at, (Math.floor(previous.at * fps + 1e-7) + 1) / fps) : 0;
+    const last = next ? Math.max(moving.at, (Math.ceil(next.at * fps - 1e-7) - 1) / fps) : length;
+    time = at === moving.at ? moving.at : limit(time, first, last);
+  }
+  const next = { ...original, at: time, value: limit(value, gainBounds.min, gainBounds.max) };
+  if (original?.at === next.at && original.value === next.value) return points;
+  return [...points.filter((point) => point !== original), next].sort((a, b) => a.at - b.at);
+}
+
+export function gainKeyDecibels(value: number) {
+  return value <= 0 ? "−∞ dB" : `${(20 * Math.log10(value / 100)).toFixed(1)} dB`;
+}
+
+export function clipWaveform(clip: Pick<Clip, "source" | "length" | "rate">, asset: Asset | undefined, pixels: number) {
+  const peaks = asset?.peaks;
+  if (!asset?.duration || !peaks?.length || clip.rate <= 0) return undefined;
+  const first = limit(clip.source / asset.duration, 0, 1) * peaks.length;
+  const last = limit((clip.source + clip.length * clip.rate) / asset.duration, 0, 1) * peaks.length;
+  if (last <= first) return undefined;
+  const count = Math.min(180, Math.max(1, Math.floor(pixels / 3)), Math.max(1, Math.ceil(last - first)));
+  return Array.from({ length: count }, (_, index) => {
+    const start = Math.floor(first + (last - first) * index / count);
+    const end = Math.ceil(first + (last - first) * (index + 1) / count);
+    let peak = 0;
+    for (let i = start; i < end && i < peaks.length; i++) peak = Math.max(peak, peaks[i]);
+    return peak;
+  });
+}

@@ -121,6 +121,53 @@ try {
     assert.throws(() => buildTranscriptSequence(project, edits, ""), /unavailable/);
   }
   {
+    const { buildHighlightTimelines, planHighlights } = await vite.ssrLoadModule("/src/transcript-highlights.ts");
+    const { timelineView, changeTimeline, mainTimeline } = await vite.ssrLoadModule("/src/sequences.ts");
+    const transcript = Array.from({ length: 24 }, (_, index) => ({
+      start: 2 + index * 5, end: 6 + index * 5,
+      text: index % 3 ? "Repeat the demonstration." : `Explain the specific result number ${index}.`,
+    }));
+    const footage = { ...asset, duration: 122, transcript, transcriptWords: transcript.flatMap((cue) => {
+      const words = cue.text.split(" ");
+      return words.map((text, index) => ({ start: cue.start + index * .3, end: cue.start + index * .3 + .2, text }));
+    }) };
+    const root = { ...project, assets: [footage], matchFirstClip: true };
+    const ranked = planHighlights(footage, root.fps, 15, "shorts");
+    assert.equal(ranked.length, 5);
+    assert.ok(ranked.every((item, index) =>
+      item.endFrame - item.startFrame <= 15 * root.fps &&
+      (index === 0 || item.score <= ranked[index - 1].score) &&
+      ranked.every((other) => other === item || other.endFrame <= item.startFrame || item.endFrame <= other.startFrame)));
+    const shorts = buildHighlightTimelines(root, footage, ranked, "shorts");
+    const withShorts = { ...root, sequences: shorts };
+    const address = { sequence: shorts[0].id, path: [] };
+    const portrait = timelineView(withShorts, address);
+    assert.deepEqual([portrait.width, portrait.height, portrait.matchFirstClip], [1080, 1920, undefined]);
+    const short = portrait.clips.find(({ assetId }) => assetId === footage.id);
+    assert.equal(short.fit, "cover");
+    assert.equal(short.source * root.fps, ranked[0].startFrame);
+    const captions = captionClips(portrait);
+    assert.equal(captions[0].start, 0);
+    assert.equal(captions[0].wordTiming[0].start, 0);
+    assert.ok(captions.every((clip) => endOf(clip) <= short.length + .00001));
+    const resized = changeTimeline(withShorts, address, (current) => ({ ...current, width: 720, height: 1280 }));
+    assert.deepEqual([timelineView(resized, mainTimeline).width, timelineView(resized, mainTimeline).height], [root.width, root.height]);
+    assert.deepEqual(resized.sequences[0].canvas, { width: 720, height: 1280 });
+    assert.deepEqual(resized.sequences[1].canvas, { width: 1080, height: 1920 });
+    assert.equal(resized.matchFirstClip, true);
+
+    for (const seconds of [30, 60, 90]) {
+      const plan = planHighlights(footage, root.fps, seconds, "recap");
+      assert.ok(plan.every((item, index) => index === 0 || item.startFrame >= plan[index - 1].endFrame));
+      const [recap] = buildHighlightTimelines(root, footage, plan, "recap");
+      const duration = endOf(recap.clips.at(-1));
+      assert.ok(duration > seconds - 5 && duration <= seconds + .00001);
+      assert.equal(recap.canvas, undefined);
+      assert.ok(recap.clips.every((clip, index) => index === 0 || Math.abs(clip.start - endOf(recap.clips[index - 1])) < 1e-6));
+    }
+    assert.deepEqual(planHighlights(asset, root.fps, 30, "shorts"), []);
+  }
+  {
     const { buildBeatSequence, planBeatAssembly } = await vite.ssrLoadModule("/src/beat-assembly.tsx");
     const soundtrack = { ...asset, id: "song", kind: "audio", beats: [.5, 1, 1.5, 2, 2.5, 3] };
     const plan = planBeatAssembly(soundtrack, [asset, { ...asset, id: "cutaway" }], 30, 2, 6);
@@ -222,7 +269,7 @@ try {
     const { applyCutPresets } = await vite.ssrLoadModule("/src/cut-application.ts");
     const { styleTitleRange, defaultRichTitle, validRichTitle } = await vite.ssrLoadModule("/src/rich-title.ts");
     const { createMask, maskAt, sliceMask } = await vite.ssrLoadModule("/src/mask.ts");
-    const { readEnvelope, sliceAudioAutomation } = await vite.ssrLoadModule("/src/audio-mix.ts");
+    const { clipWaveform, editGainKey, gainKeyDecibels, previewStrip, readEnvelope, sliceAudioAutomation } = await vite.ssrLoadModule("/src/audio-mix.ts");
     const picture = { ...newClip(video, 0, asset), source: 2, length: 4 };
     const next = { ...newClip(video, 4, asset), source: 4, length: 4 };
     const selected = new Set([picture.id, next.id]);
@@ -249,6 +296,19 @@ try {
     const gain = [{at:0,value:20},{at:4,value:100,curve:[0,0]}];
     assert.equal(readEnvelope(gain, 2, 100), 30);
     assert.ok(Math.abs(readEnvelope(sliceAudioAutomation({gain},1,2).gain, 1, 100) - 30) < 1e-8);
+    const keys = [{ at: 0, value: 100 }, { at: 1, value: 25, curve: [.2, .8] }, { at: 2, value: 100 }];
+    const shifted = editGainKey(keys, 3, 28.2, 4, 30, keys[1]);
+    assert.deepEqual(shifted[1], { at: 59 / 30, value: 28.2, curve: [.2, .8] });
+    assert.equal(gainKeyDecibels(shifted[1].value), "-11.0 dB");
+    const automated = previewStrip(project, { ...picture, audioAutomation: { gain: shifted } }, video, undefined, undefined, shifted[1].at);
+    assert.ok(Math.abs(automated.left - .282) < 1e-8 && automated.left === automated.right);
+    const inserted = editGainKey(shifted, 0.714, 40, 4, 30);
+    assert.equal(inserted[1].at, 21 / 30);
+    const full = Array.from({ length: 64 }, (_, index) => ({ at: index / 30, value: 100 }));
+    assert.equal(editGainKey(full, 3, 20, 4, 30), full);
+    assert.equal(editGainKey(full, 0, 20, 4, 30)[0].value, 20);
+    assert.deepEqual(clipWaveform({ source: 2, length: 2, rate: 2 }, { ...sound, duration: 8, peaks: [0, .1, .2, .3, .4, .5, .8, 1] }, 12),
+      [.2, .3, .4, .5]);
     const rich = styleTitleRange(defaultRichTitle, "A👩‍💻B", {style:"Glow",color:"#889900",accent:"#778877"},2,4);
     assert.deepEqual(rich.spans.map(({from,to}) => [from,to]), [[1,6]]);
     assert.ok(validRichTitle(rich));

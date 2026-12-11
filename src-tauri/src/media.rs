@@ -474,12 +474,24 @@ pub struct Compound {
 pub struct Sequence {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<CanvasSize>,
     pub tracks: Vec<Track>,
     pub clips: Vec<Clip>,
     #[serde(default)]
     pub markers: Vec<Marker>,
     pub range_in: Option<f64>,
     pub range_out: Option<f64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct CanvasSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+fn supported_canvas(width: u32, height: u32) -> bool {
+    [width, height].into_iter().all(|size| (240..=3840).contains(&size) && size % 2 == 0)
 }
 
 #[derive(Clone, Copy)]
@@ -747,16 +759,16 @@ impl Project {
 
     pub fn validate(&self) -> Result<()> {
         if self.version != 1
-            || !(240..=3840).contains(&self.width)
-            || !(240..=3840).contains(&self.height)
-            || self.width % 2 != 0
-            || self.height % 2 != 0
+            || !supported_canvas(self.width, self.height)
             || !(15..=60).contains(&self.fps)
         {
             return Err("Unsupported Cutlane project settings.".into());
         }
         validate_clips(&self.clips, &self.tracks)?;
         for sequence in &self.sequences {
+            if sequence.canvas.as_ref().is_some_and(|size| !supported_canvas(size.width, size.height)) {
+                return Err("Unsupported Cutlane timeline canvas.".into());
+            }
             validate_clips(&sequence.clips, &sequence.tracks)?;
         }
         Ok(())
