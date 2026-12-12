@@ -29,6 +29,8 @@ mod speech;
 #[cfg(target_os = "windows")]
 mod caption_translation;
 #[cfg(target_os = "windows")]
+mod dubbing;
+#[cfg(target_os = "windows")]
 mod local_vision;
 
 #[cfg(target_os = "windows")]
@@ -204,6 +206,8 @@ mod windows {
                 crate::editor::save_subtitles,
                 crate::caption_translation::local_translation_languages,
                 crate::caption_translation::translate_caption_batch,
+                crate::dubbing::installed_dub_voices,
+                crate::editor::render_caption_dub,
                 crate::local_vision::describe_picture_frame,
                 crate::local_vision::embed_picture_text,
                 crate::editor::freeze_source_frame,

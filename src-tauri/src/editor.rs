@@ -666,6 +666,18 @@ fn generated_media(app: &AppHandle, filename: &str) -> Result<PathBuf> {
 }
 
 #[tauri::command]
+pub async fn render_caption_dub(app: AppHandle, voice: String, cues: Vec<crate::dubbing::DubCue>) -> Result<Vec<Asset>> {
+    worker(move || {
+        let destination = generated_media(&app, "")?;
+        let assets = crate::dubbing::render(&ffmpeg(&app), voice, cues, &destination, &cache(&app)?)?;
+        for asset in &assets {
+            allow_asset(&app, asset);
+        }
+        Ok(assets)
+    }).await
+}
+
+#[tauri::command]
 pub async fn freeze_source_frame(app: AppHandle, asset: Asset, time: f64) -> Result<Asset> {
     if asset.kind != "video" || !asset.path.is_file() || !time.is_finite() || time < 0.0 || time >= asset.duration {
         return Err("Choose a frame inside an available video clip.".into());

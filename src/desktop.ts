@@ -27,6 +27,9 @@ export const localTranslationLanguages = (port: number) =>
   invoke<import("./caption-translation").TranslationLanguage[]>("local_translation_languages", { port });
 export const translateCaptionBatch = (port: number, source: string, target: string, text: string[]) =>
   invoke<string[]>("translate_caption_batch", { port, source, target, text });
+export const installedDubVoices = () => invoke<import("./caption-dub").DubVoice[]>("installed_dub_voices");
+export const renderCaptionDub = (voice: string, cues: import("./caption-dub").DubCue[]) =>
+  invoke<Asset[]>("render_caption_dub", { voice, cues });
 export const describePictureFrame = (image: string) => invoke<string>("describe_picture_frame", { image });
 export const embedPictureText = (text: string[]) => invoke<number[][]>("embed_picture_text", { text });
 export const systemFontFamilies = () => invoke<string[]>("system_font_families");

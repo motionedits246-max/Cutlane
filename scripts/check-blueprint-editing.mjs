@@ -10,6 +10,40 @@ try {
   const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions } = await vite.ssrLoadModule("/src/subtitles.ts");
 
   {
+    const { captionDubCues, addCaptionDub } = await vite.ssrLoadModule("/src/caption-dub.ts");
+    const { translationCaptions } = await vite.ssrLoadModule("/src/caption-translation.ts");
+    const { recordEdit, restoreHistory, undoEdit } = await vite.ssrLoadModule("/src/project-history.ts");
+    const project = emptyProject();
+    const text = project.tracks.find(({ kind }) => kind === "text");
+    const audio = project.tracks.find(({ kind }) => kind === "audio");
+    const pictureDialogue = { ...newClip(audio, 0), volume: 70, length: 12 };
+    const first = { ...newClip(text, 2), caption: true, text: "Bonjour\nà tous.", length: 1.25 };
+    const second = { ...newClip(text, 7), caption: true, text: "Deuxième ligne.", length: 2 };
+    project.clips = [pictureDialogue, first, second];
+    const captions = translationCaptions(project, new Set([first.id, second.id]));
+    assert.deepEqual(captionDubCues(captions), [{ text: "Bonjour à tous.", seconds: 1.25 }, { text: "Deuxième ligne.", seconds: 2 }]);
+    assert.throws(() => captionDubCues([first, { ...second, start: 2.5 }]), /overlaps/);
+    assert.throws(() => captionDubCues([{ ...first, length: 0.1 }]), /duration/);
+    const files = captions.map(({ length }, i) => ({
+      id: `dub-${i}`, kind: "audio", audio: true, duration: length, name: `Cue ${i + 1}.wav`,
+      path: `C:/Cutlane/generated-media/dub-${i}.wav`, width: 0, height: 0,
+    }));
+    const voice = { name: "Test voice", language: "fr-FR" };
+    const next = addCaptionDub(project, captions, files, voice);
+    const track = next.tracks.at(-1);
+    assert.equal(track.audioRole, "dialogue");
+    assert.deepEqual(next.clips.filter(({ trackId }) => trackId === track.id).map(({ start, length, source, assetId }) =>
+      [start, length, source, assetId]), [[2, 1.25, 0, "dub-0"], [7, 2, 0, "dub-1"]]);
+    assert.equal(next.clips[0], pictureDialogue);
+    assert.strictEqual(next.clips[1], first);
+    assert.deepEqual(JSON.parse(JSON.stringify(next)).assets, files);
+    assert.throws(() => addCaptionDub(project, captions, files.slice(0, 1), voice), /does not match/);
+    assert.throws(() => addCaptionDub({ ...project, clips: [second] }, captions, files, voice), /changed/);
+    const history = recordEdit(restoreHistory(project), () => next);
+    assert.strictEqual(undoEdit(history).current, project);
+  }
+
+  {
     const { transcriptTitle } = await vite.ssrLoadModule("/src/transcript-titles.ts");
     const { emphasisPoints, punchAtEmphasis, suggestBRoll, insertBRoll } = await vite.ssrLoadModule("/src/transcript-visual-edits.ts");
     const { wordMatches, redactionRanges, muteWordRanges, applyWordRedaction } = await vite.ssrLoadModule("/src/speech-redaction.ts");

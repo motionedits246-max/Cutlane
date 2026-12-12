@@ -4,17 +4,42 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 292 | 27 | 88 | 0 | 407 |
+| 293 | 27 | 87 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F300 | 37 | 10 | 3 | 50 |
+| F251–F300 | 38 | 10 | 2 | 50 |
 | F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
+
+## Progress through F300
+
+| Implemented | Partial | Open | Total |
+| ---: | ---: | ---: | ---: |
+| 288 | 10 | 2 | 300 |
+
+The tables below record every numbered feature. The following items still have work through F300.
+
+| Feature | Status | Remaining work |
+| --- | --- | --- |
+| F267 Visual semantic search | Partial | Verify quality and performance with installed Ollama vision and embedding models on Windows. |
+| F269 Face and person tagging | Open | Detect people and provide a way to review, name and search their appearances. |
+| F271 Auto-tags and smart bins | Partial | Add object classes and shot-size recognition. |
+| F275 Auto-captions | Partial | Expand recognition beyond the installed Windows desktop speech models. |
+| F278 Custom dictionary and mixed-language speech | Partial | Recognize speech that switches languages within a clip. |
+| F280 Translation and bilingual captions | Partial | Verify a broader catalog of installed LibreTranslate language pairs. |
+| F285 Background remover | Partial | Verify matte detail around hair on real footage. |
+| F286 Click-to-mask and track | Partial | Segment a subject from a point in footage without an existing matte. |
+| F289 Auto-reframe | Partial | Detect and follow speakers in ordinary footage. |
+| F291 Object and people remover | Partial | Reconstruct large occluded regions automatically. |
+| F292 Auto-blur | Partial | Detect faces, plates and screens for automatic masking. |
+| F294 Eye-contact correction | Open | Add an adjustable gaze correction workflow for talking-head footage. |
+
+To dub dialogue on Windows, translate or import a single-language caption set, select the cues, and open **Dub captions** from the command palette. Choose an installed desktop voice in the captions’ language. Cutlane generates an editable audio clip per cue on a new dialogue track. It preserves the original dialogue and captions. Select the original dialogue track separately if you want to mute it. Windows voice output still needs a live check.
 
 ## Foundation
 
@@ -316,7 +341,7 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 | F279 | Keyword emphasis (L/C) | Implemented | Apply automatic keyword colors to selected captions or all unlocked captions. Uses the existing word cues and estimates timing for imported captions. |
 | F280 | Translation and bilingual captions (C) | Partial | Translate selected or unlocked captions with a local LibreTranslate server and installed language pairs. Stack or replace text on the original cues. A broad language catalog needs installation and verification. |
 | F281 | Speaker labels (L/G) | Implemented | Assign searchable speaker names to individual caption cues or to selected captions in bulk. Podcast assembly also adds editable on-screen speaker nameplates. |
-| F282 | Auto-dubbing (C) | Open |  |
+| F282 | Auto-dubbing (C) | Implemented | Dub a selected set of timed captions with an installed Windows desktop voice. Short lines are padded and longer lines are time-stretched within a limit. The result is an editable dialogue track. Live Windows speech synthesis verification is pending. |
 | F283 | Bleep and mute (L) | Implemented | Find listed profanity or custom timed phrases and apply an editable gain envelope. The Windows app can add a generated bleep on a separate audio track. |
 | F284 | Subtitle QA (L) | Implemented | Find overlaps, fast reading and long lines. Detect missing coverage from a reference subtitle file. |
 | F285 | Background remover (G/L) | Partial | Locally rendered image and video cutout has a separate edge refinement pass. Hair-level detail still needs validation on real footage. |

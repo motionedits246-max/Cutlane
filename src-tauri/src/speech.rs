@@ -93,7 +93,7 @@ public static class CutlaneSpeech {
 [CutlaneSpeech]::Run($env:CUTLANE_SPEECH_WAV, $env:CUTLANE_SPEECH_OUTPUT, $env:CUTLANE_SPEECH_STATE, $env:CUTLANE_SPEECH_LANGUAGE)
 "#;
 
-fn wait(
+pub(crate) fn wait(
     command: &mut Command,
     log: &Path,
     stop: &AtomicBool,
@@ -130,12 +130,12 @@ fn wait(
     }
 }
 
-fn powershell() -> Result<PathBuf, String> {
+pub(crate) fn powershell() -> Result<PathBuf, String> {
     let root = env::var_os("SystemRoot").ok_or("Windows system folder is unavailable.")?;
     Ok(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
 }
 
-fn encoded_script(script: &str) -> String {
+pub(crate) fn encoded_script(script: &str) -> String {
     STANDARD.encode(script.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>())
 }
 

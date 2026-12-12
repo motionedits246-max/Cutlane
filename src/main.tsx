@@ -44,6 +44,8 @@ import { SpeechRedactionPanel } from "./speech-redaction-panel";
 import { CaptionDictionaryPanel } from "./caption-dictionary-panel";
 import { captionCorrections, readSpeechPreferences } from "./caption-dictionary";
 import { CaptionTranslationPanel } from "./caption-translation-panel";
+import { CaptionDubPanel } from "./caption-dub-panel";
+import { addCaptionDub, type DubCue, type DubVoice } from "./caption-dub";
 import { applyCaptionTranslations, translationCaptions } from "./caption-translation";
 import { PodcastPanel } from "./podcast-panel";
 import { addSpeakerLabels, buildPodcastVideo } from "./podcast-video";
@@ -425,6 +427,7 @@ type Dialog =
   | "podcast-video"
   | "caption-dictionary"
   | "caption-translation"
+  | "caption-dub"
   | "speaker-labels"
   | "source-quality"
   | "similar-shots"
@@ -508,6 +511,7 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "podcast-video": "Podcast to video",
   "speaker-labels": "Add speaker labels",
   "caption-translation": "Translate captions",
+  "caption-dub": "Dub captions",
   "caption-dictionary": "Speech language and caption dictionary",
   "source-quality": "Check source quality",
   "similar-shots": "Find similar shots",
@@ -4206,6 +4210,12 @@ function App() {
       if (io.desktop && translationCaptions(project, selectedIds).length) {
         action("caption-translation", "Translate captions", () => setDialog("caption-translation"),
           undefined, "local LibreTranslate language bilingual subtitles");
+        action("caption-dub", "Dub captions", () => {
+          setPlaying(false);
+          audioPreviewHub.pause();
+          setNotice("");
+          setDialog("caption-dub");
+        }, undefined, "auto dubbing translated captions speech synthesis voiceover text to speech");
       }
       if (timelineCaptions.some((caption) => selectedIds.has(caption.id))) {
         action("speaker-labels", "Add speaker labels to selected captions", () => setDialog("speaker-labels"), undefined, "speaker nameplates dialogue");
@@ -6195,6 +6205,26 @@ function App() {
         return next === root ? root : { ...next, automationEdits: [...(next.automationEdits ?? []), entry] };
       });
       setDialog(null);
+    });
+  }
+
+  function dubCaptions(captions: Clip[], voice: DubVoice, cues: DubCue[], signal: AbortSignal) {
+    if (busy) return;
+    const snapshot = latestProject.current;
+    const epoch = projectEpoch.current;
+    void withBusy("Generating caption dub", async () => {
+      const assets = await io.renderCaptionDub(voice.name, cues).catch((error: unknown) => {
+        if (signal.aborted) return;
+        throw error;
+      });
+      if (signal.aborted || !assets) return;
+      if (projectEpoch.current !== epoch || latestProject.current !== snapshot) {
+        throw new Error("The project changed. Select the captions and generate again.");
+      }
+      const next = changeTimeline(snapshot, activeAddress, (timeline) => addCaptionDub(timeline, captions, assets, voice));
+      commitRoot((root) => root === snapshot ? next : root);
+      setDialog(null);
+      setNotice(`Added a dub track with ${assets.length} ${assets.length === 1 ? "cue" : "cues"}.`);
     });
   }
 
@@ -10180,6 +10210,10 @@ function App() {
                     }
                     setDialog(null);
                   }} />
+              ) : dialog === "caption-dub" ? (
+                <CaptionDubPanel key={timelineKey(activeAddress)} captions={translationCaptions(project, selectedIds)}
+                  busy={!!busy} error={notice}
+                  generate={(voice, cues, signal) => dubCaptions(translationCaptions(project, selectedIds), voice, cues, signal)} />
               ) : dialog === "speaker-labels" ? (
                 <form className="editor-form" onSubmit={(event) => {
                   event.preventDefault();
