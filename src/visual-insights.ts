@@ -24,6 +24,16 @@ export async function sampleVisual(asset: Asset, times: number[], signal: AbortS
   }
 }
 
+export function jpegForAnalysis(frame: ImageData) {
+  const canvas = document.createElement("canvas");
+  canvas.width = frame.width;
+  canvas.height = frame.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Cutlane could not start frame analysis.");
+  context.putImageData(frame, 0, 0);
+  return canvas.toDataURL("image/jpeg", .82).split(",", 2)[1];
+}
+
 function luminance(frame: ImageData) {
   const light = new Float32Array(frame.width * frame.height);
   for (let i = 0; i < light.length; i++) {

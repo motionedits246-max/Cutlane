@@ -209,6 +209,7 @@ mod windows {
                 crate::dubbing::installed_dub_voices,
                 crate::editor::render_caption_dub,
                 crate::local_vision::describe_picture_frame,
+                crate::local_vision::tag_picture_frame,
                 crate::local_vision::embed_picture_text,
                 crate::editor::freeze_source_frame,
                 crate::editor::stabilize_clip_range,

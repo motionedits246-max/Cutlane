@@ -32,14 +32,19 @@ struct Description {
     response: String,
 }
 
+fn check_sample(image: &str) -> Result<()> {
+    if image.is_empty() || image.len() > 500_000 ||
+        !image.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+    {
+        return Err("The sampled frame could not be read.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn describe_picture_frame(image: String) -> Result<String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if image.is_empty() || image.len() > 500_000 ||
-            !image.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
-        {
-            return Err("The sampled frame could not be read.".into());
-        }
+        check_sample(&image)?;
         let result: Description = request("generate", serde_json::json!({
             "model": "moondream",
             "prompt": "Describe the visible subject, objects, setting, colors and shot size in one or two short sentences.",
@@ -51,6 +56,26 @@ pub async fn describe_picture_frame(image: String) -> Result<String> {
         let text = result.response.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(500).collect::<String>();
         if text.is_empty() { return Err("The vision model did not describe the frame.".into()); }
         Ok(text)
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn tag_picture_frame(image: String) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        check_sample(&image)?;
+        let result: Description = request("generate", serde_json::json!({
+            "model": "moondream",
+            "prompt": "Choose the visible object classes from this list: person, animal, vehicle, building, plant, food, screen, sports equipment, furniture, instrument, book. Choose the framing from: detail, close-up, medium, wide, unknown. Return a JSON object with the class names in an objects array and the framing in a shot string. Omit objects you cannot see. Do not identify people.",
+            "images": [image],
+            "format": "json",
+            "stream": false,
+            "keep_alive": "30s",
+            "options": {"num_predict": 100, "temperature": 0}
+        }))?;
+        if result.response.trim().is_empty() || result.response.len() > 1500 {
+            return Err("The local vision model returned invalid media tags.".into());
+        }
+        Ok(result.response)
     }).await.map_err(|error| error.to_string())?
 }
 

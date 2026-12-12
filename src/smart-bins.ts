@@ -1,7 +1,41 @@
 import type { Asset, Project } from "./model";
-import { cameraMotion, frameQuality, sampleVisual, visualDistance, visualSignature } from "./visual-insights";
+import { tagPictureFrame } from "./desktop";
+import { cameraMotion, frameQuality, jpegForAnalysis, sampleVisual, visualDistance, visualSignature } from "./visual-insights";
 
 export type SmartTagResult = { asset: Asset; tags: string[] };
+
+const objects = ["Person", "Animal", "Vehicle", "Building", "Plant", "Food", "Screen", "Sports equipment", "Furniture", "Instrument", "Book"];
+const shots = ["Detail", "Close-up", "Medium", "Wide"];
+const isVisionTag = (tag: string) => tag.startsWith("Object · ") || tag.startsWith("Shot · ");
+
+export function frameTags(response: string) {
+  const data = JSON.parse(response);
+  if (!data || !Array.isArray(data.objects) || typeof data.shot !== "string") {
+    throw new Error("The local vision model returned invalid media tags.");
+  }
+  const terms = new Set(data.objects.filter((value: unknown) => typeof value === "string")
+    .map((value: string) => value.trim().toLowerCase()));
+  const tags = objects.filter((name) => terms.has(name.toLowerCase())).map((name) => `Object · ${name}`);
+  const shot = shots.find((name) => name.toLowerCase() === data.shot.trim().toLowerCase());
+  if (shot) tags.push(`Shot · ${shot}`);
+  return tags;
+}
+
+export async function suggestVisionTags({ asset, tags }: SmartTagResult, signal: AbortSignal): Promise<SmartTagResult> {
+  const { start, end } = asset.initialRange ?? { start: 0, end: asset.duration };
+  const times = asset.kind === "image" ? [0] : (end - start < 3 ? [.5] : [.2, .5, .8])
+    .map((fraction) => start + (end - start) * fraction);
+  const frames = await sampleVisual(asset, times, signal, 384);
+  if (!frames.length) throw new Error("The source could not be sampled.");
+  const visionTags = new Set<string>();
+  for (const frame of frames) {
+    signal.throwIfAborted();
+    const response = await tagPictureFrame(jpegForAnalysis(frame));
+    signal.throwIfAborted();
+    frameTags(response).forEach((tag) => visionTags.add(tag));
+  }
+  return { asset, tags: [...tags.filter((tag) => !isVisionTag(tag)), ...[...visionTags].sort()] };
+}
 
 export async function suggestSmartTags(asset: Asset, signal: AbortSignal): Promise<SmartTagResult> {
   const { start, end } = asset.initialRange ?? { start: 0, end: asset.duration };
@@ -25,7 +59,8 @@ export async function suggestSmartTags(asset: Asset, signal: AbortSignal): Promi
     if (snapshots.slice(1).some((frame, index) => visualDistance(frame, snapshots[index]) > .19))
       tags.push("Scene changes");
   }
-  return { asset, tags };
+  const savedVisionTags = asset.organization?.smartTags?.filter(isVisionTag) ?? [];
+  return { asset, tags: [...tags, ...savedVisionTags] };
 }
 
 export function applySmartTags(project: Project, results: readonly SmartTagResult[]) {

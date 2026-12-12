@@ -4,14 +4,14 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 293 | 27 | 87 | 0 | 407 |
+| 294 | 26 | 87 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F300 | 38 | 10 | 2 | 50 |
+| F251–F300 | 39 | 9 | 2 | 50 |
 | F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
@@ -20,7 +20,7 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 
 | Implemented | Partial | Open | Total |
 | ---: | ---: | ---: | ---: |
-| 288 | 10 | 2 | 300 |
+| 289 | 9 | 2 | 300 |
 
 The tables below record every numbered feature. The following items still have work through F300.
 
@@ -28,7 +28,6 @@ The tables below record every numbered feature. The following items still have w
 | --- | --- | --- |
 | F267 Visual semantic search | Partial | Verify quality and performance with installed Ollama vision and embedding models on Windows. |
 | F269 Face and person tagging | Open | Detect people and provide a way to review, name and search their appearances. |
-| F271 Auto-tags and smart bins | Partial | Add object classes and shot-size recognition. |
 | F275 Auto-captions | Partial | Expand recognition beyond the installed Windows desktop speech models. |
 | F278 Custom dictionary and mixed-language speech | Partial | Recognize speech that switches languages within a clip. |
 | F280 Translation and bilingual captions | Partial | Verify a broader catalog of installed LibreTranslate language pairs. |
@@ -40,6 +39,8 @@ The tables below record every numbered feature. The following items still have w
 | F294 Eye-contact correction | Open | Add an adjustable gaze correction workflow for talking-head footage. |
 
 To dub dialogue on Windows, translate or import a single-language caption set, select the cues, and open **Dub captions** from the command palette. Choose an installed desktop voice in the captions’ language. Cutlane generates an editable audio clip per cue on a new dialogue track. It preserves the original dialogue and captions. Select the original dialogue track separately if you want to mute it. Windows voice output still needs a live check.
+
+To add object and framing tags, open **Scan media for smart bins** and enable the local Ollama option with the moondream model installed. Review the suggested tags before saving. Find them under **More media filters → Smart bin**. Basic scanning remains available without Ollama.
 
 ## Foundation
 
@@ -330,7 +331,7 @@ To dub dialogue on Windows, translate or import a single-language caption set, s
 | F268 | Speech search (L) | Implemented | Index speech across placed or unplaced local media. Search saved excerpts and jump to a matched word’s source time when word timings are available. |
 | F269 | Face and person tagging (L/G) | Open |  |
 | F270 | OCR search (L) | Implemented | Search local text sampled from image and video frames. Select an installed Tesseract language and jump from a result to its source frame. FFmpeg sampling and OCR were verified together on a synthetic sequence. |
-| F271 | Auto-tags and smart bins (G) | Partial | Scan picture media for orientation, darkness, possible camera movement and scene changes. Review saved tags and filter the media bin by them. Object classes and shot-size recognition remain open. |
+| F271 | Auto-tags and smart bins (G) | Implemented | Scan orientation, darkness, possible camera movement and scene changes. Optionally sample up to three frames per source with local Ollama to suggest object classes and shot sizes. Review and filter by the saved tags. Editor checks used a simulated model response. Real-model accuracy and performance still need verification. |
 | F272 | Quality flags (L) | Implemented | Check source darkness, possible low sharpness, motion reversals and peaks near clipping. Save the findings as an editable timeline marker. |
 | F273 | Similar-shot finder (G) | Implemented | Compare the selected picture frame with indexed-on-demand color and composition samples from the library. Open the closest source frame in the Player. |
 | F274 | Auto clip titles (L) | Implemented | Review and apply suggested bin titles using the first indexed transcript line in each asset or saved shot. The rename is undoable. |

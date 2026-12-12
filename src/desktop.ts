@@ -31,6 +31,7 @@ export const installedDubVoices = () => invoke<import("./caption-dub").DubVoice[
 export const renderCaptionDub = (voice: string, cues: import("./caption-dub").DubCue[]) =>
   invoke<Asset[]>("render_caption_dub", { voice, cues });
 export const describePictureFrame = (image: string) => invoke<string>("describe_picture_frame", { image });
+export const tagPictureFrame = (image: string) => invoke<string>("tag_picture_frame", { image });
 export const embedPictureText = (text: string[]) => invoke<number[][]>("embed_picture_text", { text });
 export const systemFontFamilies = () => invoke<string[]>("system_font_families");
 export const downloadGoogleFont = (id: string) => invoke<ArrayBuffer>("google_font", { id });

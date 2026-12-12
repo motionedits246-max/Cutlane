@@ -10,6 +10,24 @@ try {
   const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions } = await vite.ssrLoadModule("/src/subtitles.ts");
 
   {
+    const { frameTags, applySmartTags } = await vite.ssrLoadModule("/src/smart-bins.ts");
+    const { libraryMatches, defaultLibraryFilter } = await vite.ssrLoadModule("/src/media-library.ts");
+    const tags = frameTags('{"objects":[" plant ","screen","plant","Unlisted object",5],"shot":" CLOSE-UP "}');
+    assert.deepEqual(tags, ["Object · Plant", "Object · Screen", "Shot · Close-up"]);
+    assert.deepEqual(frameTags('{"objects":[],"shot":"unknown"}'), []);
+    assert.throws(() => frameTags('{"shot":"wide"}'), /invalid media tags/);
+    const project = emptyProject();
+    const sample = { id: "sample", kind: "image", path: "/demo/sample.png", name: "Sample", duration: 4,
+      organization: { favorite: true } };
+    project.assets = [sample, { ...sample, id: "outside", path: "/demo/outside.png" }];
+    const tagged = applySmartTags(project, [{ asset: sample, tags }]);
+    assert.equal(tagged.assets[0].organization.favorite, true);
+    assert.deepEqual(libraryMatches(tagged.assets, [], { ...defaultLibraryFilter, smartTag: "Shot · Close-up" })
+      .map(({ id }) => id), ["sample"]);
+    assert.equal(applySmartTags(project, [{ asset: { ...sample, path: "/old.png" }, tags }]), project);
+  }
+
+  {
     const { captionDubCues, addCaptionDub } = await vite.ssrLoadModule("/src/caption-dub.ts");
     const { translationCaptions } = await vite.ssrLoadModule("/src/caption-translation.ts");
     const { recordEdit, restoreHistory, undoEdit } = await vite.ssrLoadModule("/src/project-history.ts");

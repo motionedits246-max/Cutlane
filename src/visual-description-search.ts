@@ -1,6 +1,6 @@
 import type { Asset, Project, VisualDescription } from "./model";
 import * as io from "./desktop";
-import { sampleVisual } from "./visual-insights";
+import { jpegForAnalysis, sampleVisual } from "./visual-insights";
 
 export type DescriptionIndex = { asset: Asset; descriptions: VisualDescription[] };
 
@@ -34,17 +34,10 @@ export async function describeAsset(asset: Asset, signal: AbortSignal): Promise<
     return [];
   });
   if (!frames.length) return undefined;
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Cutlane could not start frame analysis.");
   const texts: string[] = [];
   for (const frame of frames) {
     signal.throwIfAborted();
-    canvas.width = frame.width;
-    canvas.height = frame.height;
-    context.putImageData(frame, 0, 0);
-    const image = canvas.toDataURL("image/jpeg", .82).split(",", 2)[1];
-    texts.push(await io.describePictureFrame(image));
+    texts.push(await io.describePictureFrame(jpegForAnalysis(frame)));
   }
   signal.throwIfAborted();
   const vectors = await io.embedPictureText(texts);

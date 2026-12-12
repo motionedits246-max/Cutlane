@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Asset } from "./model";
-import { suggestSmartTags, type SmartTagResult } from "./smart-bins";
+import { desktop } from "./desktop";
+import { suggestSmartTags, suggestVisionTags, type SmartTagResult } from "./smart-bins";
 
 export function SmartBinsPanel({ assets, apply }: {
   assets: Asset[];
@@ -9,6 +10,7 @@ export function SmartBinsPanel({ assets, apply }: {
   const [results, setResults] = useState<SmartTagResult[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [running, setRunning] = useState(false);
+  const [vision, setVision] = useState(false);
   const [notice, setNotice] = useState("");
   const request = useRef<AbortController>(undefined);
   useEffect(() => () => request.current?.abort(), []);
@@ -21,10 +23,21 @@ export function SmartBinsPanel({ assets, apply }: {
     setResults([]);
     const found: SmartTagResult[] = [];
     let skipped = 0;
+    let visionError = "";
     for (const [index, asset] of assets.entries()) {
       if (controller.signal.aborted) return;
       setNotice(`Scanning ${index + 1} of ${assets.length} media files…`);
-      try { found.push(await suggestSmartTags(asset, controller.signal)); }
+      try {
+        let result = await suggestSmartTags(asset, controller.signal);
+        if (vision && !visionError) {
+          try { result = await suggestVisionTags(result, controller.signal); }
+          catch (error) {
+            if (controller.signal.aborted) return;
+            visionError = error instanceof Error ? error.message : String(error);
+          }
+        }
+        found.push(result);
+      }
       catch {
         if (controller.signal.aborted) return;
         skipped++;
@@ -33,12 +46,15 @@ export function SmartBinsPanel({ assets, apply }: {
     if (controller.signal.aborted) return;
     setResults(found);
     setSelected(new Set(found.map(({ asset }) => asset.id)));
-    setNotice(`Scanned ${found.length} of ${assets.length} media files.${skipped ? " Some files could not be sampled." : ""}`);
+    setNotice(`Scanned ${found.length} of ${assets.length} media files.${skipped ? " Some files could not be sampled." : ""}${
+      visionError ? ` Object and shot analysis stopped. ${visionError}` : ""}`);
     setRunning(false);
   }
 
   return <div className="editor-form">
     <p className="minor-copy">Sample picture media for orientation, darkness, camera movement and scene changes. Saved tags appear as smart bins.</p>
+    {desktop && <label className="field-check"><input type="checkbox" checked={vision} disabled={running}
+      onChange={(event) => setVision(event.target.checked)} /> Include objects and shot sizes using local Ollama (moondream)</label>}
     <button type="button" disabled={running || !assets.length} onClick={() => void scan()}>Scan media for tags</button>
     {running && <button type="button" onClick={() => {
       request.current?.abort(); setRunning(false); setNotice("Media scan canceled.");
