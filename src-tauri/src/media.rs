@@ -71,6 +71,8 @@ pub struct AssetOrganization {
     pub rating: Option<u8>,
     pub label: Option<String>,
     pub added_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smart_tags: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]

@@ -15,7 +15,7 @@ export function FrameControls({id,clip,assets,clips,change,trackPoint}: {
   const input = clip.frameInputs?.[id] ?? {};
   const [error,setError] = useState("");
   const [brushCursor, setBrushCursor] = useState({ x: 50, y: 50 });
-  if (!kind || kind === "matte-refine") return null;
+  if (!kind || kind === "matte-refine" || kind === "subject-isolation") return null;
   if (effectStyle(id)) return <EffectStyleControls id={id} clip={clip} assets={assets} change={change} trackPoint={trackPoint} />;
   const update = (patch: Partial<FrameInput>)=>change({...input,...patch});
   const unit=(value:number)=>Math.max(0,Math.min(1,value));
@@ -49,6 +49,14 @@ export function FrameControls({id,clip,assets,clips,change,trackPoint}: {
         <option value="teeth">Teeth brightening</option>
       </Select>
     </label>}
+    {kind === "object-repair" && <label className="field"><span>Clean plate</span>
+      <Select value={input.asset ?? ""} onChange={(asset) => update({ asset: asset || undefined,
+        radius: !asset && (input.radius ?? 0) > .45 ? .45 : input.radius })}>
+        <option value="">Fill from surrounding pixels</option>
+        {assets.filter((item) => item.kind === "image" && item.id !== clip.assetId)
+          .map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </Select>
+    </label>}
     {region && <>
       {([["x", "Horizontal position"], ["y", "Vertical position"]] as const).map(([axis, label]) => <label key={axis} className="field">
         <span>{label}</span>
@@ -56,7 +64,7 @@ export function FrameControls({id,clip,assets,clips,change,trackPoint}: {
           onChange={(event) => update({ [axis]: event.currentTarget.valueAsNumber / 100, track: undefined })} />
       </label>)}
       <label className="field"><span>Region radius</span>
-        <input type="range" aria-label="Region radius" min={1} max={45} step={.5}
+        <input type="range" aria-label="Region radius" min={1} max={kind === "object-repair" && input.asset ? 75 : 45} step={.5}
           value={(input.radius ?? restorationRadius(repairMode)) * 100}
           onChange={(event) => update({ radius: event.currentTarget.valueAsNumber / 100 })} />
       </label>

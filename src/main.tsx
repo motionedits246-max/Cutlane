@@ -47,6 +47,8 @@ import { CaptionTranslationPanel } from "./caption-translation-panel";
 import { applyCaptionTranslations, translationCaptions } from "./caption-translation";
 import { PodcastPanel } from "./podcast-panel";
 import { addSpeakerLabels, buildPodcastVideo } from "./podcast-video";
+import { applySmartTags } from "./smart-bins";
+import { SmartBinsPanel } from "./smart-bins-panel";
 import { VisualInsightsPanel } from "./visual-insights-panel";
 import { OcrSearch } from "./ocr-search";
 import { refineMatteId } from "./matte-refinement";
@@ -180,6 +182,7 @@ import { TitleMotionControls } from "./title-motion-controls";
 import { titleAnimation } from "./title-motion";
 import { followCornerPin, trackMaskPlane, trackPoint } from "./point-tracking";
 import { reframeClip, reframeSourcePoint } from "./reframe";
+import { trackCutoutForReframe } from "./reframe-matte";
 import { hasWhoosh, isEditorialCut, cutScene, cutEdit, cutVisual } from "./preset-cut-preview";
 import { TransitionMatteControls } from "./transition-matte-controls";
 import { applyCutPreset, applyCutPresets } from "./cut-application";
@@ -435,6 +438,7 @@ type Dialog =
   | "project-fonts"
   | "camera-lut"
   | "media-bins"
+  | "smart-bins"
   | "versions"
   | "batch-transitions"
   | "trim-tools"
@@ -481,6 +485,7 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "title-workflows": "Title and caption tools",
   "thumbnail-maker": "Thumbnail maker",
   "caption-format": "Format captions",
+  "smart-bins": "Scan media for smart bins",
   "review-comments": "Review comments",
   "review-share": "Review links",
   "social-publish": "Publish video",
@@ -1734,7 +1739,7 @@ function App() {
 
 
   const [colorPickClip, setColorPickClip] = useState<string | null>(null);
-  const [reframePick, setReframePick] = useState<{ clip: string; ratio: "portrait" | "square" }>();
+  const [reframePick, setReframePick] = useState<{ clip: string; ratio: "portrait" | "square" | "subject-mask" }>();
   const latestProject = useRef(rootProject);
   latestProject.current = rootProject;
   const [cutoutForClip, setCutoutForClip] = useState<Record<string, string>>({});
@@ -4146,6 +4151,12 @@ function App() {
       if (canReframe) {
         action("reframe-portrait", "Track subject and reframe to 9:16", () => beginReframe("portrait"));
         action("reframe-square", "Track subject and reframe to 1:1", () => beginReframe("square"));
+        if (clip && (reframeAsset?.alphaVideo || clip.chromaKey) && !clip.retimeCurve) {
+          action("reframe-cutout-portrait", "Auto-reframe cutout to 9:16", () => autoReframeCutout("portrait"));
+          action("reframe-cutout-square", "Auto-reframe cutout to 1:1", () => autoReframeCutout("square"));
+          if (!clip.sourceCrop && clip.fit !== "blur") action("subject-mask", "Pick and track a cutout subject",
+            () => beginReframe("subject-mask"), undefined, "isolate mask clicked foreground");
+        }
       }
       if (rootProject.assets.some((asset) => asset.audio)) action("speech-search", "Search source speech", () => {
         setPlaying(false); setDialog("speech-search");
@@ -4162,6 +4173,10 @@ function App() {
           setPlaying(false);
           setDialog("auto-punch");
         }, undefined, "automatic zoom emphasis words");
+      }
+      if (rootProject.assets.some((asset) => asset.kind !== "audio" && !missingMedia.has(asset.path))) {
+        action("smart-bins", "Scan media for smart bins", () => { setPlaying(false); setDialog("smart-bins"); },
+          undefined, "automatic tags scenes motion portrait landscape picture library");
       }
       if (rootProject.assets.some((asset) => asset.audio)) action("transcript-assembly", "Transcript assembly", () => {
         setPlaying(false); setDialog("transcript-assembly");
@@ -5994,7 +6009,7 @@ function App() {
     setColorPickClip(null);
   }
 
-  function beginReframe(ratio: "portrait" | "square") {
+  function beginReframe(ratio: "portrait" | "square" | "subject-mask") {
     if (!canReframe || !clip || busy) return;
     setColorPickClip(null);
     seek(clip.start);
@@ -6003,10 +6018,11 @@ function App() {
 
   function sampleReframe(x: number, y: number) {
     if (!clip || !reframeAsset || !reframePick) return;
-    const url = io.mediaUrl(reframeAsset.proxy ?? reframeAsset.path);
+    const ratio = reframePick.ratio;
+    const url = io.mediaUrl(ratio === "subject-mask" && reframeAsset.alphaVideo ? reframeAsset.path :
+      reframeAsset.proxy ?? reframeAsset.path);
     if (!url) { setNotice("The selected video is unavailable."); return; }
     const item = clip, original = rootProject;
-    const ratio = reframePick.ratio;
     let point: { x: number; y: number };
     try {
       point = reframeSourcePoint(item, reframeAsset, project.width, project.height, x, y);
@@ -6017,25 +6033,57 @@ function App() {
     const tracker = { ...source, ...point };
     void withBusy("Following the subject", async () => {
       const tracked = await trackPoint(url, tracker, source, reframeAsset.width, reframeAsset.height, project.fps);
-      if (latestProject.current !== original) {
-        setNotice("Project changed. Select the subject again to reframe.");
+      if (ratio === "subject-mask") {
+        if (latestProject.current !== original) {
+          setNotice("Project changed. Pick a new point to isolate a subject.");
+          return;
+        }
+        const id = "subject-isolation";
+        commitRoot((root) => root !== original ? root : changeTimeline(root, activeAddress, (timeline) => ({
+          ...timeline, clips: timeline.clips.map((candidate) => candidate !== item ? candidate : {
+            ...candidate, effects: [id, ...candidate.effects.filter((effect) => effect !== id)],
+            frameInputs: { ...candidate.frameInputs, [id]: {
+              track: tracked.keys, options: { aspect: reframeAsset.width / reframeAsset.height, fit: item.fit },
+            } },
+          }),
+        })));
+        setNotice(tracked.covered ? "Tracked the selected cutout subject." : "The mask holds its position after the last tracked frame.");
         return;
       }
-      const { width, height } = exportVariants[ratio];
-      const framed = reframeClip(item, reframeAsset, tracked.keys, width, height);
-      const entry = { id: uid(), action: `Reframed shot to ${ratio === "portrait" ? "9:16" : "1:1"}`, clip: item.label };
-      commitRoot((root) => {
-        if (root !== original) return root;
-        return {
-          ...changeTimeline(root, activeAddress, (timeline) => ({
-            ...timeline, width, height, matchFirstClip: undefined,
-            clips: timeline.clips.map((candidate) => candidate === item ? framed : candidate),
-          })),
-          automationEdits: [...(root.automationEdits ?? []), entry],
-        };
-      });
-      setNotice(tracked.covered ? entry.action : "The framing holds after the last tracked frame.");
+      applyReframe(original, activeAddress, item, reframeAsset, tracked.keys, ratio, tracked.covered);
     });
+  }
+
+  function autoReframeCutout(ratio: "portrait" | "square") {
+    if (!canReframe || !clip || !reframeAsset || clip.retimeCurve || busy ||
+        (!reframeAsset.alphaVideo && !clip.chromaKey)) return;
+    const item = clip, original = rootProject, asset = reframeAsset;
+    setPlaying(false);
+    setColorPickClip(null);
+    setReframePick(undefined);
+    void withBusy("Following the cutout", async () => {
+      const tracked = await trackCutoutForReframe(asset, item, project.fps);
+      applyReframe(original, activeAddress, item, asset, tracked.keys, ratio, tracked.covered);
+    });
+  }
+
+  function applyReframe(original: Project, address: TimelineAddress, item: Clip, asset: Asset, keys: Key[],
+      ratio: "portrait" | "square", covered: boolean) {
+    if (latestProject.current !== original) {
+      setNotice("Project changed. Select the subject again to reframe.");
+      return;
+    }
+    const { width, height } = exportVariants[ratio];
+    const framed = reframeClip(item, asset, keys, width, height);
+    const entry = { id: uid(), action: `Reframed shot to ${ratio === "portrait" ? "9:16" : "1:1"}`, clip: item.label };
+    commitRoot((root) => root !== original ? root : ({
+      ...changeTimeline(root, address, (timeline) => ({
+        ...timeline, width, height, matchFirstClip: undefined,
+        clips: timeline.clips.map((candidate) => candidate === item ? framed : candidate),
+      })),
+      automationEdits: [...(root.automationEdits ?? []), entry],
+    }));
+    setNotice(covered ? entry.action : "The framing holds outside the tracked range.");
   }
 
   function openVisualScan(mode: ScanMode) {
@@ -6952,7 +7000,10 @@ function App() {
   const bins = rootProject.bins ?? [];
   const visibleLibraryFilter = libraryFilter.bin !== "unfiled" && !bins.some(({ id }) => libraryFilter.bin === id)
     ? { ...libraryFilter, bin: "" } : libraryFilter;
-  const filteredAssets = libraryMatches(project.assets, bins, visibleLibraryFilter).filter(
+  const smartTags = [...new Set(project.assets.flatMap((asset) => asset.organization?.smartTags ?? []))].sort();
+  const libraryScope = visibleLibraryFilter.smartTag && !smartTags.includes(visibleLibraryFilter.smartTag)
+    ? { ...visibleLibraryFilter, smartTag: undefined } : visibleLibraryFilter;
+  const filteredAssets = libraryMatches(project.assets, bins, libraryScope).filter(
     (asset) =>
       (tab === "Audio"
         ? asset.kind === "audio"
@@ -7430,7 +7481,7 @@ function App() {
                   <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}`}>
                     {tab === "Media" || tab === "Audio" ? (
                       <>
-                        <LibraryControls filters={visibleLibraryFilter} setFilters={setLibraryFilter} bins={bins}
+                        <LibraryControls filters={libraryScope} setFilters={setLibraryFilter} bins={bins} smartTags={smartTags}
                           list={mediaList} setList={setMediaList} manage={(id) => { setEditBinId(id); setDialog("media-bins"); }} />
                         {tab === "Media" && visibleLibraryFilter.bin && visibleLibraryFilter.bin !== "unfiled" && (
                           <div className="media-folder-bar">
@@ -7480,7 +7531,7 @@ function App() {
                               visibleLibraryFilter.rating ||
                               visibleLibraryFilter.resolution ||
                               visibleLibraryFilter.duration ||
-                              visibleLibraryFilter.addedAfter,
+                              visibleLibraryFilter.addedAfter || libraryScope.smartTag,
                           );
                           const subFolders =
                             tab === "Media" && !hasSubFilters
@@ -10097,6 +10148,13 @@ function App() {
                       addAssembledTimelines(videos, "Created captioned podcast video");
                       setDialog(null);
                     } catch (error) { setNotice(errorMessage(error)); }
+                  }} />
+              ) : dialog === "smart-bins" ? (
+                <SmartBinsPanel assets={rootProject.assets.filter((asset) => asset.kind !== "audio" && asset.duration > 0 &&
+                  !missingMedia.has(asset.path))} apply={(results) => {
+                    commitRoot((root) => applySmartTags(root, results));
+                    setNotice("Media tags saved. Open the media filters to view smart bins.");
+                    setDialog(null);
                   }} />
               ) : dialog === "caption-dictionary" ? (
                 <CaptionDictionaryPanel saved={() => { setNotice("Speech settings saved."); setDialog(null); }} />

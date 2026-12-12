@@ -563,6 +563,7 @@
   "portrait-retouch": {"name": "Portrait retouch", "filters": [], "css": "", "frame": "portrait-retouch"},
   "portrait-relight": {"name": "Portrait relight", "filters": [], "css": "", "frame": "relight"},
   "object-repair": {"name": "Object repair", "filters": [], "css": "", "frame": "object-repair"},
+  "subject-isolation": {"name": "Tracked subject isolation", "filters": [], "css": "", "frame": "subject-isolation"},
   "restore-detail": {"name": "Restore detail", "filters": [], "css": "", "frame": "restore"},
   "video-denoise": {"name": "Video denoise", "filters": [], "css": "", "frame": "denoise"},
   "fx100": {"name": "Tracking Reticle", "filters": [], "css": "", "frame": "style"}

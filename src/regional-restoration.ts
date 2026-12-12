@@ -10,13 +10,7 @@ export function restorationRadius(mode: Mode) {
   return mode === "inpaint" ? .035 : mode === "teeth" ? .063 : .25;
 }
 
-export function regionalRestoration(input: ImageData, output: ImageData, settings: FrameInput, time: number, mode: Mode) {
-  const { width, height, data } = input;
-  const out = output.data;
-  const minimum = Math.min(width, height);
-  const radius = Math.max(1, minimum * unit(settings.radius ?? restorationRadius(mode)));
-  const strength = unit(settings.amount ?? (mode === "skin" || mode === "teeth" || settings.mode === "blemish" ? .26 : .65));
-  const softness = unit(Number(settings.options?.feather ?? .36));
+export function trackedRegionPosition(settings: FrameInput, time: number) {
   const track = settings.track ?? [];
   const right = track.findIndex((key) => key.at >= time);
   const after = track[right] ?? track.at(-1);
@@ -26,7 +20,18 @@ export function regionalRestoration(input: ImageData, output: ImageData, setting
     if (!before || !after) return unit(settings[axis] ?? .5);
     return unit(.5 + lerp(before[axis] ?? 0, after[axis] ?? before[axis] ?? 0, mix) / 100);
   };
-  const centerX = position("x") * (width - 1), centerY = position("y") * (height - 1);
+  return { x: position("x"), y: position("y") };
+}
+
+export function regionalRestoration(input: ImageData, output: ImageData, settings: FrameInput, time: number, mode: Mode, plate?: ImageData) {
+  const { width, height, data } = input;
+  const out = output.data;
+  const minimum = Math.min(width, height);
+  const radius = Math.max(1, minimum * unit(settings.radius ?? restorationRadius(mode)));
+  const strength = unit(settings.amount ?? (mode === "skin" || mode === "teeth" || settings.mode === "blemish" ? .26 : .65));
+  const softness = unit(Number(settings.options?.feather ?? .36));
+  const { x, y } = trackedRegionPosition(settings, time);
+  const centerX = x * (width - 1), centerY = y * (height - 1);
   const index = (x: number, y: number) => (Math.max(0, Math.min(height - 1, Math.round(y))) * width +
     Math.max(0, Math.min(width - 1, Math.round(x)))) * 4;
   const lower = Math.max(0, Math.floor(centerY - radius));
@@ -72,6 +77,10 @@ export function regionalRestoration(input: ImageData, output: ImageData, setting
       out[at] = lerp(red, smoothRed / total, blend * tone);
       out[at + 1] = lerp(green, smoothGreen / total, blend * tone);
       out[at + 2] = lerp(blue, smoothBlue / total, blend * tone);
+    } else if (plate?.data[at + 3]) {
+      const coverage = blend * plate.data[at + 3] / 255;
+      for (let channel = 0; channel < 3; channel++)
+        out[at + channel] = lerp(data[at + channel], plate.data[at + channel], coverage);
     } else {
       const xRadius = Math.sqrt(1 - dy * dy) * radius + 1;
       const yRadius = Math.sqrt(1 - dx * dx) * radius + 1;

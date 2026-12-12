@@ -4,14 +4,14 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 292 | 25 | 90 | 0 | 407 |
+| 292 | 26 | 89 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F300 | 37 | 8 | 5 | 50 |
+| F251–F300 | 37 | 9 | 4 | 50 |
 | F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
@@ -305,7 +305,7 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 | F268 | Speech search (L) | Implemented | Index speech across placed or unplaced local media. Search saved excerpts and jump to a matched word’s source time when word timings are available. |
 | F269 | Face and person tagging (L/G) | Open |  |
 | F270 | OCR search (L) | Implemented | Search local text sampled from image and video frames. Select an installed Tesseract language and jump from a result to its source frame. FFmpeg sampling and OCR were verified together on a synthetic sequence. |
-| F271 | Auto-tags and smart bins (G) | Open |  |
+| F271 | Auto-tags and smart bins (G) | Partial | Scan picture media for orientation, darkness, possible camera movement and scene changes. Review saved tags and filter the media bin by them. Object classes and shot-size recognition remain open. |
 | F272 | Quality flags (L) | Implemented | Check source darkness, possible low sharpness, motion reversals and peaks near clipping. Save the findings as an editable timeline marker. |
 | F273 | Similar-shot finder (G) | Implemented | Compare the selected picture frame with indexed-on-demand color and composition samples from the library. Open the closest source frame in the Player. |
 | F274 | Auto clip titles (L) | Implemented | Review and apply suggested bin titles using the first indexed transcript line in each asset or saved shot. The rename is undoable. |
@@ -320,12 +320,12 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 | F283 | Bleep and mute (L) | Implemented | Find listed profanity or custom timed phrases and apply an editable gain envelope. The Windows app can add a generated bleep on a separate audio track. |
 | F284 | Subtitle QA (L) | Implemented | Find overlaps, fast reading and long lines. Detect missing coverage from a reference subtitle file. |
 | F285 | Background remover (G/L) | Partial | Locally rendered image and video cutout has a separate edge refinement pass. Hair-level detail still needs validation on real footage. |
-| F286 | Click-to-mask and track (G) | Partial | An authored mask can follow a tracked plane from the playhead. Point-prompt subject segmentation remains open. |
+| F286 | Click-to-mask and track (G) | Partial | Click a subject in a cutout or chroma-key clip to isolate its connected matte and follow a point through the shot. An authored mask can also follow a tracked plane. Point-prompt segmentation in unmasked footage remains open. |
 | F287 | Mask edge controls (G) | Implemented | Refine an existing cutout or chroma-key matte with adjustable feather, edge-aware smoothing and shrink/grow in the shared preview and export renderer. |
 | F288 | Background replace (G) | Implemented | Replace a background with solid color, the blurred original, or imported image/video. Automatic cutout, matte refinement and restrained lighting matching integrate with the editable backdrop. |
-| F289 | Auto-reframe (G/L) | Partial | Guided point tracking writes portrait or square framing keys for one clip. Automatic speaker detection remains open. |
+| F289 | Auto-reframe (G/L) | Partial | Follow a cutout or chroma-key foreground automatically, or track a selected point in ordinary footage. Writes editable portrait or square framing keys. Speaker detection in unmasked footage remains open. |
 | F290 | Auto punch-in (L) | Implemented | Find timed keywords and transcript emphasis, review the hits and apply adjustable, editable punch-ins. Reapplying replaces the generated hits. |
-| F291 | Object and people remover (G/C) | Partial | Editable small-region repair uses surrounding pixels to fill spots and can follow a point track. Reconstructing large, occluded regions remains open. |
+| F291 | Object and people remover (G/C) | Partial | Use surrounding pixels to fill small spots or a user-supplied clean plate to repair a larger region. The region can follow a point track. Automatic reconstruction of large, occluded regions remains open. |
 | F292 | Auto-blur (L/G) | Partial | An editor-selected mask can drive tracked blur. Automatic face, plate and screen detection remains open. |
 | F293 | Face retouch (G) | Implemented | Apply subtle skin smoothing, remove blemishes or brighten teeth in an editable region. Adjust strength, feather and placement, or follow a point on video. |
 | F294 | Eye-contact correction (C/G) | Open |  |

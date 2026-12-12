@@ -171,7 +171,7 @@ export function makeFrameReader(asset: Asset, assets: Asset[], width: number, he
           mapContext.restore();
         } else {
           await input.seek(time);
-          draw(mapContext,input.source,"stretch");
+          draw(mapContext, input.source, id === "object-repair" ? clip.fit : "stretch", id === "object-repair" ? clip.sourceCrop : undefined);
         }
         maps.set(id,mapContext.getImageData(0,0,map.width,map.height));
       }

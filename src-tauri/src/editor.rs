@@ -1092,6 +1092,7 @@ fn probe_entries_parallel(
                                     rating: None,
                                     label: None,
                                     added_at: None,
+                                    smart_tags: Vec::new(),
                                 });
                                 org.bin_id = Some(bin_id);
                             }

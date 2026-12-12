@@ -76,7 +76,7 @@ export function frameQuality(frame: ImageData) {
   return { dark: bright < .22, soft: count > 0 && edges / count < .09 && (edges < .03 || detail / edges < .62) };
 }
 
-function cameraMotion(from: ImageData, to: ImageData) {
+export function cameraMotion(from: ImageData, to: ImageData) {
   const { width, height } = from;
   const prior = luminance(from), next = luminance(to);
   if (width < 16 || height < 16) return;

@@ -36,7 +36,7 @@ export type Tab =
 
 export type SourceSubclip = { id: string; name: string; start: number; end: number };
 export type MediaBin = { id: string; name: string; parentId?: string };
-export type AssetOrganization = { binId?: string; favorite?: boolean; rating?: number; label?: string; addedAt?: number };
+export type AssetOrganization = { binId?: string; favorite?: boolean; rating?: number; label?: string; addedAt?: number; smartTags?: string[] };
 
 export type Asset = {
   id: string;
@@ -720,6 +720,9 @@ export function sliceClip(clip: Clip, from: number, length: number): Clip {
   ] : [];
   const keysByTime = new Map(keys.map((key) => [key.at, key]));
   const cutBands = clip.audioStrip?.fx?.spectralNotches;
+  const frameInputs = from && clip.frameInputs ? Object.fromEntries(Object.entries(clip.frameInputs).map(([id, input]) =>
+    [id, input.track?.length && ["subject-isolation", "object-repair", "portrait-relight", "portrait-retouch"].includes(id)
+      ? { ...input, track: input.track.map((key) => ({ ...key, at: key.at - from })) } : input])) : clip.frameInputs;
   for (const channel of animated) {
     let previous = 0;
     for (const key of clip.keys) {
@@ -754,6 +757,7 @@ export function sliceClip(clip: Clip, from: number, length: number): Clip {
     rotation: pose.rotation,
     opacity: pose.opacity,
     masks: clip.masks?.map((mask) => sliceMask(mask, from, length)),
+    frameInputs,
     audioAutomation: sliceAudioAutomation(clip.audioAutomation, from, length),
     audioStrip: clip.audioStrip && cutBands ? { ...clip.audioStrip, fx: { ...clip.audioStrip.fx,
       spectralNotches: cutBands.map((band) => ({ ...band, start: Math.max(0, band.start - from), end: Math.min(length, band.end - from) }))
