@@ -27,6 +27,8 @@ mod system_fonts;
 #[cfg(target_os = "windows")]
 mod speech;
 #[cfg(target_os = "windows")]
+mod whisper_speech;
+#[cfg(target_os = "windows")]
 mod caption_translation;
 #[cfg(target_os = "windows")]
 mod dubbing;
@@ -262,6 +264,9 @@ mod windows {
                 crate::editor::create_optimized_media,
                 crate::preset_assets::preset_asset,
                 crate::preset_assets::google_font,
+                crate::preset_assets::vision_model,
+                crate::preset_assets::onnx_vision_model,
+                crate::editor::save_repair_plate,
                 crate::system_fonts::system_font_families,
                 crate::editor::start_pause_scan,
                 crate::editor::start_visual_scan,
@@ -272,6 +277,8 @@ mod windows {
                 crate::editor::reduce_room_audio,
                 crate::editor::scan_audio_edges,
                 crate::speech::installed_speech_languages,
+                crate::whisper_speech::choose_whisper,
+                crate::whisper_speech::whisper_available,
                 crate::editor::start_speech_index,
                 crate::editor::start_captions
             ])

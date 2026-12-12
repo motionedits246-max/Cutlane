@@ -1,6 +1,6 @@
 use crate::media::{quiet_cmd, str_error};
-use std::{env, fs, path::PathBuf};
-use tauri::{ipc::Response, AppHandle};
+use std::{env, fs, io::Write, path::PathBuf};
+use tauri::{ipc::Response, AppHandle, Manager};
 use sha2::{Digest, Sha256};
 use std::process::Stdio;
 
@@ -66,6 +66,61 @@ pub async fn google_font(app: AppHandle, id: String) -> Result<Response, String>
     Ok(Response::new(data))
 }
 
+#[tauri::command]
+pub async fn vision_model(app: AppHandle, id: String) -> Result<Response, String> {
+    let (remote, name, digest, limit) = match id.as_str() {
+        "faces" => ("face_landmarker/face_landmarker/float16/1/face_landmarker.task", "face-landmarker.task",
+            "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff", 4_000_000),
+        "point-mask" => ("interactive_segmenter/magic_touch/float32/1/magic_touch.tflite", "magic-touch.tflite",
+            "e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25", 8_000_000),
+        "screens" => ("object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite", "efficientdet-lite0.tflite",
+            "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb", 5_000_000),
+        _ => return Err("Unknown local vision model.".into()),
+    };
+    let location = cached_vision(&app, format!("https://storage.googleapis.com/mediapipe-models/{remote}"), name, digest, limit).await?;
+    Ok(Response::new(fs::read(location).map_err(str_error)?))
+}
+
+#[tauri::command]
+pub async fn onnx_vision_model(app: AppHandle, id: String) -> Result<PathBuf, String> {
+    let (remote, name, digest, limit) = match id.as_str() {
+        "identity" => ("opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec_int8.onnx", "sface-int8.onnx",
+            "2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a", 11_000_000),
+        "plates" => ("opencv/license_plate_detection_yunet/resolve/main/license_plate_detection_lpd_yunet_2023mar.onnx", "yunet-plates.onnx",
+            "6d4978a7b6d25514d5e24811b82bfb511d166bdd8ca3b03aa63c1623d4d039c7", 5_000_000),
+        "repair" => ("edgetools/lama/resolve/main/lama_fp32.onnx", "lama-inpaint.onnx",
+            "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6", 220_000_000),
+        _ => return Err("Unknown local vision model.".into()),
+    };
+    let location = cached_vision(&app, format!("https://huggingface.co/{remote}"), name, digest, limit).await?;
+    crate::editor::allow(&app, &location)?;
+    Ok(location)
+}
+
+async fn cached_vision(app: &AppHandle, url: String, name: &str, digest: &str, limit: u64) -> Result<PathBuf, String> {
+    let folder = app.path().app_local_data_dir().map_err(str_error)?.join("vision-models");
+    let location = folder.join(name);
+    let verify = |bytes: &[u8]| {
+        let hash: String = Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        hash == digest
+    };
+    if fs::metadata(&location).is_ok_and(|info| info.len() > 0 && info.len() <= limit) {
+        if let Ok(data) = fs::read(&location) {
+            if verify(&data) { return Ok(location); }
+        }
+    }
+    let offline = crate::editor::offline_flag(app)?;
+    if offline.is_file() { return Err("The model is missing. Turn off Local-only mode to download it once.".into()); }
+    let data = download(offline, url, limit, None).await
+        .map_err(|error| format!("Could not download the local vision model. {error}"))?;
+    if !verify(&data) { return Err("The vision model did not match its checksum.".into()); }
+    fs::create_dir_all(&folder).map_err(str_error)?;
+    let mut pending = tempfile::NamedTempFile::new_in(folder).map_err(str_error)?;
+    pending.write_all(&data).map_err(str_error)?;
+    pending.persist(&location).map_err(str_error)?;
+    Ok(location)
+}
+
 async fn download(offline: PathBuf, url: String, limit: u64, range: Option<(u64, u64)>) -> Result<Vec<u8>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let system = env::var_os("SystemRoot").ok_or("Windows system folder is unavailable.")?;
@@ -74,8 +129,8 @@ async fn download(offline: PathBuf, url: String, limit: u64, range: Option<(u64,
         let output = work.path().join("asset");
         let mut command = quiet_cmd(&curl);
         command.args(["-q", "--fail", "--silent", "--show-error", "--location", "--max-redirs", "4",
-            "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "8", "--max-time", "20",
-            "--max-filesize"])
+            "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "8", "--max-time",
+            if limit > 20_000_000 {"180"} else {"30"}, "--max-filesize"])
             .arg(limit.to_string())
             .args(["--write-out", "%{http_code}", "--output"])
             .arg(&output);
@@ -97,7 +152,7 @@ async fn download(offline: PathBuf, url: String, limit: u64, range: Option<(u64,
         let result = child.wait_with_output().map_err(str_error)?;
         if offline.is_file() { return Err("Local-only mode stopped the download.".into()); }
         if !result.status.success() {
-            return Err(format!("GitHub download failed. {}", String::from_utf8_lossy(&result.stderr).trim()));
+            return Err(format!("Download failed. {}", String::from_utf8_lossy(&result.stderr).trim()));
         }
         let size = fs::metadata(&output).map_err(str_error)?.len();
         if size == 0 || size > limit {

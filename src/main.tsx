@@ -46,12 +46,15 @@ import { captionCorrections, readSpeechPreferences } from "./caption-dictionary"
 import { CaptionTranslationPanel } from "./caption-translation-panel";
 import { CaptionDubPanel } from "./caption-dub-panel";
 import { addCaptionDub, type DubCue, type DubVoice } from "./caption-dub";
+import { faceRows, speakerKeys } from "./face-motion";
+import { type FrameInput as AssistedFrameInput } from "./frame-effects";
 import { applyCaptionTranslations, translationCaptions } from "./caption-translation";
 import { PodcastPanel } from "./podcast-panel";
 import { addSpeakerLabels, buildPodcastVideo } from "./podcast-video";
 import { applySmartTags } from "./smart-bins";
 import { setPersonTags } from "./person-tags";
 import { PersonTagsPanel } from "./person-tags-panel";
+import { FaceMatchPanel } from "./face-match-panel";
 import { VisualDescriptionPanel } from "./visual-description-panel";
 import { applyDescriptionIndex } from "./visual-description-search";
 import { SmartBinsPanel } from "./smart-bins-panel";
@@ -447,6 +450,7 @@ type Dialog =
   | "media-bins"
   | "smart-bins"
   | "person-tags"
+  | "face-matches"
   | "visual-description-search"
   | "versions"
   | "batch-transitions"
@@ -496,6 +500,7 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "caption-format": "Format captions",
   "smart-bins": "Scan media for smart bins",
   "person-tags": "Tag and find people",
+  "face-matches": "Find similar faces",
   "visual-description-search": "Find footage by description",
   "review-comments": "Review comments",
   "review-share": "Review links",
@@ -1751,7 +1756,9 @@ function App() {
 
 
   const [colorPickClip, setColorPickClip] = useState<string | null>(null);
-  const [reframePick, setReframePick] = useState<{ clip: string; ratio: "portrait" | "square" | "subject-mask" }>();
+  const [reframePick, setReframePick] = useState<{ clip: string; ratio: "portrait" | "square" | "subject-mask" | "point-mask" | "point-repair" }>();
+  const [faceReference, setFaceReference] = useState<{ asset: Asset; at: number }>();
+  const faceScan = useRef<AbortController>(undefined);
   const latestProject = useRef(rootProject);
   latestProject.current = rootProject;
   const [cutoutForClip, setCutoutForClip] = useState<Record<string, string>>({});
@@ -4170,6 +4177,23 @@ function App() {
             () => beginReframe("subject-mask"), undefined, "isolate mask clicked foreground");
         }
       }
+      if (io.desktop && canReframe && clip && !clip.retimeCurve && !clip.sourceCrop && clip.fit !== "blur") {
+        action("point-mask", "Click to mask and track a subject", () => beginReframe("point-mask"),
+          undefined, "segment isolate unmasked footage");
+        action("point-repair", "Inpaint an object or person", () => beginReframe("point-repair"),
+          undefined, "remove object large region generate clean plate LaMa");
+      }
+      if (io.desktop && clip && !isLocked && pluginAsset && pluginAsset.kind !== "audio" && !clip.retimeCurve &&
+          !clip.chromaKey && !clip.motions?.length && project.tracks.some(({ id, hidden, kind }) => id === clip.trackId && !hidden && kind === "video")) {
+        action("eye-contact", "Correct eye contact", () => analyzeClipFaces("eye-contact"), undefined, "gaze iris talking head");
+        action("face-obscure", "Automatically blur faces", () => analyzeClipFaces("face-obscure"), undefined, "pixelate anonymize faces");
+        action("screen-obscure", "Automatically blur screens", () => analyzeClipFaces("screen-obscure"), undefined, "hide screens phones laptop tv");
+        action("plate-obscure", "Automatically blur license plates", () => analyzeClipFaces("plate-obscure"), undefined, "hide plate registration");
+        if (canReframe && pluginAsset.audio && !clip.sourceCrop) {
+          action("speaker-portrait", "Follow the speaker in 9:16", () => analyzeClipFaces("portrait"), undefined, "speaker reframe portrait");
+          action("speaker-square", "Follow the speaker in 1:1", () => analyzeClipFaces("square"), undefined, "speaker reframe square");
+        }
+      }
       if (rootProject.assets.some((asset) => asset.audio)) action("speech-search", "Search source speech", () => {
         setPlaying(false); setDialog("speech-search");
       }, undefined, "index transcribe all media spoken words");
@@ -4191,6 +4215,16 @@ function App() {
           undefined, "automatic tags scenes motion portrait landscape picture library");
         action("person-tags", "Tag and find people", () => { setPlaying(false); setDialog("person-tags"); },
           undefined, "named appearances people tags person source shots");
+        if (io.desktop && selectedAsset?.kind !== "audio" && selectedAsset?.width && selectedAsset.height) {
+          action("face-matches", "Find similar faces from this frame", () => {
+            const at = clip?.assetId === selectedAsset.id
+              ? clip.source + Math.max(0, Math.min(clip.length - 1 / project.fps, time - clip.start)) * clip.rate
+              : selectedAsset.initialRange?.start ?? (selectedAsset.kind === "image" ? 0 : selectedAsset.duration / 2);
+            setPlaying(false);
+            setFaceReference({ asset: selectedAsset, at });
+            setDialog("face-matches");
+          }, undefined, "match person across sources face recognition");
+        }
         if (io.desktop) action("visual-description-search", "Find footage by description",
           () => { setPlaying(false); setDialog("visual-description-search"); }, undefined, "visual semantic search Ollama objects pictures");
       }
@@ -6031,11 +6065,13 @@ function App() {
     setColorPickClip(null);
   }
 
-  function beginReframe(ratio: "portrait" | "square" | "subject-mask") {
+  function beginReframe(ratio: "portrait" | "square" | "subject-mask" | "point-mask" | "point-repair") {
     if (!canReframe || !clip || busy) return;
     setColorPickClip(null);
     seek(clip.start);
     setReframePick({ clip: clip.id, ratio });
+    if (ratio === "point-mask") setNotice("Click a distinct detail inside the subject in the Player.");
+    if (ratio === "point-repair") setNotice("Click the object to remove. First use downloads the 199 MB local repair model.");
   }
 
   function sampleReframe(x: number, y: number) {
@@ -6054,6 +6090,61 @@ function App() {
       flipX: false, flipY: false, zoomIn: undefined, zoomOut: undefined, keys: [] };
     const tracker = { ...source, ...point };
     void withBusy("Following the subject", async () => {
+      if (ratio === "point-mask" || ratio === "point-repair") {
+        const { segmentPoint } = await import("./point-segmentation");
+        const control = new AbortController();
+        faceScan.current = control;
+        try {
+          setBusy("Finding the subject with the local model");
+          const { brush, columns, rows } = await segmentPoint(reframeAsset, item, project.fps, point, control.signal);
+          if (ratio === "point-repair") {
+            setBusy("Generating a clean plate with local LaMa");
+            const { createPictureSession, repairPicture } = await import("./onnx-picture-models");
+            const { readModelFrames } = await import("./local-picture-models");
+            const model = await createPictureSession("repair");
+            let plate: Blob | undefined;
+            try {
+              await readModelFrames(reframeAsset, item, project.fps, [0], control.signal, async (frame) => {
+                const image = await repairPicture(model, frame, brush, columns, rows);
+                plate = await new Promise<Blob | undefined>((resolve) => image.toBlob((file) => resolve(file ?? undefined), "image/png"));
+              }, 768);
+            } finally {
+              await model.release();
+            }
+            control.signal.throwIfAborted();
+            if (!plate) throw new Error("The model did not produce a usable clean plate.");
+            setBusy("Tracking the repair region");
+            const tracked = await trackPoint(url, tracker, source, reframeAsset.width, reframeAsset.height, project.fps)
+              .catch(() => ({ keys: [{ at: 0, ...point }], covered: false }));
+            control.signal.throwIfAborted();
+            const asset = await io.saveRepairPlate(await plate.arrayBuffer());
+            control.signal.throwIfAborted();
+            applyAssistedEffect(original, item, "point-repair", { asset: asset.id, brush, track: tracked.keys,
+              x: .5 + point.x / 100, y: .5 + point.y / 100,
+              options: { aspect: reframeAsset.width / reframeAsset.height, fit: item.fit, columns, rows },
+            }, asset);
+            setNotice(tracked.covered ? "The generated clean plate follows the selected object. Review the shot for camera movement."
+              : "The clean plate holds after the last tracked frame. Review the rest of the shot.");
+            return;
+          }
+          setBusy("Tracking the selected subject");
+          const tracked = await trackPoint(url, tracker, source, reframeAsset.width, reframeAsset.height, project.fps)
+            .catch(() => ({ keys: [{ at: 0, ...point }], covered: false }));
+          control.signal.throwIfAborted();
+          applyAssistedEffect(original, item, "point-mask", {
+            x: .5 + point.x / 100, y: .5 + point.y / 100, brush, track: tracked.keys,
+            options: { aspect: reframeAsset.width / reframeAsset.height, fit: item.fit, columns, rows },
+          });
+          setNotice(tracked.covered ? "The selected subject is masked and tracked." :
+            "The mask holds after the last tracked frame. Check the rest of the shot before exporting.");
+        } catch (error) {
+          if (!control.signal.aborted) throw error;
+          setNotice("Subject analysis canceled.");
+        } finally {
+          if (faceScan.current === control) faceScan.current = undefined;
+        }
+        return;
+      }
       const tracked = await trackPoint(url, tracker, source, reframeAsset.width, reframeAsset.height, project.fps);
       if (ratio === "subject-mask") {
         if (latestProject.current !== original) {
@@ -6073,6 +6164,60 @@ function App() {
         return;
       }
       applyReframe(original, activeAddress, item, reframeAsset, tracked.keys, ratio, tracked.covered);
+    });
+  }
+
+  function applyAssistedEffect(original: Project, item: Clip, id: string, input: AssistedFrameInput, asset?: Asset) {
+    if (latestProject.current !== original) throw new Error("The project changed during analysis. Select the clip again.");
+    commitRoot((root) => root !== original ? root : changeTimeline(root, activeAddress, (timeline) => ({
+      ...timeline, assets: asset ? [...timeline.assets, asset] : timeline.assets,
+      clips: timeline.clips.map((candidate) => candidate !== item ? candidate : {
+        ...candidate, effects: [...candidate.effects.filter((effect) => effect !== id), id],
+        frameInputs: { ...candidate.frameInputs, [id]: input },
+      }),
+    })));
+    setInspectorPanel("Color");
+  }
+
+  function analyzeClipFaces(effect: "eye-contact" | "face-obscure" | "screen-obscure" | "plate-obscure" | "portrait" | "square") {
+    if (!clip || !pluginAsset || isLocked || busy || !pluginAsset.width || !pluginAsset.height) return;
+    const item = clip, asset = pluginAsset, original = latestProject.current;
+    setPlaying(false);
+    audioPreviewHub.pause();
+    const control = new AbortController();
+    faceScan.current = control;
+    void withBusy("Preparing the local face model", async () => {
+      try {
+        const privacy = effect === "screen-obscure" ? "screens" : effect === "plate-obscure" ? "plates" : undefined;
+        const { tracks, interval } = privacy
+          ? await (await import("./privacy-scan")).scanPrivacy(asset, item, project.fps, privacy, control.signal, setBusy)
+          : await (await import("./scan-faces")).scanFaces(asset, item, project.fps, control.signal, setBusy, effect === "face-obscure");
+        control.signal.throwIfAborted();
+        if (!tracks.length) throw new Error(`No trackable ${privacy ?? "faces"} were found in this clip.`);
+        if (effect === "portrait" || effect === "square") {
+          const keys = speakerKeys(tracks);
+          if (!keys.length) throw new Error("Could not find a speaker to follow.");
+          applyReframe(original, activeAddress, item, asset, keys, effect, keys.at(-1)!.at + interval >= item.length);
+          return;
+        }
+        const eyes = effect === "eye-contact";
+        const regions = tracks.map((track) => faceRows(track, eyes));
+        if (eyes && !regions.some((track) => track.some((row) => row.length > 1)))
+          throw new Error("No unobstructed eyes were found for correction.");
+        applyAssistedEffect(original, item, effect, {
+          amount: eyes ? .7 : .85, regions, options: {
+            gap: interval * 2.2, aspect: asset.width / asset.height, fit: item.fit, still: asset.kind === "image",
+            cropX: item.sourceCrop?.horizontal ?? 0, cropY: item.sourceCrop?.vertical ?? 0,
+          },
+        });
+        setNotice(eyes ? "Eye contact corrected. Adjust the strength in Color." :
+          `Blur added. Review the whole clip for ${privacy ?? "faces"} the scan missed.`);
+      } catch (error) {
+        if (!control.signal.aborted) throw error;
+        setNotice("Face analysis canceled.");
+      } finally {
+        if (faceScan.current === control) faceScan.current = undefined;
+      }
     });
   }
 
@@ -9048,6 +9193,7 @@ function App() {
                 <X size={13} />
               </button>
             )}
+            {faceScan.current && !!busy && <button type="button" onClick={() => faceScan.current?.abort()}>Cancel analysis</button>}
             <i />
             {currentJob && <button type="button" className="status-job" onClick={() => setDialog("jobs")}
               title={currentJob.detail ?? currentJob.name}>{currentJob.name} · {Math.round(currentJob.progress * 100)}%</button>}
@@ -10211,6 +10357,12 @@ function App() {
                     showSource(asset, undefined, shot?.start);
                     setDialog(null);
                   }} />
+              ) : dialog === "face-matches" && faceReference ? (
+                <FaceMatchPanel reference={faceReference.asset} at={faceReference.at} fps={project.fps}
+                  assets={rootProject.assets.filter((asset) => asset.kind !== "audio" && asset.width && asset.height && !missingMedia.has(asset.path))}
+                  apply={(match, name) => { void import("./face-matches").then(({addReviewedFaceTag}) =>
+                    commitRoot((root) => addReviewedFaceTag(root, match, name))); }}
+                  reveal={(match) => { showSource(match.asset, undefined, match.at); setDialog(null); }} />
               ) : dialog === "caption-dictionary" ? (
                 <CaptionDictionaryPanel saved={() => { setNotice("Speech settings saved."); setDialog(null); }} />
               ) : dialog === "caption-translation" ? (

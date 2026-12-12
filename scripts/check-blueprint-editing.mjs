@@ -10,6 +10,29 @@ try {
   const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions } = await vite.ssrLoadModule("/src/subtitles.ts");
 
   {
+    const { faceRows, linkFaceSamples, rowAt, speakerKeys } = await vite.ssrLoadModule("/src/face-motion.ts");
+    const { paintFaceEffect, paintPointMask, sourceWindow } = await vite.ssrLoadModule("/src/assisted-vision-render.ts");
+    const sample = (at, x, mouth) => ({ at,x,y:.5,width:.25,height:.30,mouth,eyes:[] });
+    const faces = [];
+    for (let i = 0; i < 9; i++) linkFaceSamples(faces,
+      [sample(i / 10,.28,i % 2 ? .5 : .1), sample(i / 10,.72,.05)], 1, .22);
+    assert.equal(faces.length, 2);
+    assert.ok(speakerKeys(faces).every(({ x }) => x < 0));
+    assert.equal(rowAt(faceRows(faces[0]), .45, .22)[1], .28);
+    assert.equal(rowAt(faceRows(faces[0]), 1.25, .22), undefined);
+    assert.deepEqual(sourceWindow(100,100,{options:{aspect:2,fit:"contain"}}), { left:0, top:25, w:100, h:50 });
+    const blank = () => ({width:16,height:16,data:new Uint8ClampedArray(16*16*4)});
+    const image = blank(), result = blank();
+    for (let i=0;i<256;i++) image.data.set([i,255-i,i%63,255], i*4);
+    paintFaceEffect(image,result,{options:{still:true},regions:[[[0,.5,.5,.35,.20,.05,0]]]},0,true);
+    assert.deepEqual(result.data.slice(0,16), image.data.slice(0,16));
+    assert.notDeepEqual(result.data, image.data);
+    paintPointMask(image,{brush:[[1,1,3],[2,1,3]],options:{columns:4,rows:4}},0);
+    assert.equal(image.data[3],0);
+    assert.equal(image.data[(8*16+8)*4+3],255);
+  }
+
+  {
     const { personNames, personMatches, setPersonTags } = await vite.ssrLoadModule("/src/person-tags.ts");
     const project = emptyProject();
     project.assets = [{ id: "footage", kind: "video", path: "/demo/shot.webm", name: "Interview", duration: 10,

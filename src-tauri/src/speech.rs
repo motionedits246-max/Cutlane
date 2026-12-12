@@ -171,6 +171,20 @@ ConvertTo-Json -InputObject $languages -Compress | Set-Content -LiteralPath $env
     }).await.map_err(str_error)?
 }
 
+pub fn transcribe_selected(
+    app: &tauri::AppHandle, tools: &Ffmpeg, input: &Path, start: f64, seconds: f64,
+    allow_empty: bool, language: Option<&str>, stop: &AtomicBool, progress: impl Fn(f64, &str),
+) -> Result<Vec<Caption>, String> {
+    match language {
+        Some("whisper-auto" | "whisper-mixed") => {
+            let config = crate::whisper_speech::configured(app)?;
+            crate::whisper_speech::transcribe(&config, tools, input, start, seconds,
+                language == Some("whisper-mixed"), allow_empty, stop, progress)
+        }
+        _ => transcribe(tools, input, start, seconds, allow_empty, language, stop, progress),
+    }
+}
+
 pub fn transcribe(
     tools: &Ffmpeg,
     input: &Path,

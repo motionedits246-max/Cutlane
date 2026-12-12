@@ -564,6 +564,12 @@
   "portrait-relight": {"name": "Portrait relight", "filters": [], "css": "", "frame": "relight"},
   "object-repair": {"name": "Object repair", "filters": [], "css": "", "frame": "object-repair"},
   "subject-isolation": {"name": "Tracked subject isolation", "filters": [], "css": "", "frame": "subject-isolation"},
+  "point-mask": {"name": "Point-selected subject", "filters": [], "css": "", "frame": "point-mask"},
+  "point-repair": {"name": "Inpaint selected object", "filters": [], "css": "", "frame": "point-repair"},
+  "eye-contact": {"name": "Eye-contact correction", "filters": [], "css": "", "frame": "eye-contact"},
+  "face-obscure": {"name": "Automatic face blur", "filters": [], "css": "", "frame": "face-obscure"},
+  "screen-obscure": {"name": "Automatic screen blur", "filters": [], "css": "", "frame": "face-obscure"},
+  "plate-obscure": {"name": "Automatic license plate blur", "filters": [], "css": "", "frame": "face-obscure"},
   "restore-detail": {"name": "Restore detail", "filters": [], "css": "", "frame": "restore"},
   "video-denoise": {"name": "Video denoise", "filters": [], "css": "", "frame": "denoise"},
   "fx100": {"name": "Tracking Reticle", "filters": [], "css": "", "frame": "style"}

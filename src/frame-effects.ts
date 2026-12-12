@@ -2,6 +2,7 @@ import { paintGpuFrameEffect } from "./frame-gpu";
 import { initialMatteRefinement, refineMatte } from "./matte-refinement";
 import { selectForegroundRegion } from "./subject-isolation";
 import { regionalRestoration } from "./regional-restoration";
+import { paintFaceEffect, paintPointMask } from "./assisted-vision-render";
 import { effectStyle, paintEffectStyle } from "./effect-styles";
 import type { ProgramAudio } from "./timeline-signal";
 import records from "./preset-effects.json";
@@ -14,7 +15,7 @@ export type FrameInput = {
   amount?: number; asset?: string; blend?: string; channel?: string; mode?: string;
   matteClip?: string;
   x?: number; y?: number; radius?: number; reverse?: boolean; mask?: Mask; lut?: Cube;
-  mesh?: number[][]; brush?: number[][]; track?: Key[];
+  mesh?: number[][]; brush?: number[][]; track?: Key[]; regions?: number[][][];
   mix?: number; speed?:number; seed?:number; options?:Record<string,number|string|boolean>;
 };
 type Catalog = Record<string, { frame?: string; frameMap?: string }>;
@@ -237,15 +238,30 @@ export function paintFrameEffects(ctx: Context, effects: string[], inputs: Recor
       const feather = unit(Number(settings.options?.feather ?? initialMatteRefinement.feather));
       const smoothness = unit(Number(settings.options?.smoothness ?? initialMatteRefinement.smoothness));
       const expansion = clamp(Number(settings.options?.expansion ?? initialMatteRefinement.expansion), -1, 1);
-      if ((feather || smoothness || expansion) && !paintGpuFrameEffect(ctx, { kind: "matte-refine", feather, smoothness, expansion })) {
+      const detail = unit(Number(settings.options?.detail ?? initialMatteRefinement.detail));
+      if ((feather || smoothness || expansion || detail) &&
+          (detail || !paintGpuFrameEffect(ctx, { kind: "matte-refine", feather, smoothness, expansion }))) {
         const filtered = ctx.createImageData(w, h);
-        refineMatte(ctx.getImageData(0, 0, w, h), filtered, { feather, smoothness, expansion });
+        refineMatte(ctx.getImageData(0, 0, w, h), filtered, { feather, smoothness, expansion, detail }, maps.get(id));
         ctx.putImageData(filtered, 0, 0);
       }
       continue;
     }
     const sampleCube = kind === "lut" ? cubeSampler(settings.lut ?? builtIn) : undefined;
     const current = ctx.getImageData(0,0,w,h);
+    if (kind === "eye-contact" || kind === "face-obscure") {
+      const result = ctx.createImageData(w,h);
+      paintFaceEffect(current, result, settings, time, kind === "eye-contact");
+      ctx.putImageData(result, 0, 0);
+      continue;
+    }
+    if (kind === "point-mask" || kind === "point-repair") {
+      const plate = maps.get(id);
+      if (kind === "point-repair" && !plate) continue;
+      paintPointMask(current, settings, time, plate);
+      ctx.putImageData(current, 0, 0);
+      continue;
+    }
     if (kind === "subject-isolation") {
       if (selectForegroundRegion(current, settings, time)) ctx.putImageData(current, 0, 0);
       continue;

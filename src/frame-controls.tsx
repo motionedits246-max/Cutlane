@@ -15,7 +15,7 @@ export function FrameControls({id,clip,assets,clips,change,trackPoint}: {
   const input = clip.frameInputs?.[id] ?? {};
   const [error,setError] = useState("");
   const [brushCursor, setBrushCursor] = useState({ x: 50, y: 50 });
-  if (!kind || kind === "matte-refine" || kind === "subject-isolation") return null;
+  if (!kind || ["matte-refine", "subject-isolation", "point-mask"].includes(kind)) return null;
   if (effectStyle(id)) return <EffectStyleControls id={id} clip={clip} assets={assets} change={change} trackPoint={trackPoint} />;
   const update = (patch: Partial<FrameInput>)=>change({...input,...patch});
   const unit=(value:number)=>Math.max(0,Math.min(1,value));

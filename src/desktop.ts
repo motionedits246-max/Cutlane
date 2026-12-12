@@ -35,6 +35,12 @@ export const tagPictureFrame = (image: string) => invoke<string>("tag_picture_fr
 export const embedPictureText = (text: string[]) => invoke<number[][]>("embed_picture_text", { text });
 export const systemFontFamilies = () => invoke<string[]>("system_font_families");
 export const downloadGoogleFont = (id: string) => invoke<ArrayBuffer>("google_font", { id });
+export const visionModel = (id: "faces" | "point-mask" | "screens") => invoke<ArrayBuffer>("vision_model", { id });
+export const onnxVisionModel = async (id: "identity" | "plates" | "repair") =>
+  convertFileSrc(await invoke<string>("onnx_vision_model", { id }));
+export const saveRepairPlate = (png: ArrayBuffer) => invoke<Asset>("save_repair_plate", png);
+export const whisperAvailable = () => invoke<boolean>("whisper_available");
+export const chooseWhisper = () => invoke<boolean>("choose_whisper");
 export const localMedia = () => invoke<Asset[]>("import_media");
 export const localMediaFolder = () => invoke<Asset[]>("import_media_folder");
 export const importOgraf = (options: {

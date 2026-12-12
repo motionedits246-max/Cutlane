@@ -84,7 +84,8 @@ export function CutoutPanel({ clip, asset, job, ready, desktop, start, restore, 
           onClick={() => patch({ effects: refine ? clip.effects.filter((effect) => effect !== refineMatteId) : [...clip.effects, refineMatteId] })}>
           {refine ? "Disable edge refinement" : "Refine matte edges"}
         </button>
-        {refine && ([["feather", "Feather", 0], ["smoothness", "Smoothness", 0], ["expansion", "Shrink or grow", -100]] as const)
+        {refine && ([["feather", "Feather", 0], ["smoothness", "Smoothness", 0], ["expansion", "Shrink or grow", -100],
+          ["detail", "Hair and edge detail", 0]] as const)
           .map(([property, label, min]) => {
             const value = Math.round(Number(matte?.options?.[property] ?? initialMatteRefinement[property]) * 100);
             return <label key={property} className="chroma-adjust">

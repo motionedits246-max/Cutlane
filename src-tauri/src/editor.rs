@@ -519,7 +519,7 @@ fn busiest_gpu_engine(counters: &str) -> Option<f64> {
     totals.into_values().reduce(f64::max).map(|value| value.min(100.0))
 }
 
-fn allow(app: &AppHandle, path: &Path) -> Result<()> {
+pub(crate) fn allow(app: &AppHandle, path: &Path) -> Result<()> {
     app.asset_protocol_scope()
         .allow_file(path)
         .map_err(str_error)
@@ -663,6 +663,32 @@ fn generated_media(app: &AppHandle, filename: &str) -> Result<PathBuf> {
     let folder = app.path().app_local_data_dir().map_err(str_error)?.join("generated-media");
     fs::create_dir_all(&folder).map_err(str_error)?;
     Ok(folder.join(filename))
+}
+
+#[tauri::command]
+pub async fn save_repair_plate(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Asset> {
+    let tauri::ipc::InvokeBody::Raw(png) = request.body() else { return Err("Could not read the repair image.".into()); };
+    if png.len() > 12_000_000 || !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("The generated repair image is invalid.".into());
+    }
+    let png = png.clone();
+    worker(move || {
+        let id = uuid::Uuid::new_v4().to_string();
+        let path = generated_media(&app, &format!("{id}-clean-plate.png"))?;
+        fs::write(&path, png).map_err(str_error)?;
+        let result = ffmpeg(&app).probe(&path, id, &cache(&app)?);
+        match result {
+            Ok(mut asset) => {
+                asset.name = "Generated clean plate".into();
+                allow_asset(&app, &asset);
+                Ok(asset)
+            },
+            Err(error) => {
+                let _ = fs::remove_file(path);
+                Err(error)
+            }
+        }
+    }).await
 }
 
 #[tauri::command]
@@ -2631,7 +2657,7 @@ pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>, langua
                 while asset.duration - at >= 0.05 {
                     let remaining = asset.duration - at;
                     let window = if remaining <= 600.05 { remaining } else { 600.0 };
-                    let captions = crate::speech::transcribe(&tools, &asset.path, at, window, true, language.as_deref(), &stop, |progress, stage| {
+                    let captions = crate::speech::transcribe_selected(&app, &tools, &asset.path, at, window, true, language.as_deref(), &stop, |progress, stage| {
                         let fraction = (at + window * progress) / asset.duration;
                         publish("running", (i as f64 + fraction) / count as f64, Some(format!("{} · {stage}", asset.name)));
                     })?;
@@ -2686,7 +2712,7 @@ pub fn start_captions(
                 id: id.clone(), name: format!("{} · {}", if transcript.unwrap_or(false) { "Transcribe speech" } else { "Auto captions" }, asset.name), state, progress, detail, deliverable: None,
             });
         };
-        let result = crate::speech::transcribe(&ffmpeg(&app), &asset.path, start, seconds, false, language.as_deref(), &stop,
+        let result = crate::speech::transcribe_selected(&app, &ffmpeg(&app), &asset.path, start, seconds, false, language.as_deref(), &stop,
             |value, stage| publish("running", value, Some(stage.into())));
         if let Ok(mut active) = app.state::<EditorJobs>().0.lock() {
             active.remove(&id);

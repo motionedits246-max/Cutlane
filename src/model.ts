@@ -721,9 +721,13 @@ export function sliceClip(clip: Clip, from: number, length: number): Clip {
   ] : [];
   const keysByTime = new Map(keys.map((key) => [key.at, key]));
   const cutBands = clip.audioStrip?.fx?.spectralNotches;
-  const frameInputs = from && clip.frameInputs ? Object.fromEntries(Object.entries(clip.frameInputs).map(([id, input]) =>
-    [id, input.track?.length && ["subject-isolation", "object-repair", "portrait-relight", "portrait-retouch"].includes(id)
-      ? { ...input, track: input.track.map((key) => ({ ...key, at: key.at - from })) } : input])) : clip.frameInputs;
+  const frameInputs = from && clip.frameInputs ? Object.fromEntries(Object.entries(clip.frameInputs).map(([id, input]) => {
+    if (input.track?.length && ["subject-isolation", "point-mask", "point-repair", "object-repair", "portrait-relight", "portrait-retouch"].includes(id))
+      return [id, { ...input, track: input.track.map((key) => ({ ...key, at: key.at - from })) }];
+    if (input.regions?.length && ["face-obscure", "screen-obscure", "plate-obscure", "eye-contact"].includes(id))
+      return [id, { ...input, regions: input.regions.map((track) => track.map(([at, ...values]) => [at - from, ...values])) }];
+    return [id, input];
+  })) : clip.frameInputs;
   for (const channel of animated) {
     let previous = 0;
     for (const key of clip.keys) {

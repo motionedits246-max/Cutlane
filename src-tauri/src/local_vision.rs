@@ -51,7 +51,7 @@ pub async fn describe_picture_frame(image: String) -> Result<String> {
             "images": [image],
             "stream": false,
             "keep_alive": "30s",
-            "options": {"num_predict": 72, "temperature": 0}
+            "options": {"num_ctx": 1024, "num_batch": 32, "num_predict": 72, "temperature": 0}
         }))?;
         let text = result.response.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(500).collect::<String>();
         if text.is_empty() { return Err("The vision model did not describe the frame.".into()); }
