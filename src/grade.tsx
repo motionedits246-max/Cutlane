@@ -359,16 +359,22 @@ export function ColorWorkspace({
       </div>
     );
   const grades = clip.grades ?? [];
-  const stage = grades.find((item) => item.id === stageId) ?? grades[0];
+  const existingStage = grades.find((item) => item.id === stageId) ?? grades[0];
+  const stage = existingStage ?? freshGrade("preview-grade");
   function patch(delta: Partial<Grade>) {
-    if (!stage) return;
+    if (!existingStage) {
+      const created = { ...freshGrade(), ...delta };
+      edit([...grades, created]);
+      setStageId(created.id);
+      return;
+    }
     edit(
-      grades.map((item) => (item === stage ? { ...item, ...delta } : item)),
+      grades.map((item) => (item === existingStage ? { ...item, ...delta } : item)),
     );
   }
-  const points = stage?.curves[channel] ?? [];
+  const points = stage.curves[channel] ?? [];
   function placeCurvePoint(x: number, y: number, remove = false) {
-    if (!stage || locked || x < .02 || x > .98) return;
+    if (locked || x < .02 || x > .98) return;
     const next = points.filter(([px]) => Math.abs(x - px) > .04);
     if (!remove && next.length < 12) next.push([Number(x.toFixed(4)), Number(y.toFixed(4))]);
     patch({ curves: { ...stage.curves, [channel]: next.sort((a, b) => a[0] - b[0]) } });
@@ -429,7 +435,7 @@ export function ColorWorkspace({
           {grades.map((item, index) => (
             <button
               key={item.id}
-              className={stage === item ? "on" : ""}
+              className={existingStage === item ? "on" : ""}
               onClick={() => setStageId(item.id)}
             >
               {item.enabled ? <Blend size={13} /> : <EyeOff size={13} />}{" "}
@@ -471,6 +477,7 @@ export function ColorWorkspace({
                 <button
                   title="Reset node"
                   aria-label="Reset node"
+                  disabled={!existingStage}
                   onClick={() => patch(freshGrade(stage.id))}
                 >
                   <RotateCcw size={15} />
@@ -478,8 +485,9 @@ export function ColorWorkspace({
                 <button
                   title="Delete node"
                   aria-label="Delete node"
+                  disabled={!existingStage}
                   onClick={() =>
-                    edit(grades.filter((item) => item !== stage))
+                    edit(grades.filter((item) => item !== existingStage))
                   }
                 >
                   <Trash2 size={15} />
@@ -487,10 +495,10 @@ export function ColorWorkspace({
               </div>
             </div>
             {tab === "Primaries" ? (
-              <>
+              <div className="color-primaries-layout">
                 <div className="primaries">
                   {(["lift", "gamma", "gain"] as const).map((key) => (
-                    <div key={key}>
+                    <div key={key} className="primary-wheel-card">
                       <strong>{key}</strong>
                       <ColorWheel
                         name={key}
@@ -498,10 +506,10 @@ export function ColorWorkspace({
                         disabled={locked}
                         change={(value) => patch({ [key]: value })}
                       />
-                      <div>
+                      <div className="primary-rgb-row">
                         {channels.map((color, index) => (
                           <label key={color} style={{ color: rgb[index] }}>
-                            {color[0].toUpperCase()}
+                            <span>{color[0].toUpperCase()}</span>
                             {number(
                               `${key} ${color}`,
                               stage[key][index],
@@ -580,7 +588,7 @@ export function ColorWorkspace({
                     )}
                   </label>
                 </div>
-              </>
+              </div>
             ) : (
               <div className="grade-curves">
                 <div>
@@ -732,8 +740,7 @@ function ColorWheel({
       type="button"
       className="color-wheel"
       disabled={disabled}
-      aria-label={`${name} color balance`}
-      title={`${name} color balance. Use arrow keys to adjust and Home to reset.`}
+      aria-label={`${name} color balance · use arrow keys to adjust, Home to reset`}
       onDoubleClick={() => change([average, average, average])}
       onKeyDown={(event) => {
         const step = event.shiftKey ? 0.25 : 0.08;

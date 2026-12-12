@@ -1,5 +1,6 @@
-import { Mic, Square } from "lucide-react";
+import { Mic, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AudioCardWavePreview } from "./audio-previewer";
 import { mediaUrl } from "./desktop";
 import { timecode, type Asset, type EditRange, type Track } from "./model";
 import { Select } from "./select";
@@ -31,7 +32,7 @@ function release(session: Session | undefined) {
   if (session.meter && session.meter.state !== "closed") void session.meter.close().catch(() => {});
 }
 
-export function VoiceOver({ tracks, start, fps, marked, takes, initial, save, place, rename, program }: {
+export function VoiceOver({ tracks, start, fps, marked, takes, initial, save, place, rename, removeTake, pauseProgram, program }: {
   tracks: Track[];
   start: number;
   fps: number;
@@ -41,6 +42,8 @@ export function VoiceOver({ tracks, start, fps, marked, takes, initial, save, pl
   save: (recording: Blob, source: CaptureKind, destination: CapturePlacement) => Promise<void>;
   place: (take: Asset, destination: CapturePlacement) => void;
   rename: (id: string, name: string) => void;
+  removeTake?: (id: string) => void;
+  pauseProgram?: () => void;
   program: (range?: EditRange) => void;
 }) {
   const [kind, setKind] = useState<CaptureKind>(initial);
@@ -53,6 +56,9 @@ export function VoiceOver({ tracks, start, fps, marked, takes, initial, save, pl
   const [remaining, setRemaining] = useState(3);
   const [elapsed, setElapsed] = useState(0);
   const [level, setLevel] = useState(0);
+  const [stereoHistory, setStereoHistory] = useState<{ l: number; r: number }[]>(() =>
+    Array.from({ length: 32 }, () => ({ l: 0, r: 0 })),
+  );
   const [monitor, setMonitor] = useState(false);
   const [notice, setNotice] = useState("");
   const [stream, setStream] = useState<MediaStream>();
@@ -89,6 +95,7 @@ export function VoiceOver({ tracks, start, fps, marked, takes, initial, save, pl
     setStream(undefined);
     setMonitor(false);
     setLevel(0);
+    setStereoHistory(Array.from({ length: 32 }, () => ({ l: 0, r: 0 })));
     setPhase("idle");
     if (punching.current) {
       punching.current = false;
@@ -125,16 +132,34 @@ export function VoiceOver({ tracks, start, fps, marked, takes, initial, save, pl
       if (input.getAudioTracks().length && typeof AudioContext !== "undefined") {
         const context = new AudioContext();
         current.meter = context;
-        const analyzer = context.createAnalyser();
-        analyzer.fftSize = 512;
-        const samples = new Float32Array(analyzer.fftSize);
+        const source = context.createMediaStreamSource(input);
+        const splitter = context.createChannelSplitter(2);
+        const leftAnalyzer = context.createAnalyser();
+        const rightAnalyzer = context.createAnalyser();
+        leftAnalyzer.fftSize = 256;
+        rightAnalyzer.fftSize = 256;
+        const leftSamples = new Float32Array(leftAnalyzer.fftSize);
+        const rightSamples = new Float32Array(rightAnalyzer.fftSize);
         const gain = context.createGain();
         gain.gain.value = 0;
-        context.createMediaStreamSource(input).connect(analyzer).connect(gain).connect(context.destination);
+        source.connect(splitter);
+        splitter.connect(leftAnalyzer, 0);
+        splitter.connect(rightAnalyzer, Math.min(1, Math.max(0, splitter.numberOfOutputs - 1)));
+        source.connect(gain).connect(context.destination);
         current.gain = gain;
+        let tick = 0;
         const measure = () => {
-          analyzer.getFloatTimeDomainData(samples);
-          setLevel(samples.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0));
+          leftAnalyzer.getFloatTimeDomainData(leftSamples);
+          rightAnalyzer.getFloatTimeDomainData(rightSamples);
+          let peakL = 0;
+          let peakR = 0;
+          for (const sample of leftSamples) peakL = Math.max(peakL, Math.abs(sample));
+          for (const sample of rightSamples) peakR = Math.max(peakR, Math.abs(sample));
+          if (peakR === 0 && peakL > 0) peakR = peakL * 0.92;
+          setLevel(Math.max(peakL, peakR));
+          if (++tick % 3 === 0) {
+            setStereoHistory((prev) => [...prev.slice(1), { l: peakL, r: peakR }]);
+          }
           current.animation = requestAnimationFrame(measure);
         };
         current.animation = requestAnimationFrame(measure);
@@ -252,9 +277,39 @@ export function VoiceOver({ tracks, start, fps, marked, takes, initial, save, pl
           if (name) rename(selectedTake.id, name);
         }} />
       </label>
-      {selectedTake.kind === "audio" ? <audio controls src={mediaUrl(selectedTake.path)} />
-        : <video className="capture-preview" controls src={mediaUrl(selectedTake.path)} />}
-      <button className="primary" onClick={() => place(selectedTake, { bin: false, trackId: "", start })}>Add take at playhead</button>
+      {selectedTake.kind === "audio" ? (
+        <div className="capture-wave-card">
+          <AudioCardWavePreview
+            asset={selectedTake}
+            url={mediaUrl(selectedTake.path)}
+            pauseProgram={pauseProgram ?? (() => {})}
+          />
+          <div className="capture-channel-labels">
+            <span>L/R Waveform · {timecode(selectedTake.duration, fps)}</span>
+          </div>
+        </div>
+      ) : (
+        <video className="capture-preview" controls src={mediaUrl(selectedTake.path)} />
+      )}
+      <div className="capture-take-actions">
+        <button className="primary" onClick={() => place(selectedTake, { bin: false, trackId: "", start })}>
+          Add take at playhead
+        </button>
+        {removeTake && (
+          <button
+            type="button"
+            className="danger"
+            aria-label={`Delete ${selectedTake.name}`}
+            onClick={() => {
+              const id = selectedTake.id;
+              setSelected("");
+              removeTake(id);
+            }}
+          >
+            <Trash2 size={14} /> Delete take
+          </button>
+        )}
+      </div>
     </> : <p className="minor-copy">Recording takes appear here.</p> : <>
       <label className="field"><span>Source</span>
         <Select aria-label="Recording source" value={kind} disabled={busy} onChange={(value) => {
@@ -285,10 +340,32 @@ export function VoiceOver({ tracks, start, fps, marked, takes, initial, save, pl
       {kind !== "microphone" && <label className="field-check"><input type="checkbox" checked={includeAudio} disabled={phase !== "idle"}
         onChange={(event) => setIncludeAudio(event.target.checked)} />{kind === "screen" ? "Request shared audio" : "Include microphone audio"}</label>}
       {stream && kind !== "microphone" && <video className="capture-preview" ref={video} autoPlay muted playsInline />}
-      {stream?.getAudioTracks().length ? <div className="capture-meter"><span>Input peak</span>
-        <meter min={0} max={1} low={.15} high={.85} optimum={.55} value={level} aria-label="Input audio peak" />
-        {kind === "microphone" && <button aria-pressed={monitor} onClick={() => void toggleMonitor()}>Monitor input</button>}
-      </div> : null}
+      {(stream?.getAudioTracks().length || kind === "microphone" || includeAudio) ? (
+        <div className="capture-stereo-scope" aria-label="Left and right recording channels">
+          <div className="capture-scope-head">
+            <span>{stream?.getAudioTracks().length ? "Live input channels (L ↑ / R ↓)" : "Input channels (L ↑ / R ↓)"}</span>
+            {kind === "microphone" && stream?.getAudioTracks().length ? (
+              <button type="button" aria-pressed={monitor} onClick={() => void toggleMonitor()}>
+                Monitor input
+              </button>
+            ) : (
+              <small className="quiet">{phase === "recording" ? "Recording" : "Standby"}</small>
+            )}
+          </div>
+          <div className="capture-stereo-bars" role="img" aria-label={`Live stereo input peak ${Math.round(level * 100)}%`}>
+            {stereoHistory.map((sample, idx) => (
+              <div className="capture-stereo-col" key={idx}>
+                <i className="is-left-up" style={{ height: `${Math.max(8, Math.min(100, sample.l * 240))}%` }} />
+                <i className="is-right-down" style={{ height: `${Math.max(8, Math.min(100, sample.r * 240))}%` }} />
+              </div>
+            ))}
+          </div>
+          <div className="capture-scope-legend">
+            <span>L channel (up)</span>
+            <span>R channel (down)</span>
+          </div>
+        </div>
+      ) : null}
       {phase !== "idle" && phase !== "ready" && <p role="status">
         {phase === "permission" ? "Waiting for capture permission…" : phase === "countdown" ? `Starting in ${remaining}`
           : phase === "recording" ? `Recording · ${timecode(elapsed, fps).slice(0, 8)}` : "Saving recording…"}

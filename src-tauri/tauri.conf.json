@@ -14,11 +14,14 @@
       {
         "label": "main",
         "title": "Cutlane",
-        "width": 1440,
-        "height": 900,
+        "width": 1220,
+        "height": 760,
         "minWidth": 960,
         "minHeight": 640,
-        "resizable": true
+        "resizable": true,
+        "decorations": false,
+        "fullscreen": false,
+        "maximized": false
       }
     ],
     "security": {

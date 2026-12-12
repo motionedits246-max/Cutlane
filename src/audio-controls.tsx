@@ -38,11 +38,15 @@ export function StripControls({ strip = {}, change, channels = false, label = ""
   const fx = strip.fx ?? {};
   const patchFx = (patch: Partial<AudioFx>) => change({ ...strip, fx: { ...fx, ...patch } });
   return <>
-    <label className="field"><span>{label}Fader · {strip.gain ?? 100}%</span>
-      <input aria-label={`${label}Fader`} type="range" min={0} max={200} value={strip.gain ?? 100}
-        onChange={(event) => change({ ...strip, gain: event.currentTarget.valueAsNumber })} />
+    <label className="field mixer-slider-field">
+      <span>{label ? "Volume" : "Fader"}</span>
+      <div className="slider-row">
+        <input aria-label={`${label}Fader`} type="range" min={0} max={200} value={strip.gain ?? 100}
+          onChange={(event) => change({ ...strip, gain: event.currentTarget.valueAsNumber })} />
+        <output>{strip.gain ?? 100}%</output>
+      </div>
     </label>
-    <NumberField label={`${label}Stereo balance`} value={strip.pan ?? 0} min={-100} max={100} change={(pan) => change({ ...strip, pan })} />
+    <NumberField label="Stereo pan" value={strip.pan ?? 0} min={-100} max={100} change={(pan) => change({ ...strip, pan })} />
     {channels && <label className="field"><span>Input channels</span>
       <Select aria-label="Input channels" value={strip.channel ?? ""} onChange={(value) => change({ ...strip, channel: value as AudioStrip["channel"] || undefined })}>
         <option value="">Automatic</option>
@@ -62,7 +66,7 @@ export function StripControls({ strip = {}, change, channels = false, label = ""
       </Select>
     </label>}
     <details className="audio-strip-effects">
-      <summary>Audio processing</summary>
+      <summary>Processing</summary>
       <button type="button" onClick={() => patchFx({ voiceFix: 65 })}>Fix voice</button>
       <label className="field"><span>Audio preset</span>
         <Select aria-label="Audio preset" value={fx.preset ?? ""} onChange={(value) => patchFx({ preset: value as AudioFx["preset"] || undefined })}>
@@ -111,21 +115,50 @@ export function AudioMixer({ tracks, mix = {}, changeMix, changeTrack, measure, 
   const sample = samples[Math.min(sampleIndex, samples.length - 1)];
   return <div className="editor-form audio-mixer">
     <div className="audio-mixer-tracks" aria-label="Audio tracks">
-      {tracks.map((track) => <fieldset key={track.id} disabled={track.locked}>
-        <legend>{track.name}</legend>
-        <div className="audio-mixer-switches">
-          <button type="button" aria-pressed={track.muted} onClick={() => changeTrack(track.id, { muted: !track.muted })}>Mute</button>
-          {track.kind === "audio" && <button type="button" aria-pressed={!!track.solo} onClick={() => changeTrack(track.id, { solo: !track.solo })}>Solo</button>}
+      {tracks.map((track) => (
+        <div key={track.id} className={`mixer-channel-card${track.locked ? " is-locked" : ""}`} aria-disabled={track.locked}>
+          <div className="mixer-channel-head">
+            <strong title={track.name}>{track.name}</strong>
+            <div className="audio-mixer-switches">
+              <button
+                type="button"
+                className="mixer-mute"
+                title="Mute track"
+                aria-label={`Mute ${track.name}`}
+                aria-pressed={track.muted}
+                disabled={track.locked}
+                onClick={() => changeTrack(track.id, { muted: !track.muted })}
+              >
+                M
+              </button>
+              {track.kind === "audio" && (
+                <button
+                  type="button"
+                  className="mixer-solo"
+                  title="Solo track"
+                  aria-label={`Solo ${track.name}`}
+                  aria-pressed={!!track.solo}
+                  disabled={track.locked}
+                  onClick={() => changeTrack(track.id, { solo: !track.solo })}
+                >
+                  S
+                </button>
+              )}
+            </div>
+          </div>
+          <fieldset className="mixer-channel-fields" disabled={track.locked}>
+            <StripControls label={`${track.name} `} strip={track.audioStrip} change={(audioStrip) => changeTrack(track.id, { audioStrip })} />
+            <label className="field">
+              <span>Role bus</span>
+              <Select aria-label={`${track.name} audio bus`} value={track.audioRole ?? ""}
+                onChange={(value) => changeTrack(track.id, { audioRole: value as AudioRole || undefined })}>
+                <option value="">Unassigned</option>
+                {roles.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </Select>
+            </label>
+          </fieldset>
         </div>
-        <StripControls label={`${track.name} `} strip={track.audioStrip} change={(audioStrip) => changeTrack(track.id, { audioStrip })} />
-        <label className="field"><span>Bus</span>
-          <Select aria-label={`${track.name} audio bus`} value={track.audioRole ?? ""}
-            onChange={(value) => changeTrack(track.id, { audioRole: value as AudioRole || undefined })}>
-            <option value="">Unassigned</option>
-            {roles.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </Select>
-        </label>
-      </fieldset>)}
+      ))}
     </div>
     <details className="audio-strip-effects">
       <summary>Role buses and master</summary>

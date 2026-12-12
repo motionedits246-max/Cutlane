@@ -118,7 +118,28 @@ export type LoudnessReport = {
   samples: { at: number; momentary: number | null; shortTerm: number | null }[];
 };
 
-const limit = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+export const limit = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+/** Convert clip/strip volume percentage (0-200%) to decibels (-60 to +6 dB). */
+export function gainPercentToDb(percent: number): number {
+  const safe = limit(percent, 0, 200);
+  if (safe <= 0.05) return -60;
+  return Number((20 * Math.log10(safe / 100)).toFixed(1));
+}
+
+/** Convert decibels (-60 to +6 dB) back to clip/strip volume percentage (0-200%). */
+export function dbToGainPercent(db: number): number {
+  if (!Number.isFinite(db) || db <= -59.5) return 0;
+  return Math.round(limit(100 * Math.pow(10, limit(db, -60, 6) / 20), 0, 200));
+}
+
+/** Convert stereo peak pair to Left/Right channel dB levels (-60..0) and signed imbalance. */
+export function channelDbReadout(leftPeak: number, rightPeak: number) {
+  const toDb = (peak: number) => (peak <= 0.001 ? -60 : Number(Math.max(-60, 20 * Math.log10(peak)).toFixed(1)));
+  const leftDb = toDb(leftPeak);
+  const rightDb = toDb(rightPeak);
+  return { leftDb, rightDb, deltaDb: Number((rightDb - leftDb).toFixed(1)) };
+}
 export const roleOf = (clip: Clip, track: Track, inherited?: AudioRole) => clip.audioRole ?? track.audioRole ?? inherited ?? "unassigned";
 
 export function previewStrip(project: Project, clip: Clip, track: Track, outer?: Track, inheritedRole?: AudioRole, at = 0) {

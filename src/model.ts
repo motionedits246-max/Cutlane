@@ -24,13 +24,15 @@ export type Kind = "video" | "audio" | "image";
 export type TrackKind = "text" | "effect" | "video" | "audio";
 export type Tab =
   | "Media"
+  | "Audio"
   | "Text"
   | "Stickers"
-  | "Audio"
-  | "Transitions"
-  | "Animations"
   | "Effects"
-  | "Filters";
+  | "Transitions"
+  | "Captions"
+  | "Filters"
+  | "Adjustment"
+  | "Animations";
 
 export type SourceSubclip = { id: string; name: string; start: number; end: number };
 export type MediaBin = { id: string; name: string; parentId?: string };

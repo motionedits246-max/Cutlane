@@ -2,8 +2,12 @@ import { localOnlyEnabled, presetRequest } from "./local-mode";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clipMotionProfile } from "./clip-motion";
+import clipMotionStyles from "./clip-motion-styles.json";
 import presetCuts from "./preset-cuts.json";
 import presetEffects from "./preset-effects.json";
+import textAnimations from "./text-animations.json";
+import baseRecipes from "../preset-packs/v2/recipes.json";
+import textSpecs from "../preset-packs/v2/text-recipes.json";
 import { desktop } from "./desktop";
 import { effects, looks, type Key } from "./model";
 import { validTextKeys, validTextVisual, type TextVisual } from "./preset-text";
@@ -55,6 +59,139 @@ type Atlas = { file: string; columns: number; rows: number; frames: number };
 type AtlasPages = Partial<Record<PresetKind, Atlas[]>>;
 type Catalog = { version: 4; entries: Preset[]; atlases: AtlasPages };
 export type PresetStatus = "ready" | "loading" | "download" | "unavailable";
+
+const editorEffectIds = new Set([
+  "recipe-grain",
+  "luma-key",
+  "difference-key",
+  "track-matte",
+  "secondary-grade",
+  "input-lut",
+  "output-lut",
+]);
+const visualSpecKeys = new Set([
+  "style", "layout", "align", "font", "plate", "boxColor",
+  "reveal", "revealTime", "count", "scrollPeriod", "mask", "axis", "blurIn", "animation",
+]);
+const clampDuration = (value: unknown, fallback = 0.5) =>
+  Math.max(0.05, Math.min(30, typeof value === "number" && Number.isFinite(value) ? value : fallback));
+
+const bundledRecipeCache = new Map<string, Recipe | null>();
+
+export function bundledRecipe(kind: PresetKind, id: string): Recipe | undefined {
+  const key = `${kind}/${id}`;
+  if (bundledRecipeCache.has(key)) return bundledRecipeCache.get(key) ?? undefined;
+  let candidate: unknown;
+  if (kind === "filter") {
+    if (looks.some((item) => item.id === id)) candidate = { duration: 4, operation: id };
+  } else if (kind === "effect") {
+    if (!editorEffectIds.has(id) && Object.hasOwn(presetEffects, id)) {
+      candidate = { duration: 4, operation: id };
+    } else if (Object.hasOwn(baseRecipes.effect, id)) {
+      const pair = (baseRecipes.effect as Record<string, string[]>)[id];
+      candidate = { duration: 4, operation: pair[0] };
+    } else if (effects.some((item) => item.id === id)) {
+      candidate = { duration: 4, operation: id };
+    }
+  } else if (kind === "transition") {
+    if (Object.hasOwn(presetCuts, id)) {
+      const cut = (presetCuts as Record<string, { duration?: number }>)[id];
+      candidate = { operation: id, duration: clampDuration(cut.duration, 0.5) };
+    } else if (Object.hasOwn(baseRecipes.transition, id)) {
+      const pair = (baseRecipes.transition as Record<string, (string | number)[]>)[id];
+      candidate = { operation: String(pair[0]), duration: clampDuration(pair[1], 0.5) };
+    } else if (cuts.some((cut) => cut === id)) {
+      candidate = { operation: id, duration: 0.6 };
+    }
+  } else if (kind === "animation") {
+    if (Object.hasOwn(clipMotionStyles, id)) {
+      const style = (clipMotionStyles as Record<string, { duration?: number }>)[id];
+      candidate = { operation: id, duration: clampDuration(style.duration, 0.5) };
+    } else if (Object.hasOwn(baseRecipes.animation, id)) {
+      const rec = (baseRecipes.animation as Record<string, (string | boolean)[]>)[id];
+      candidate = { duration: 0.65, style: rec[2], enter: Boolean(rec[3]), exit: Boolean(rec[4]) };
+    }
+  } else if (kind === "text") {
+    if (Object.hasOwn(baseRecipes.text, id)) {
+      candidate = (baseRecipes.text as Record<string, unknown>)[id];
+    } else if (Object.hasOwn(textSpecs, id)) {
+      const raw = (textSpecs as Record<string, Record<string, unknown>>)[id];
+      const base: Record<string, unknown> = {};
+      const visual: Record<string, unknown> = {};
+      for (const [field, val] of Object.entries(raw)) {
+        if (visualSpecKeys.has(field)) visual[field] = val;
+        else base[field] = val;
+      }
+      candidate = Object.keys(visual).length ? { ...base, visual } : base;
+    } else if (Object.hasOwn(textAnimations, id)) {
+      const anim = (textAnimations as Record<string, { name: string; unit?: string; renderer?: string; speech?: boolean }>)[id];
+      const multilined = anim.unit === "line" || id === "ta044";
+      let sample = multilined ? "Look closer\nFollow the light\nFind the story" : anim.name;
+      if (anim.renderer === "canvas") {
+        if (anim.speech) sample = "Make a great idea happen!";
+        else if (anim.unit === "word") sample = id === "ta062" ? "Make Contact" : "Ready Set Create";
+        else if (anim.unit === "letter") sample = anim.name.replace(" Letters", "");
+      }
+      if (id === "ta074") sample = "Make the cut\nFind the light\nKeep moving";
+      if (id === "ta083") sample = "> cutlane preview\n  Loading footage\n  Ready";
+      candidate = {
+        sample,
+        duration: 4,
+        size: 8,
+        x: 0,
+        y: 0,
+        color: "#f5ebd4",
+        visual: id === "ta083" ? { animation: { id }, font: "mono" } : { animation: { id } },
+      };
+    }
+  }
+  const valid = validRecipe(kind, candidate) ? candidate : null;
+  bundledRecipeCache.set(key, valid);
+  return valid ?? undefined;
+}
+
+let cachedFallbackCatalog: Catalog | undefined;
+function getFallbackCatalog(): Catalog {
+  if (cachedFallbackCatalog) return cachedFallbackCatalog;
+  const entries: Preset[] = [];
+  const seen = new Set<string>();
+  const addEntry = (entry: Preset) => {
+    const key = `${entry.kind}/${entry.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    entries.push({ ...entry, package: entry.package ?? "bundled" });
+  };
+  for (const [id, spec] of Object.entries(presetEffects as Record<string, { name?: string }>)) {
+    if (editorEffectIds.has(id) || !spec?.name) continue;
+    addEntry({ id, kind: "effect", name: spec.name, category: id.startsWith("fx") ? "Style library" : "Effects" });
+  }
+  for (const item of effects) addEntry({ id: item.id, kind: "effect", name: item.name, category: "Built-in" });
+  for (const [id, cut] of Object.entries(presetCuts as Record<string, { name?: string; mode?: string }>)) {
+    if (!cut?.name) continue;
+    addEntry({ id, kind: "transition", name: cut.name, category: cut.mode ? cut.mode[0].toUpperCase() + cut.mode.slice(1) : "Transitions" });
+  }
+  for (const id of cuts) addEntry({ id, kind: "transition", name: id[0].toUpperCase() + id.slice(1).replace("-", " "), category: "Basic" });
+  for (const [id, anim] of Object.entries(clipMotionStyles as Record<string, { name?: string; phase?: string }>)) {
+    if (!anim?.name) continue;
+    addEntry({ id, kind: "animation", name: anim.name, category: anim.phase ? anim.phase[0].toUpperCase() + anim.phase.slice(1) : "Motion" });
+  }
+  for (const [id, anim] of Object.entries(baseRecipes.animation as Record<string, (string | boolean)[]>)) {
+    addEntry({ id, kind: "animation", name: String(anim[0]), category: String(anim[1] || "Motion") });
+  }
+  for (const [id, spec] of Object.entries(textSpecs as Record<string, { sample?: string }>)) {
+    addEntry({ id, kind: "text", name: String(spec.sample ?? id).split("\n")[0].slice(0, 48), category: "Titles" });
+  }
+  for (const [id, anim] of Object.entries(textAnimations as Record<string, { name?: string }>)) {
+    if (!anim?.name || !/^ta\d+$/.test(id)) continue;
+    addEntry({ id, kind: "text", name: anim.name, category: "Text animations" });
+  }
+  for (const item of looks) {
+    if (item.id === "none") continue;
+    addEntry({ id: item.id, kind: "filter", name: item.name, category: "Looks" });
+  }
+  cachedFallbackCatalog = { version: 4, entries, atlases: {} };
+  return cachedFallbackCatalog;
+}
 
 const catalogKey = "cutlane.catalog.v5";
 const recipesKey = "cutlane.recipes.v2";
@@ -195,7 +332,7 @@ async function atlasBlob(shard: Shard, file: string) {
 
 export function usePresetDownloads(localOnly: boolean) {
   const [catalog, setCatalog] = useState<Catalog | undefined>(() => {
-    try { return parseCatalog(load(catalogKey)); } catch { return undefined; }
+    try { return parseCatalog(load(catalogKey)); } catch { return getFallbackCatalog(); }
   });
   const [ready, setReady] = useState<Record<string, Recipe>>(() => load(recipesKey) ?? {});
   const [pending, setPending] = useState<string[]>([]);
@@ -208,12 +345,13 @@ export function usePresetDownloads(localOnly: boolean) {
   const [status, setStatus] = useState<"loading" | "live" | "offline">("loading");
   const [previewErrors, setPreviewErrors] = useState<PresetKind[]>([]);
   const catalogRequest = useRef(0);
-  const entryIndex = useMemo(() => new Map(catalog?.entries.map((entry) =>
-    [`${entry.kind}/${entry.id}`, entry])), [catalog]);
+  const effectiveCatalog = catalog ?? getFallbackCatalog();
+  const entryIndex = useMemo(() => new Map(effectiveCatalog.entries.map((entry) =>
+    [`${entry.kind}/${entry.id}`, entry])), [effectiveCatalog]);
 
   async function refresh() {
     const request = ++catalogRequest.current;
-    if (localOnly) { setStatus("offline"); return; }
+    if (localOnly) { setStatus("offline"); setCatalog((current) => current ?? getFallbackCatalog()); return; }
     setStatus("loading");
     setPreviewErrors([]);
     try {
@@ -225,6 +363,7 @@ export function usePresetDownloads(localOnly: boolean) {
       setStatus("live");
     } catch {
       if (request !== catalogRequest.current) return;
+      setCatalog((current) => current ?? getFallbackCatalog());
       setStatus("offline");
     }
     setRevision(request);
@@ -242,6 +381,7 @@ export function usePresetDownloads(localOnly: boolean) {
   const loadPreview = useCallback(async (kind: PresetKind, shard: Shard, file: string) => {
     const key = `${shard}/${file}`;
     if (previews.current.has(key) || previewRequests.current.has(key)) return;
+    if (localOnlyEnabled()) return;
     previewRequests.current.add(key);
     try {
       const blob = await atlasBlob(shard, file);
@@ -249,22 +389,25 @@ export function usePresetDownloads(localOnly: boolean) {
       previews.current.set(key, URL.createObjectURL(blob));
       updatePreviews((count) => count + 1);
     } catch {
-      if (active.current && !localOnlyEnabled()) setPreviewErrors((old) => old.includes(kind) ? old : [...old, kind]);
+      if (active.current && status === "live" && !localOnlyEnabled()) {
+        setPreviewErrors((old) => old.includes(kind) ? old : [...old, kind]);
+      }
     } finally {
       previewRequests.current.delete(key);
     }
-  }, []);
+  }, [status]);
 
   function find(kind: PresetKind, id: string) {
     return entryIndex.get(`${kind}/${id}`);
   }
   function recipe(kind: PresetKind, id: string) {
     const file = find(kind, id)?.package;
-    if (!file) return undefined;
-    const value = ready[file];
-    return validRecipe(kind, value) ? value : undefined;
+    const value = file ? ready[file] : undefined;
+    if (validRecipe(kind, value)) return value;
+    return bundledRecipe(kind, id);
   }
   async function download(kind: PresetKind, id: string) {
+    if (bundledRecipe(kind, id)) return;
     const { package: file, bundle, offset, length } = find(kind, id) ?? {};
     if (!file || !bundle || offset === undefined || length === undefined)
       throw new Error("This preset has no released recipe yet.");
@@ -272,31 +415,39 @@ export function usePresetDownloads(localOnly: boolean) {
     requests.current.add(file);
     setPending((items) => [...items, file]);
     try {
-      const value: unknown = JSON.parse(new TextDecoder().decode(await bytes(kind, bundle, { offset, length, package: file })));
+      const raw = await bytes(kind, bundle, { offset, length, package: file });
+      const value: unknown = JSON.parse(new TextDecoder().decode(raw));
       if (!validRecipe(kind, value)) throw new Error("This recipe requires a different Cutlane version.");
       setReady((old) => {
         const update = { ...old, [file]: value };
         save(recipesKey, update);
         return update;
       });
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      if (/could not resolve host|timed out|failed to connect|network|curl/i.test(text)) {
+        throw new Error("Offline: preset could not be downloaded from GitHub.");
+      }
+      throw error;
     } finally {
       requests.current.delete(file);
       setPending((items) => items.filter((item) => item !== file));
     }
   }
   function state(kind: PresetKind, id: string): PresetStatus {
+    if (recipe(kind, id)) return "ready";
     const file = find(kind, id)?.package;
-    return !file ? "unavailable" : recipe(kind, id) ? "ready" : localOnly ? "unavailable"
+    return !file ? "unavailable" : localOnly ? "unavailable"
       : pending.includes(file) ? "loading" : "download";
   }
   function preview(entry: Preset) {
-    if (!catalog || entry.tile === undefined) return undefined;
-    const atlas = catalog.atlases[entry.kind]?.[entry.atlas ?? -1];
+    if (entry.tile === undefined) return undefined;
+    const atlas = effectiveCatalog.atlases[entry.kind]?.[entry.atlas ?? -1];
     if (!atlas) return undefined;
     const shard: Shard = entry.kind;
     return { atlas, url: previews.current.get(`${shard}/${atlas.file}`), tile: entry.tile,
       kind: entry.kind, shard, revision };
   }
-  return { catalog, status, localOnly, previewErrors, preview, loadPreview, refresh, find, recipe, download, state };
+  return { catalog: effectiveCatalog, status, localOnly, previewErrors, preview, loadPreview, refresh, find, recipe, download, state };
 }
 export type PresetLibrary = ReturnType<typeof usePresetDownloads>;

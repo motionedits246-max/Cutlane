@@ -25,6 +25,8 @@ export function Select({
   disabled,
   onOptionContext,
   id: buttonId,
+  compactLabel,
+  title: buttonTitle,
   "aria-label": label,
 }: {
   value: string | number;
@@ -34,6 +36,8 @@ export function Select({
   disabled?: boolean;
   onOptionContext?: (value: string) => void;
   id?: string;
+  compactLabel?: ReactNode;
+  title?: string;
   "aria-label"?: string;
 }) {
   const options = Children.toArray(children)
@@ -185,10 +189,11 @@ export function Select({
       <button
         id={buttonId}
         type="button"
-        className="select-trigger"
+        className={`select-trigger${compactLabel ? " is-compact" : ""}`}
         ref={trigger}
         role="combobox"
         disabled={disabled}
+        title={buttonTitle}
         aria-label={label}
         aria-expanded={!!open}
         aria-controls={open ? id : undefined}
@@ -199,7 +204,9 @@ export function Select({
         onKeyDown={keydown}
         onBlur={() => setOpen(undefined)}
       >
-        <span>{options[selected]?.children}</span>
+        <span className={compactLabel ? "select-compact-icon" : undefined}>
+          {compactLabel ?? options[selected]?.children}
+        </span>
         <ChevronDown size={13} />
       </button>
       {open &&

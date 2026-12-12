@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { envelopeBounds, readEnvelope, type AudioEnvelope } from "./audio-mix";
 import { geometryKeys, maskAt, type Geometry, type Mask } from "./mask";
 import { clamp, roundTime, type Clip } from "./model";
 import { Select } from "./select";
-import type { CurveHandles } from "./transform-curves";
+import { resolveUnoccupiedKeyTime, type CurveHandles } from "./transform-curves";
 
 const maskBounds: Record<keyof Geometry, [string, number, number]> = {
   x: ["Mask X (%)", -100, 200], y: ["Mask Y (%)", -100, 200], width: ["Mask width (%)", 1, 200],
@@ -20,6 +20,14 @@ export function AutomationCurves({ clip, mask, audio, fps, playhead, seek, chang
   ];
   const [channel, setChannel] = useState<string>();
   const [requested, setRequested] = useState<number>();
+  const dragSnapshotRef = useRef<{
+    baseAudio: typeof envelope;
+    baseMaskKeys: NonNullable<typeof mask>["keys"];
+    occupiedAts: number[];
+    originCurve?: CurveHandles;
+    originMaskKey?: NonNullable<typeof mask>["keys"][number];
+  } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   if (!options.length) return null;
   const option = options.find(({ key }) => key === channel) ?? options[0];
   const key = option.key;
@@ -34,11 +42,48 @@ export function AutomationCurves({ clip, mask, audio, fps, playhead, seek, chang
     const at = clip.length * i / 144;
     return `${x(at)},${y(valueAt(at))}`;
   }).join(" ");
-  function update(at: number, value: number, curve?: CurveHandles, remove = false) {
-    const remain = (item: { at: number }) => Math.abs(item.at - at) > .000001;
+  function commitDraggedPoint(desiredAt: number, value: number) {
+    const snap = dragSnapshotRef.current;
+    if (!snap) return;
+    const safeAt = resolveUnoccupiedKeyTime(
+      snap.occupiedAts,
+      desiredAt,
+      fps,
+      clip.length,
+      (t) => roundTime(t, fps),
+    );
+    if (safeAt === undefined) return;
+    if (isAudio) {
+      const items = [...snap.baseAudio, { at: safeAt, value, curve: snap.originCurve }]
+        .sort((a, b) => a.at - b.at)
+        .slice(0, 64);
+      change({ audioAutomation: { ...clip.audioAutomation, [key as AudioEnvelope]: items } });
+    } else if (mask) {
+      const curves = { ...snap.originMaskKey?.curves };
+      if (snap.originCurve) curves[key] = snap.originCurve;
+      else delete curves[key];
+      const baseItem = snap.originMaskKey ?? maskAt(mask, safeAt);
+      const keys = [...snap.baseMaskKeys, { ...baseItem, at: safeAt, [key]: value, curves }]
+        .sort((a, b) => a.at - b.at);
+      change({ masks: clip.masks?.map((item) => item.id === mask.id ? { ...mask, keys } : item) });
+    }
+    setRequested(safeAt);
+    seek(clip.start + safeAt);
+  }
+  function update(at: number, value: number, curve?: CurveHandles, remove = false, replaceAt?: number) {
+    const isMoving = replaceAt !== undefined && Math.abs(at - replaceAt) > 0.000001;
+    const otherAts = (isAudio ? envelope : mask?.keys ?? [])
+      .filter((item) => replaceAt === undefined || Math.abs(item.at - replaceAt) > 0.000001)
+      .map((item) => item.at);
+    const targetAt = !remove && isMoving
+      ? resolveUnoccupiedKeyTime(otherAts, at, fps, clip.length, (t) => roundTime(t, fps))
+      : at;
+    if (targetAt === undefined) return;
+    const remain = (item: { at: number }) =>
+      Math.abs(item.at - targetAt) > 0.000001 && (replaceAt === undefined || Math.abs(item.at - replaceAt) > 0.000001);
     if (isAudio) {
       const items = envelope.filter(remain);
-      if (!remove) items.push({ at, value, curve });
+      if (!remove) items.push({ at: targetAt, value, curve });
       change({ audioAutomation: { ...clip.audioAutomation, [key as AudioEnvelope]: items.sort((a, b) => a.at - b.at).slice(0, 64) } });
     } else if (mask) {
       const keys = mask.keys.filter(remain);
@@ -46,21 +91,51 @@ export function AutomationCurves({ clip, mask, audio, fps, playhead, seek, chang
         const curves = { ...mask.keys.find((item) => !remain(item))?.curves };
         if (curve) curves[key] = curve;
         else delete curves[key];
-        keys.push({ ...maskAt(mask, at), at, [key]: value, curves });
+        keys.push({ ...maskAt(mask, targetAt), at: targetAt, [key]: value, curves });
       }
       change({ masks: clip.masks?.map((item) => item.id === mask.id ? { ...mask, keys: keys.sort((a, b) => a.at - b.at) } : item) });
     }
-    setRequested(remove ? undefined : at);
+    setRequested(remove ? undefined : targetAt);
   }
   return <details className="export-options"><summary>Mask and audio curves</summary>
     <div className="editor-form keyframe-graph">
       <Select aria-label="Automation graph parameter" value={key} onChange={(value) => { setChannel(value); setRequested(undefined); }}>
         {options.map(({ key, label }) => <option value={key} key={key}>{label}</option>)}
       </Select>
-      <svg role="img" aria-label={`${option.label} curve`} viewBox="0 0 400 160">
+      <svg
+        ref={svgRef}
+        className="interactive-curve-svg"
+        role="img"
+        aria-label={`${option.label} curve — drag points directly`}
+        viewBox="0 0 400 160"
+        onPointerMove={(event) => {
+          if (!dragSnapshotRef.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          const rect = svgRef.current?.getBoundingClientRect();
+          if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          const sx = ((event.clientX - rect.left) / rect.width) * 400;
+          const sy = ((event.clientY - rect.top) / rect.height) * 160;
+          const nextAt = clamp(roundTime(((sx - 15) / 370) * clip.length, fps), 0, clip.length);
+          const nextValue = Number(clamp(option.min + ((145 - sy) / 135) * (option.max - option.min), option.min, option.max).toFixed(2));
+          commitDraggedPoint(nextAt, nextValue);
+        }}
+        onPointerUp={() => { dragSnapshotRef.current = null; }}
+        onPointerCancel={() => { dragSnapshotRef.current = null; }}
+      >
         <polyline className="graph-curve" points={curve} />
-        {points.map((item) => <circle className={item === selected ? "graph-point selected" : "graph-point"} key={item.at}
-          cx={x(item.at)} cy={y(item.value)} r="5" onClick={() => { setRequested(item.at); seek(clip.start + item.at); }} />)}
+        {points.map((item) => <circle className={`${item === selected ? "graph-point selected" : "graph-point"} is-draggable`} key={item.at}
+          cx={x(item.at)} cy={y(item.value)} r="6" onPointerDown={(event) => {
+            event.stopPropagation();
+            setRequested(item.at);
+            seek(clip.start + item.at);
+            dragSnapshotRef.current = {
+              baseAudio: envelope.filter((entry) => Math.abs(entry.at - item.at) > 0.000001),
+              baseMaskKeys: (mask?.keys ?? []).filter((entry) => Math.abs(entry.at - item.at) > 0.000001),
+              occupiedAts: points.filter((entry) => Math.abs(entry.at - item.at) > 0.000001).map((entry) => entry.at),
+              originCurve: item.curve,
+              originMaskKey: mask?.keys.find((entry) => Math.abs(entry.at - item.at) <= 0.000001),
+            };
+            svgRef.current?.setPointerCapture(event.pointerId);
+          }} />)}
       </svg>
       <button type="button" onClick={() => {
         const at = clamp(roundTime(playhead - clip.start, fps), 0, clip.length);
