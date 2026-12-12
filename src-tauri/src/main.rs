@@ -252,6 +252,7 @@ mod windows {
                 crate::system_fonts::system_font_families,
                 crate::editor::start_pause_scan,
                 crate::editor::start_visual_scan,
+                crate::editor::scan_visible_text,
                 crate::editor::align_audio,
                 crate::editor::measure_mix_loudness,
                 crate::editor::spectrogram_audio,

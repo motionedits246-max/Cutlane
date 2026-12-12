@@ -9,6 +9,122 @@ try {
     await vite.ssrLoadModule("/src/editor-tools.ts");
   const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions } = await vite.ssrLoadModule("/src/subtitles.ts");
 
+  {
+    const { transcriptTitle } = await vite.ssrLoadModule("/src/transcript-titles.ts");
+    const { emphasisPoints, punchAtEmphasis, suggestBRoll, insertBRoll } = await vite.ssrLoadModule("/src/transcript-visual-edits.ts");
+    const { wordMatches, redactionRanges, muteWordRanges, applyWordRedaction } = await vite.ssrLoadModule("/src/speech-redaction.ts");
+    const { readEnvelope: envelopeValue } = await vite.ssrLoadModule("/src/audio-mix.ts");
+    const { autoColorGrade, matchColorLevels } = await vite.ssrLoadModule("/src/color-reference.ts");
+    const { gradeTables } = await vite.ssrLoadModule("/src/grade.tsx");
+    const { filterFrameDetail } = await vite.ssrLoadModule("/src/frame-effects.ts");
+    const visualProject = emptyProject();
+    const speechAsset = {
+      id: "indexed-interview", name: "Interview.mp4", path: "/demo/interview.mp4", audio: true, kind: "video", duration: 24,
+      transcript: [
+        { start: 1, end: 4, text: "Previously recorded." },
+        { start: 5, end: 10, text: "The lighthouse matters! Another sentence." },
+      ],
+      transcriptWords: [
+        { start: 6, end: 6.4, text: "Lighthouse" },
+        { start: 7.1, end: 7.5, text: "secret" },
+        { start: 7.52, end: 7.8, text: "code!" },
+      ],
+    };
+    const bRollAsset = { id: "lighthouse-footage", name: "Lighthouse shot.mov", path: "/demo/lighthouse.mov", duration: 10, kind: "video" };
+    const shotRange = { start: 5, end: 10 };
+    assert.equal(transcriptTitle({ ...speechAsset, initialRange: shotRange }), "The lighthouse matters!");
+    assert.equal(transcriptTitle({ ...speechAsset, transcript: undefined }), "Lighthouse secret code!");
+    const primaryVideo = visualProject.tracks.find(({ kind }) => kind === "video");
+    const spoken = { ...newClip(primaryVideo, 10, speechAsset), source: 5, length: 6, rate: 1,
+      audioAutomation: { gain: [{ at: 0, value: 50 }, { at: 6, value: 110 }] } };
+    const emphasis = emphasisPoints(spoken, speechAsset, 30, "Lighthouse");
+    assert.deepEqual(emphasis, [{ at: 1, label: "Lighthouse" }]);
+    const punched = punchAtEmphasis(spoken, emphasis, 30, 8);
+    assert.equal(punched.motions[0].options.size, 108);
+    assert.deepEqual(punchAtEmphasis(punched, emphasis, 30, 8).motions, punched.motions);
+    const bRoll = suggestBRoll(visualProject, spoken, speechAsset, [speechAsset, bRollAsset]);
+    assert.deepEqual(bRoll.map(({ at, length, match }) => [at, length, match]), [[11, 3, "lighthouse"]]);
+    const addedRoll = insertBRoll({ ...visualProject, clips: [spoken] }, bRoll);
+    assert.equal(addedRoll.clips[1].assetId, bRollAsset.id);
+    assert.equal(addedRoll.clips[1].volume, 0);
+    assert.ok(addedRoll.tracks.findIndex(({ id }) => id === addedRoll.clips[1].trackId) < visualProject.tracks.indexOf(primaryVideo) + 1);
+    const matches = wordMatches(spoken, speechAsset, "Secret code");
+    assert.equal(matches.length, 1);
+    const ranges = redactionRanges(matches);
+    const muted = muteWordRanges(spoken, ranges);
+    assert.equal(envelopeValue(muted.audioAutomation.gain, 2.5, 100), 0);
+    assert.ok(Math.abs(envelopeValue(muted.audioAutomation.gain, 1, 100) - 60) < .001);
+    assert.ok(Math.abs(envelopeValue(muted.audioAutomation.gain, 4, 100) - 90) < .001);
+    const tone = { id: "bleep", kind: "audio", name: "Speech bleep", duration: 1 };
+    const bleeped = applyWordRedaction({ ...visualProject, clips: [spoken] }, spoken.id, ranges, tone);
+    assert.equal(bleeped.clips.length, 2);
+    assert.equal(bleeped.clips[1].start, spoken.start + ranges[0].start);
+    assert.equal(bleeped.clips[1].length, ranges[0].end - ranges[0].start);
+
+    const dim = [[.08, .22, .57], [.1, .28, .61], [.14, .36, .7]];
+    const corrected = autoColorGrade(dim);
+    assert.ok(corrected.exposure > 0);
+    assert.ok(corrected.gain[0] > corrected.gain[2]);
+    assert.ok(gradeTables(corrected)[1][Math.round(.28 * 255)] > .28);
+    const matched = matchColorLevels(dim, [[.1, .3, .66], [.1, .3, .66], [.1, .3, .66]]);
+    assert.ok(gradeTables(matched)[0][Math.round(.22 * 255)] > .22);
+    const values = [40, 51, 38, 210, 210];
+    const sample = { width: values.length, height: 1, data: new Uint8ClampedArray(values.flatMap((value) => [value, value, value, 255])) };
+    const filtered = { ...sample, data: new Uint8ClampedArray(sample.data.length) };
+    filterFrameDetail(sample, filtered, .8);
+    assert.ok(filtered.data[4] < 51 && filtered.data[4] > 40);
+    assert.equal(filtered.data[12], 210);
+    assert.equal(filtered.data[7], 255);
+    filterFrameDetail(sample, filtered, 0);
+    assert.deepEqual(filtered.data, sample.data);
+    filterFrameDetail(sample, filtered, .8, true);
+    assert.ok(filtered.data[4] > 51);
+    const { refineMatte } = await vite.ssrLoadModule("/src/matte-refinement.ts");
+    const matte = { width: 3, height: 1, data: new Uint8ClampedArray([0, 0, 0, 0, 200, 10, 20, 255, 0, 0, 0, 0]) };
+    const maskOutput = { ...matte, data: new Uint8ClampedArray(matte.data.length) };
+    refineMatte(matte, maskOutput, { feather: 0, smoothness: 0, expansion: .5 });
+    assert.ok(maskOutput.data[3] > 100);
+    assert.equal(maskOutput.data[0], 200);
+    refineMatte(matte, maskOutput, { feather: 0, smoothness: 0, expansion: -.5 });
+    assert.equal(maskOutput.data[3], 0);
+    assert.ok(maskOutput.data[7] < 255);
+    const { replaceCutoutBackdrop, removeCutoutBackdrop } = await vite.ssrLoadModule("/src/background-replacement.ts");
+    const backdropProject = { ...visualProject, clips: [spoken], assets: [speechAsset, bRollAsset] };
+    const background = replaceCutoutBackdrop(backdropProject, spoken, speechAsset, { choice: { kind: "color", color: "#334455" } });
+    const replacement = background.clips.find((clip) => clip.label === "Solid background");
+    assert.ok(replacement.textVisual.svg.includes("#334455"));
+    assert.equal(background.clips[0].linkId, replacement.linkId);
+    assert.ok(background.tracks.findIndex((track) => track.id === replacement.trackId) > background.tracks.findIndex((track) => track.id === spoken.trackId));
+    const media = replaceCutoutBackdrop(background, background.clips[0], speechAsset, { choice: { kind: "media", assetId: bRollAsset.id } });
+    assert.equal(media.clips[1].assetId, bRollAsset.id);
+    assert.equal(media.clips[1].volume, 0);
+    const extra = newClip(media.tracks.find((track) => track.id === media.clips[1].trackId), 20, bRollAsset);
+    assert.ok(removeCutoutBackdrop({ ...media, clips: [...media.clips, extra] }, media.clips[0]).clips.includes(extra));
+    const { qualityFlags, visualDistance, visualSignature } = await vite.ssrLoadModule("/src/visual-insights.ts");
+    const dark = { width: 16, height: 16, data: new Uint8ClampedArray(Array.from({length: 256}, () => [18, 19, 20, 255]).flat()) };
+    const light = { ...dark, data: new Uint8ClampedArray(Array.from({length: 256}, () => [235, 237, 239, 255]).flat()) };
+    assert.ok(qualityFlags({ ...speechAsset, peaks: [1, .4, 1] }, [dark], { start: 0, end: 24 }).includes("Possible clipped audio"));
+    assert.ok(qualityFlags(speechAsset, [dark], { start: 0, end: 24 }).includes("Dark footage"));
+    assert.equal(visualDistance(visualSignature(dark), visualSignature(dark)), 0);
+    assert.ok(visualDistance(visualSignature(dark), visualSignature(light)) > .6);
+    const { buildPodcastVideo } = await vite.ssrLoadModule("/src/podcast-video.ts");
+    const podcast = { ...speechAsset, kind: "audio", peaks: [.2, .7, .4, .3] };
+    const sequence = buildPodcastVideo(visualProject, podcast, {start: 5, end: 12}, "Anita", true);
+    assert.deepEqual(sequence.canvas, { width: 1080, height: 1920 });
+    assert.equal(sequence.clips.find((clip) => clip.assetId === podcast.id).source, 5);
+    assert.ok(sequence.clips.some((clip) => clip.textVisual?.svg?.includes("<path")));
+    assert.ok(sequence.clips.some((clip) => clip.caption && clip.text.includes("lighthouse")));
+    assert.ok(sequence.clips.some((clip) => clip.text === "Anita"));
+    assert.ok(sequence.markers.length);
+    const { activeSpeakerCuts, buildMulticam } = await vite.ssrLoadModule("/src/multicam.tsx");
+    const cameras = [
+      { ...speechAsset, path: "/demo/a.mov", duration: 6, peaks: [1, 1, .8, .05, .05, .05] },
+      { ...bRollAsset, path: "/demo/b.mov", duration: 6, audio: true, peaks: [.05, .05, .05, .9, 1, .9] },
+    ];
+    const multicam = buildMulticam(cameras.map((camera) => newClip(primaryVideo, 0, camera)), [0, 0], primaryVideo, 30);
+    assert.deepEqual(activeSpeakerCuts({ ...visualProject, assets: cameras }, multicam), [{ at: 0, angle: 0 }, { at: 3, angle: 1 }]);
+  }
+
   const { parseLanguagePack } = await vite.ssrLoadModule("/src/interface-language.ts");
   const pack = { version:1, name:"Fixture", locale:"ar-EG", direction:"rtl", messages:{"Timeline height":"ارتفاع الخط الزمني", "Placeholder":""} };
   assert.deepEqual(parseLanguagePack(pack).messages, {"Timeline height":"ارتفاع الخط الزمني"});

@@ -1,8 +1,12 @@
 import type { Cube } from "./frame-effects";
+import type { MatteRefinement } from "./matte-refinement";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type GpuFrameEffect =
   | { kind: "lut"; cube: Cube; amount: number }
+  | ({ kind: "matte-refine" } & MatteRefinement)
+  | { kind: "denoise"; amount: number }
+  | { kind: "restore"; amount: number }
   | { kind: "luma"; threshold: number; softness: number; white: boolean }
   | { kind: "chroma"; color: [number, number, number]; threshold: number; softness: number };
 
@@ -56,6 +60,59 @@ void main() {
     float light = dot(pixel.rgb, vec3(.2126, .7152, .0722));
     float score = white ? 1.0 - light : light;
     pixel.a *= smoothstep(limit, limit + softness, score);
+  } else if (mode == 3 || mode == 5) {
+    vec2 stepSize = 1.0 / vec2(textureSize(frameTexture, 0));
+    vec3 weights = vec3(.2126, .7152, .0722);
+    float light = dot(pixel.rgb, weights);
+    float tolerance = (.045 + .14 * gain) * mix(1.0, .5, light);
+    vec3 sum = pixel.rgb * 2.0;
+    float samples = 2.0;
+    for (int axis = 0; axis < 4; ++axis) {
+      vec2 offset = axis < 2 ? vec2(stepSize.x * (axis == 0 ? -1.0 : 1.0), 0.0)
+        : vec2(0.0, stepSize.y * (axis == 2 ? -1.0 : 1.0));
+      vec4 neighbor = texture(frameTexture, uv + offset);
+      float difference = abs(dot(neighbor.rgb, weights) - light);
+      float weight = max(0.0, 1.0 - difference / tolerance) * neighbor.a;
+      sum += weight * neighbor.rgb;
+      samples += weight;
+    }
+    vec3 average = sum / samples;
+    if (mode == 5) {
+      vec3 details = clamp(pixel.rgb - average, vec3(-.04), vec3(.04));
+      pixel.rgb = clamp(pixel.rgb + details * (1.8 * gain), 0.0, 1.0);
+    } else {
+      pixel.rgb = mix(pixel.rgb, average, gain);
+    }
+  } else if (mode == 4) {
+    vec2 dimensions = vec2(textureSize(frameTexture, 0));
+    vec2 stepSize = max(1.0, round(max(.35, min(dimensions.x, dimensions.y) / 420.0) *
+      (1.0 + 3.0 * abs(limit) + 2.0 * gain))) / dimensions;
+    vec3 lightWeights = vec3(.2126, .7152, .0722);
+    float center = dot(pixel.rgb, lightWeights);
+    float lo = pixel.a;
+    float hi = pixel.a;
+    vec3 nearest = pixel.rgb;
+    float weighted = 4.0 * pixel.a;
+    float weights = 4.0;
+    float sum = 0.0;
+    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+      vec4 samplePixel = texture(frameTexture, uv + vec2(float(x), float(y)) * stepSize);
+      lo = min(lo, samplePixel.a);
+      if (samplePixel.a > hi) {
+        hi = samplePixel.a;
+        nearest = samplePixel.rgb;
+      }
+      float weight = max(.1, 1.0 - abs(dot(samplePixel.rgb, lightWeights) - center) * 2.125);
+      weighted += weight * samplePixel.a;
+      weights += weight;
+      sum += samplePixel.a;
+    }
+    if (lo != hi) {
+      float alpha = clamp(mix(pixel.a, limit < 0.0 ? lo : hi, abs(limit)) +
+        (weighted / weights - pixel.a) * softness + (sum / 9.0 - pixel.a) * gain, 0.0, 1.0);
+      if (alpha > pixel.a) pixel.rgb = mix(pixel.rgb, nearest, (alpha - pixel.a) / alpha);
+      pixel.a = alpha;
+    }
   } else {
     float distanceToKey = distance(pixel.rgb, keyColor);
     float edge = softness > 0.0 ? clamp((distanceToKey - limit) / softness, 0.0, 1.0)
@@ -147,6 +204,14 @@ export function createGpuFrameEffects() {
         gl.uniform3fv(uniforms.min, cube.min);
         gl.uniform3fv(uniforms.max, cube.max);
         gl.uniform1f(uniforms.gain, amount);
+      } else if (effect.kind === "denoise" || effect.kind === "restore") {
+        gl.uniform1i(uniforms.mode, effect.kind === "denoise" ? 3 : 5);
+        gl.uniform1f(uniforms.gain, effect.amount);
+      } else if (effect.kind === "matte-refine") {
+        gl.uniform1i(uniforms.mode, 4);
+        gl.uniform1f(uniforms.gain, effect.feather);
+        gl.uniform1f(uniforms.limit, effect.expansion);
+        gl.uniform1f(uniforms.softness, effect.smoothness);
       } else {
         gl.uniform1i(uniforms.mode, effect.kind === "luma" ? 1 : 2);
         gl.uniform1f(uniforms.limit, effect.threshold);

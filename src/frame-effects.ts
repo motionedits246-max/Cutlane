@@ -1,4 +1,5 @@
 import { paintGpuFrameEffect } from "./frame-gpu";
+import { initialMatteRefinement, refineMatte } from "./matte-refinement";
 import { effectStyle, paintEffectStyle } from "./effect-styles";
 import type { ProgramAudio } from "./timeline-signal";
 import records from "./preset-effects.json";
@@ -119,6 +120,41 @@ export function frameClock(ids: string[], time: number, fps: number) {
   return time;
 }
 
+export function filterFrameDetail(input: ImageData, output: ImageData, strength: number, restore = false) {
+  const { width, height, data } = input;
+  const out = output.data;
+  const row = width * 4;
+  const count = width * height * 4;
+  const amount = unit(strength);
+  const threshold = (0.045 + 0.14 * amount) * 255;
+  const blend = restore
+    ? (center: number, average: number) => center + clamp(center - average, -10.2, 10.2) * (1.8 * amount)
+    : (center: number, average: number) => center + (average - center) * amount;
+  for (let at = 0; at < count; at += 4) {
+    const light = luma(data[at], data[at + 1], data[at + 2]);
+    const tolerance = threshold * (1 - light / 510);
+    let red = 2 * data[at], green = 2 * data[at + 1], blue = 2 * data[at + 2];
+    let total = 2;
+    const x = at % row;
+    for (let direction = 0; direction < 4; direction++) {
+      const sample = direction === 0 ? at - (x > 0 ? 4 : 0) :
+        direction === 1 ? at + (x + 4 < row ? 4 : 0) :
+          direction === 2 ? at - (at >= row ? row : 0) :
+            at + (at + row < count ? row : 0);
+      const difference = Math.abs(luma(data[sample], data[sample + 1], data[sample + 2]) - light);
+      const weight = Math.max(0, 1 - difference / tolerance) * data[sample + 3] / 255;
+      red += data[sample] * weight;
+      green += data[sample + 1] * weight;
+      blue += data[sample + 2] * weight;
+      total += weight;
+    }
+    out[at] = blend(data[at], red / total);
+    out[at + 1] = blend(data[at + 1], green / total);
+    out[at + 2] = blend(data[at + 2], blue / total);
+    out[at + 3] = data[at + 3];
+  }
+}
+
 function blurred(input: ImageData,radius:number) {
   const {width,height} = input;
   const a=surface(width,height), b=surface(width,height);
@@ -190,11 +226,30 @@ export function paintFrameEffects(ctx: Context, effects: string[], inputs: Recor
     try {
     const settings=inputs?.[id] ?? {};
     const amount=unit(settings.amount ?? .7);
+    const detail = kind === "denoise" || kind === "restore";
+    if (detail && (!amount || paintGpuFrameEffect(ctx, { kind, amount }))) continue;
     if (kind === "lut" && paintGpuFrameEffect(ctx, { kind: "lut", cube: settings.lut ?? builtIn, amount: settings.amount ?? .65 })) continue;
     if (kind === "lumakey" && paintGpuFrameEffect(ctx, { kind: "luma", threshold: unit(settings.amount ?? .16),
       softness: Math.max(.002, unit(Number(settings.options?.softness ?? .08))), white: settings.mode === "white" })) continue;
+    if (kind === "matte-refine") {
+      const feather = unit(Number(settings.options?.feather ?? initialMatteRefinement.feather));
+      const smoothness = unit(Number(settings.options?.smoothness ?? initialMatteRefinement.smoothness));
+      const expansion = clamp(Number(settings.options?.expansion ?? initialMatteRefinement.expansion), -1, 1);
+      if ((feather || smoothness || expansion) && !paintGpuFrameEffect(ctx, { kind: "matte-refine", feather, smoothness, expansion })) {
+        const filtered = ctx.createImageData(w, h);
+        refineMatte(ctx.getImageData(0, 0, w, h), filtered, { feather, smoothness, expansion });
+        ctx.putImageData(filtered, 0, 0);
+      }
+      continue;
+    }
     const sampleCube = kind === "lut" ? cubeSampler(settings.lut ?? builtIn) : undefined;
     const current = ctx.getImageData(0,0,w,h);
+    if (detail) {
+      const filtered = ctx.createImageData(w, h);
+      filterFrameDetail(current, filtered, amount, kind === "restore");
+      ctx.putImageData(filtered, 0, 0);
+      continue;
+    }
     if(kind==="style") {
       paintEffectStyle(ctx,id,current,settings,maps.get(id),time,fps,history,audio);
       continue;

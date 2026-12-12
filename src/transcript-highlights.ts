@@ -79,7 +79,7 @@ function overlaps(a: Pick<Highlight, "startFrame" | "endFrame">, b: Pick<Highlig
 }
 
 export function planHighlights(asset: Asset, fps: number, seconds: number, mode: "shorts" | "recap"): Highlight[] {
-  if (asset.kind !== "video" || !Number.isFinite(fps) || fps <= 0 || !Number.isFinite(seconds) || seconds <= 0) return [];
+  if ((asset.kind !== "video" && asset.kind !== "audio") || !Number.isFinite(fps) || fps <= 0 || !Number.isFinite(seconds) || seconds <= 0) return [];
   const shorts = mode === "shorts";
   const { candidates, cues } = rankHighlights(asset, fps, shorts ? Math.min(6, seconds / 2) : 2, shorts ? seconds : 12, shorts);
   const chosen: Highlight[] = [];

@@ -4,14 +4,15 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 273 | 23 | 111 | 0 | 407 |
+| 289 | 23 | 95 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F407 | 23 | 23 | 111 | 157 |
+| F251–F300 | 34 | 6 | 10 | 50 |
+| F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
 
@@ -295,45 +296,45 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 | F259 | Auto-assemble to music (L) | Implemented | Select a soundtrack with detected beats and B-roll. Review the beat-aligned cut list, then create an editable timeline that rotates footage and uses successive source ranges. |
 | F260 | Script-to-rough-cut (L/C) | Implemented | Match typed script lines to indexed source passages, including consecutive cues. Review the matches and add them in script order. Lines without a match are shown explicitly. |
 | F261 | Chapter generator (L/C) | Implemented | Generate chapter titles and markers from indexed speech or subtitle cues using gaps and changes in vocabulary. Review names and spacing before applying. |
-| F262 | Active-speaker multicam (L/G) | Open |  |
+| F262 | Active-speaker multicam (L/G) | Implemented | The multicam monitor suggests and previews angle switches from separate recorded microphone feeds. Apply as editable cuts. |
 | F263 | Batch dead-air trim (L) | Implemented | Scan selected clips or the active timeline for silent heads and tails, preview the trim count and apply one undoable edit. |
-| F264 | Auto B-roll (C/L) | Open |  |
+| F264 | Auto B-roll (C/L) | Implemented | Match indexed dialogue keywords to imported picture media names, review suggestions, then place muted B-roll at matching word times on an editable track. |
 | F265 | Recap and trailer builder (C) | Implemented | Choose a 30-, 60- or 90-second target. Rank indexed passages by transcript detail and continuity, then preview and assemble selected shots in source order. Shorter sources yield shorter recaps. |
-| F266 | Podcast-to-video (L) | Open |  |
+| F266 | Podcast-to-video (L) | Implemented | Turn indexed audio into a landscape or portrait timeline with a waveform, timed captions, speaker nameplates and chapter cards. Build separate timelines for ranked audio highlights. |
 | F267 | Visual semantic search (G) | Open |  |
 | F268 | Speech search (L) | Implemented | Index speech across placed or unplaced local media. Search saved excerpts and jump to a matched word’s source time when word timings are available. |
 | F269 | Face and person tagging (L/G) | Open |  |
-| F270 | OCR search (L) | Open |  |
+| F270 | OCR search (L) | Implemented | Search local text sampled from image and video frames. Select an installed Tesseract language and jump from a result to its source frame. FFmpeg sampling and OCR were verified together on a synthetic sequence. |
 | F271 | Auto-tags and smart bins (G) | Open |  |
-| F272 | Quality flags (L) | Open | No source quality flagging workflow identified. |
-| F273 | Similar-shot finder (G) | Open |  |
-| F274 | Auto clip titles (L) | Open |  |
+| F272 | Quality flags (L) | Implemented | Check source darkness, possible low sharpness, motion reversals and peaks near clipping. Save the findings as an editable timeline marker. |
+| F273 | Similar-shot finder (G) | Implemented | Compare the selected picture frame with indexed-on-demand color and composition samples from the library. Open the closest source frame in the Player. |
+| F274 | Auto clip titles (L) | Implemented | Review and apply suggested bin titles using the first indexed transcript line in each asset or saved shot. The rename is undoable. |
 | F275 | Auto-captions (L) | Partial | Local Windows speech recognition and timed words. Languages depend on installed recognizers. |
 | F276 | Animated caption styles (L) | Implemented | Animated caption presets. |
 | F277 | Caption auto-format (L) | Implemented | Wrap captions at a character limit and extend cue duration within available gaps to meet the configured reading speed. |
 | F278 | Custom dictionary and mixed-language speech (L) | Open |  |
 | F279 | Keyword emphasis (L/C) | Implemented | Apply automatic keyword colors to selected captions or all unlocked captions. Uses the existing word cues and estimates timing for imported captions. |
 | F280 | Translation and bilingual captions (C) | Open |  |
-| F281 | Speaker labels (L/G) | Open |  |
+| F281 | Speaker labels (L/G) | Partial | Assign editable speaker nameplates to selected captions and name the speaker during podcast assembly. Automatic speaker diarization remains open. |
 | F282 | Auto-dubbing (C) | Open |  |
-| F283 | Bleep and mute (L) | Open |  |
+| F283 | Bleep and mute (L) | Implemented | Find listed profanity or custom timed phrases and apply an editable gain envelope. The Windows app can add a generated bleep on a separate audio track. |
 | F284 | Subtitle QA (L) | Implemented | Find overlaps, fast reading and long lines. Detect missing coverage from a reference subtitle file. |
-| F285 | Background remover (G/L) | Partial | Locally rendered image and video cutout. Higher-detail edge refinement needs verification. |
-| F286 | Click-to-mask and track (G) | Open |  |
-| F287 | Mask edge controls (G) | Partial | Manual mask feather, opacity and expansion. AI-specific matte edge refinement remains open. |
-| F288 | Background replace (G) | Partial | Combine a cutout with a separate underlying track. One-step AI replace remains open. |
+| F285 | Background remover (G/L) | Partial | Locally rendered image and video cutout has a separate edge refinement pass. Hair-level detail still needs validation on real footage. |
+| F286 | Click-to-mask and track (G) | Partial | An authored mask can follow a tracked plane from the playhead. Point-prompt subject segmentation remains open. |
+| F287 | Mask edge controls (G) | Implemented | Refine an existing cutout or chroma-key matte with adjustable feather, edge-aware smoothing and shrink/grow in the shared preview and export renderer. |
+| F288 | Background replace (G) | Implemented | Replace a background with solid color, the blurred original, or imported image/video. Automatic cutout, matte refinement and restrained lighting matching integrate with the editable backdrop. |
 | F289 | Auto-reframe (G/L) | Partial | Guided point tracking writes portrait or square framing keys for one clip. Automatic speaker detection remains open. |
-| F290 | Auto punch-in (L) | Partial | Punch-in motion presets and guided reframing. Automatic emphasis-triggered edits remain open. |
+| F290 | Auto punch-in (L) | Implemented | Find timed keywords and transcript emphasis, review the hits and apply adjustable, editable punch-ins. Reapplying replaces the generated hits. |
 | F291 | Object and people remover (G/C) | Open |  |
-| F292 | Auto-blur (L/G) | Open |  |
+| F292 | Auto-blur (L/G) | Partial | An editor-selected mask can drive tracked blur. Automatic face, plate and screen detection remains open. |
 | F293 | Face retouch (G) | Open |  |
 | F294 | Eye-contact correction (C/G) | Open |  |
 | F295 | Relight (G/C) | Open |  |
-| F296 | Upscale and restore (G) | Open |  |
-| F297 | Frame interpolation (G) | Open |  |
-| F298 | Video denoise (G) | Open |  |
-| F299 | One-click Auto Color (L) | Open |  |
-| F300 | Look from reference (L) | Open |  |
+| F296 | Upscale and restore (G) | Implemented | Restore Detail adds restrained edge sharpening with GPU acceleration and a CPU fallback. The Windows command prepares selected footage for 3840 × 2160 export. |
+| F297 | Frame interpolation (G) | Implemented | Select frame blend or motion-compensated optical flow for a speed curve or a higher export frame rate. The renderer supports 30-to-60 fps SDR video conversion. |
+| F298 | Video denoise (G) | Implemented | Adjust low-light noise reduction in preview and export with an edge-aware spatial filter and a CPU fallback. |
+| F299 | One-click Auto Color (L) | Implemented | Sample a frame and add an editable exposure, white balance and contrast grade on one selected clip or every unlocked picture clip in the current timeline. |
+| F300 | Look from reference (L) | Implemented | Grade Gallery matches the current shot to an imported image or a still captured from another timeline clip. The resulting grade remains editable. |
 | F301 | Depth effects (G) | Open |  |
 | F302 | Sky and background enhance (G) | Open |  |
 | F303 | Auto-fix flicker and lens issues (L) | Open |  |

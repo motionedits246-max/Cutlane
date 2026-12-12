@@ -559,5 +559,8 @@
   "fx094": {"name": "Film-Strip Frame", "filters": [], "css": "", "frame": "style"},
   "fx095": {"name": "Anime Speed Lines", "filters": [], "css": "", "frame": "style"},
   "fx099": {"name": "Shockwave Ring", "filters": [], "css": "", "frame": "style"},
+  "cutout-edge-refine": {"name": "Cutout edge refinement", "filters": [], "css": "", "frame": "matte-refine"},
+  "restore-detail": {"name": "Restore detail", "filters": [], "css": "", "frame": "restore"},
+  "video-denoise": {"name": "Video denoise", "filters": [], "css": "", "frame": "denoise"},
   "fx100": {"name": "Tracking Reticle", "filters": [], "css": "", "frame": "style"}
 }

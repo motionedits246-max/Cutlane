@@ -41,6 +41,8 @@ export type SystemSample = { idle: number; kernel: number; user: number; memoryT
 export const systemSample = () => invoke<SystemSample>("system_sample");
 export const gpuSample = () => invoke<number | null>("gpu_sample");
 export const mediaCacheLocation = (action?: "choose" | "reset") => invoke<string>("media_cache_location", { action });
+export const scanVisibleText = (asset: Asset, start: number, seconds: number, language: string) =>
+  invoke<{ at: number; text: string }[]>("scan_visible_text", { asset, start, seconds, language });
 export const spectrogramAudio = (asset: Asset, start: number, seconds: number) =>
   invoke<ArrayBuffer>("spectrogram_audio", { asset, start, seconds });
 export const reduceRoomAudio = (asset: Asset, start: number, seconds: number, strength: number, decay: number) =>
