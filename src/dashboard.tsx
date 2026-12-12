@@ -23,7 +23,9 @@ import {
   X,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { desktop } from "./desktop";
 import { formatRelativeTime } from "./drafts";
+import { WindowTitlebar } from "./window-chrome";
 
 export type Recent = {
   name: string;
@@ -352,7 +354,45 @@ export function Dashboard({
   ];
 
   return (
-    <div className="home-screen">
+    <div className={`home-window-backdrop${desktop ? " is-desktop" : ""}`}>
+    <div className="home-window-shell">
+      <WindowTitlebar
+        title="Cutlane"
+        subtitle="Home"
+        right={(
+          <>
+            {resume && (
+              <button
+                type="button"
+                className="subtle window-action-pill"
+                onClick={continueEdit}
+                title={resume}
+              >
+                Return to editor <ArrowRight size={13} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="window-caption-btn"
+              title="Settings"
+              aria-label="Settings"
+              onClick={settings}
+            >
+              <Settings2 size={13} />
+            </button>
+            <button
+              type="button"
+              className="window-caption-btn"
+              title="Keyboard shortcuts"
+              aria-label="Keyboard shortcuts"
+              onClick={shortcuts}
+            >
+              <Keyboard size={13} />
+            </button>
+          </>
+        )}
+      />
+      <div className="home-screen">
       <aside className="home-rail" aria-label="Cutlane workspace">
         <button
           type="button"
@@ -392,27 +432,6 @@ export function Dashboard({
         <header className="home-topbar">
           <div className="home-location">
             {links.find(({ id }) => id === section)?.label}
-          </div>
-          <div className="home-topbar-actions">
-            {resume && (
-              <button
-                type="button"
-                className="subtle"
-                onClick={continueEdit}
-                title={resume}
-              >
-                Return to editor <ArrowRight size={14} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="icon-button"
-              title="Keyboard shortcuts"
-              aria-label="Keyboard shortcuts"
-              onClick={shortcuts}
-            >
-              <Keyboard size={17} />
-            </button>
           </div>
         </header>
         <div className="home-scroll" ref={scroll}>
@@ -585,6 +604,8 @@ export function Dashboard({
           </div>
         </div>
       </div>
+    </div>
+    </div>
     </div>
   );
 }

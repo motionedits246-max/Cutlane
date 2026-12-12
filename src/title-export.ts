@@ -66,7 +66,7 @@ export async function prepareExportTitles(project: Project, start: ExportStart) 
   const canvas = typeof OffscreenCanvas === "undefined"
     ? Object.assign(document.createElement("canvas"), { width: project.width, height: project.height })
     : new OffscreenCanvas(project.width,project.height);
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!ctx) throw new Error("Could not start the preset frame renderer.");
   const empty = new Uint8Array(0);
   for (const plan of start.titles) {

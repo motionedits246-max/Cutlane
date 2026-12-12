@@ -9,6 +9,265 @@ try {
     await vite.ssrLoadModule("/src/editor-tools.ts");
   const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions } = await vite.ssrLoadModule("/src/subtitles.ts");
 
+  {
+    const { applyCaptionTranslations, translateCaptions, translationCaptions } = await vite.ssrLoadModule("/src/caption-translation.ts");
+    const project = emptyProject();
+    const text = project.tracks.find(({ kind }) => kind === "text");
+    const locked = { ...text, id: "locked-captions", locked: true };
+    const clips = Array.from({ length: 25 }, (_, index) => ({
+      ...newClip(text, index * 2), length: 1.25, caption: true, text: "Good morning.",
+    }));
+    const protectedCaption = { ...newClip(locked, 0), caption: true, text: "Keep this caption." };
+    project.tracks.push(locked);
+    project.clips = [...clips, protectedCaption];
+    const wanted = translationCaptions(project, new Set());
+    const batches = [], progress = [];
+    const translations = await translateCaptions(wanted, true, async (lines) => {
+      batches.push(lines.length);
+      return lines.map(() => "শুভ সকাল।.");
+    }, (count) => progress.push(count), new AbortController().signal);
+    assert.deepEqual(batches, [24, 1]);
+    assert.deepEqual(progress, [24, 25]);
+    const next = applyCaptionTranslations(project, translations);
+    assert.equal(next.clips[0].text, "Good morning.\nশুভ সকাল।");
+    assert.strictEqual(next.clips.at(-1), protectedCaption);
+    assert.deepEqual(next.clips.map(({ start, length }) => [start, length]), project.clips.map(({ start, length }) => [start, length]));
+    const stale = { ...project, clips: [{ ...clips[0], text: "A change arrived." }, ...project.clips.slice(1)] };
+    assert.strictEqual(applyCaptionTranslations(stale, translations), stale);
+    const canceled = new AbortController();
+    await assert.rejects(() => translateCaptions(wanted, false, async (lines) => {
+      canceled.abort();
+      return lines.map(() => "صباح الخير.");
+    }, () => assert.fail("Canceled translations must not report progress"), canceled.signal), { name: "AbortError" });
+  }
+
+  {
+    const { applyDescriptionIndex, findDescriptions, packDescriptionVector } = await vite.ssrLoadModule("/src/visual-description-search.ts");
+    const portrait = { id: "portrait", path: "/demo/portrait.png", initialRange: { start: 1, end: 3 } };
+    const mountain = { id: "mountain", path: "/demo/mountain.png" };
+    const vector = packDescriptionVector([0.98, 0.1, 0.08]);
+    const project = { ...emptyProject(), assets: [portrait, mountain] };
+    const indexed = applyDescriptionIndex(project, [
+      { asset: portrait, descriptions: [{ at: 2, text: "A person in a suit", vector }] },
+      { asset: mountain, descriptions: [{ at: 0, text: "Mountain peaks", vector: packDescriptionVector([0, 1, 0]) }] },
+    ]);
+    const reopened = JSON.parse(JSON.stringify(indexed));
+    const [match] = findDescriptions(reopened.assets, packDescriptionVector([0.98, 0.14, 0.08]));
+    assert.deepEqual([match.asset.id, match.at], ["portrait", 2]);
+    const relinked = { ...project, assets: [{ ...portrait, path: "/demo/relink.png" }, mountain] };
+    assert.strictEqual(applyDescriptionIndex(relinked, [{ asset: portrait, descriptions: indexed.assets[0].organization.visualDescriptions }]), relinked);
+  }
+
+  {
+    const { faceRows, linkFaceSamples, rowAt, speakerKeys } = await vite.ssrLoadModule("/src/face-motion.ts");
+    const { paintFaceEffect, paintPointMask, sourceWindow } = await vite.ssrLoadModule("/src/assisted-vision-render.ts");
+    const sample = (at, x, mouth) => ({ at,x,y:.5,width:.25,height:.30,mouth,eyes:[] });
+    const faces = [];
+    for (let i = 0; i < 9; i++) linkFaceSamples(faces,
+      [sample(i / 10,.28,i % 2 ? .5 : .1), sample(i / 10,.72,.05)], 1, .22);
+    assert.equal(faces.length, 2);
+    assert.ok(speakerKeys(faces).every(({ x }) => x < 0));
+    assert.equal(rowAt(faceRows(faces[0]), .45, .22)[1], .28);
+    assert.equal(rowAt(faceRows(faces[0]), 1.25, .22), undefined);
+    assert.deepEqual(sourceWindow(100,100,{options:{aspect:2,fit:"contain"}}), { left:0, top:25, w:100, h:50 });
+    const blank = () => ({width:16,height:16,data:new Uint8ClampedArray(16*16*4)});
+    const image = blank(), result = blank();
+    for (let i=0;i<256;i++) image.data.set([i,255-i,i%63,255], i*4);
+    paintFaceEffect(image,result,{options:{still:true},regions:[[[0,.5,.5,.35,.20,.05,0]]]},0,true);
+    assert.deepEqual(result.data.slice(0,16), image.data.slice(0,16));
+    assert.notDeepEqual(result.data, image.data);
+    paintPointMask(image,{brush:[[1,1,3],[2,1,3]],options:{columns:4,rows:4}},0);
+    assert.equal(image.data[3],0);
+    assert.equal(image.data[(8*16+8)*4+3],255);
+  }
+
+  {
+    const { personNames, personMatches, setPersonTags } = await vite.ssrLoadModule("/src/person-tags.ts");
+    const project = emptyProject();
+    project.assets = [{ id: "footage", kind: "video", path: "/demo/shot.webm", name: "Interview", duration: 10,
+      organization: { smartTags: ["Object · Person"] }, sourceRanges: [{ id: "intro", name: "Intro", start: 2, end: 4 }] }];
+    const names = personNames(" Sam  Rivera\nSAM RIVERA\nLeena Singh ");
+    assert.deepEqual(names, ["Sam Rivera", "Leena Singh"]);
+    assert.throws(() => personNames("a".repeat(65)), /64 characters/);
+    const tagged = setPersonTags(setPersonTags(project, "footage", "", ["Leena Singh"]), "footage", "intro", names);
+    assert.deepEqual(tagged.assets[0].organization.smartTags, ["Object · Person"]);
+    const reopened = JSON.parse(JSON.stringify(tagged));
+    const [sam] = personMatches(reopened.assets, "rivera");
+    assert.deepEqual([sam.asset.id, sam.shot.start, sam.shot.end], ["footage", 2, 4]);
+    assert.equal(personMatches(reopened.assets, "leena").length, 2);
+    const cleared = setPersonTags(tagged, "footage", "intro", []);
+    assert.equal(personMatches(cleared.assets, "leena").length, 1);
+    assert.equal(setPersonTags(project, "footage", "removed", ["Sam Rivera"]), project);
+  }
+
+  {
+    const { frameTags, applySmartTags } = await vite.ssrLoadModule("/src/smart-bins.ts");
+    const { libraryMatches, defaultLibraryFilter } = await vite.ssrLoadModule("/src/media-library.ts");
+    const tags = frameTags('{"objects":[" plant ","screen","plant","Unlisted object",5],"shot":" CLOSE-UP "}');
+    assert.deepEqual(tags, ["Object · Plant", "Object · Screen", "Shot · Close-up"]);
+    assert.deepEqual(frameTags('{"objects":[],"shot":"unknown"}'), []);
+    assert.throws(() => frameTags('{"shot":"wide"}'), /invalid media tags/);
+    const project = emptyProject();
+    const sample = { id: "sample", kind: "image", path: "/demo/sample.png", name: "Sample", duration: 4,
+      organization: { favorite: true } };
+    project.assets = [sample, { ...sample, id: "outside", path: "/demo/outside.png" }];
+    const tagged = applySmartTags(project, [{ asset: sample, tags }]);
+    assert.equal(tagged.assets[0].organization.favorite, true);
+    assert.deepEqual(libraryMatches(tagged.assets, [], { ...defaultLibraryFilter, smartTag: "Shot · Close-up" })
+      .map(({ id }) => id), ["sample"]);
+    assert.equal(applySmartTags(project, [{ asset: { ...sample, path: "/old.png" }, tags }]), project);
+  }
+
+  {
+    const { captionDubCues, addCaptionDub } = await vite.ssrLoadModule("/src/caption-dub.ts");
+    const { translationCaptions } = await vite.ssrLoadModule("/src/caption-translation.ts");
+    const { recordEdit, restoreHistory, undoEdit } = await vite.ssrLoadModule("/src/project-history.ts");
+    const project = emptyProject();
+    const text = project.tracks.find(({ kind }) => kind === "text");
+    const audio = project.tracks.find(({ kind }) => kind === "audio");
+    const pictureDialogue = { ...newClip(audio, 0), volume: 70, length: 12 };
+    const first = { ...newClip(text, 2), caption: true, text: "Bonjour\nà tous.", length: 1.25 };
+    const second = { ...newClip(text, 7), caption: true, text: "Deuxième ligne.", length: 2 };
+    project.clips = [pictureDialogue, first, second];
+    const captions = translationCaptions(project, new Set([first.id, second.id]));
+    assert.deepEqual(captionDubCues(captions), [{ text: "Bonjour à tous.", seconds: 1.25 }, { text: "Deuxième ligne.", seconds: 2 }]);
+    assert.throws(() => captionDubCues([first, { ...second, start: 2.5 }]), /overlaps/);
+    assert.throws(() => captionDubCues([{ ...first, length: 0.1 }]), /duration/);
+    const files = captions.map(({ length }, i) => ({
+      id: `dub-${i}`, kind: "audio", audio: true, duration: length, name: `Cue ${i + 1}.wav`,
+      path: `C:/Cutlane/generated-media/dub-${i}.wav`, width: 0, height: 0,
+    }));
+    const voice = { name: "Test voice", language: "fr-FR" };
+    const next = addCaptionDub(project, captions, files, voice);
+    const track = next.tracks.at(-1);
+    assert.equal(track.audioRole, "dialogue");
+    assert.deepEqual(next.clips.filter(({ trackId }) => trackId === track.id).map(({ start, length, source, assetId }) =>
+      [start, length, source, assetId]), [[2, 1.25, 0, "dub-0"], [7, 2, 0, "dub-1"]]);
+    assert.equal(next.clips[0], pictureDialogue);
+    assert.strictEqual(next.clips[1], first);
+    assert.deepEqual(JSON.parse(JSON.stringify(next)).assets, files);
+    assert.throws(() => addCaptionDub(project, captions, files.slice(0, 1), voice), /does not match/);
+    assert.throws(() => addCaptionDub({ ...project, clips: [second] }, captions, files, voice), /changed/);
+    const history = recordEdit(restoreHistory(project), () => next);
+    assert.strictEqual(undoEdit(history).current, project);
+  }
+
+  {
+    const { transcriptTitle } = await vite.ssrLoadModule("/src/transcript-titles.ts");
+    const { emphasisPoints, punchAtEmphasis, suggestBRoll, insertBRoll } = await vite.ssrLoadModule("/src/transcript-visual-edits.ts");
+    const { wordMatches, redactionRanges, muteWordRanges, applyWordRedaction } = await vite.ssrLoadModule("/src/speech-redaction.ts");
+    const { readEnvelope: envelopeValue } = await vite.ssrLoadModule("/src/audio-mix.ts");
+    const { autoColorGrade, matchColorLevels } = await vite.ssrLoadModule("/src/color-reference.ts");
+    const { gradeTables } = await vite.ssrLoadModule("/src/grade.tsx");
+    const { filterFrameDetail } = await vite.ssrLoadModule("/src/frame-effects.ts");
+    const visualProject = emptyProject();
+    const speechAsset = {
+      id: "indexed-interview", name: "Interview.mp4", path: "/demo/interview.mp4", audio: true, kind: "video", duration: 24,
+      transcript: [
+        { start: 1, end: 4, text: "Previously recorded." },
+        { start: 5, end: 10, text: "The lighthouse matters! Another sentence." },
+      ],
+      transcriptWords: [
+        { start: 6, end: 6.4, text: "Lighthouse" },
+        { start: 7.1, end: 7.5, text: "secret" },
+        { start: 7.52, end: 7.8, text: "code!" },
+      ],
+    };
+    const bRollAsset = { id: "lighthouse-footage", name: "Lighthouse shot.mov", path: "/demo/lighthouse.mov", duration: 10, kind: "video" };
+    const shotRange = { start: 5, end: 10 };
+    assert.equal(transcriptTitle({ ...speechAsset, initialRange: shotRange }), "The lighthouse matters!");
+    assert.equal(transcriptTitle({ ...speechAsset, transcript: undefined }), "Lighthouse secret code!");
+    const primaryVideo = visualProject.tracks.find(({ kind }) => kind === "video");
+    const spoken = { ...newClip(primaryVideo, 10, speechAsset), source: 5, length: 6, rate: 1,
+      audioAutomation: { gain: [{ at: 0, value: 50 }, { at: 6, value: 110 }] } };
+    const emphasis = emphasisPoints(spoken, speechAsset, 30, "Lighthouse");
+    assert.deepEqual(emphasis, [{ at: 1, label: "Lighthouse" }]);
+    const punched = punchAtEmphasis(spoken, emphasis, 30, 8);
+    assert.equal(punched.motions[0].options.size, 108);
+    assert.deepEqual(punchAtEmphasis(punched, emphasis, 30, 8).motions, punched.motions);
+    const bRoll = suggestBRoll(visualProject, spoken, speechAsset, [speechAsset, bRollAsset]);
+    assert.deepEqual(bRoll.map(({ at, length, match }) => [at, length, match]), [[11, 3, "lighthouse"]]);
+    const addedRoll = insertBRoll({ ...visualProject, clips: [spoken] }, bRoll);
+    assert.equal(addedRoll.clips[1].assetId, bRollAsset.id);
+    assert.equal(addedRoll.clips[1].volume, 0);
+    assert.ok(addedRoll.tracks.findIndex(({ id }) => id === addedRoll.clips[1].trackId) < visualProject.tracks.indexOf(primaryVideo) + 1);
+    const matches = wordMatches(spoken, speechAsset, "Secret code");
+    assert.equal(matches.length, 1);
+    const ranges = redactionRanges(matches);
+    const muted = muteWordRanges(spoken, ranges);
+    assert.equal(envelopeValue(muted.audioAutomation.gain, 2.5, 100), 0);
+    assert.ok(Math.abs(envelopeValue(muted.audioAutomation.gain, 1, 100) - 60) < .001);
+    assert.ok(Math.abs(envelopeValue(muted.audioAutomation.gain, 4, 100) - 90) < .001);
+    const tone = { id: "bleep", kind: "audio", name: "Speech bleep", duration: 1 };
+    const bleeped = applyWordRedaction({ ...visualProject, clips: [spoken] }, spoken.id, ranges, tone);
+    assert.equal(bleeped.clips.length, 2);
+    assert.equal(bleeped.clips[1].start, spoken.start + ranges[0].start);
+    assert.equal(bleeped.clips[1].length, ranges[0].end - ranges[0].start);
+
+    const dim = [[.08, .22, .57], [.1, .28, .61], [.14, .36, .7]];
+    const corrected = autoColorGrade(dim);
+    assert.ok(corrected.exposure > 0);
+    assert.ok(corrected.gain[0] > corrected.gain[2]);
+    assert.ok(gradeTables(corrected)[1][Math.round(.28 * 255)] > .28);
+    const matched = matchColorLevels(dim, [[.1, .3, .66], [.1, .3, .66], [.1, .3, .66]]);
+    assert.ok(gradeTables(matched)[0][Math.round(.22 * 255)] > .22);
+    const values = [40, 51, 38, 210, 210];
+    const sample = { width: values.length, height: 1, data: new Uint8ClampedArray(values.flatMap((value) => [value, value, value, 255])) };
+    const filtered = { ...sample, data: new Uint8ClampedArray(sample.data.length) };
+    filterFrameDetail(sample, filtered, .8);
+    assert.ok(filtered.data[4] < 51 && filtered.data[4] > 40);
+    assert.equal(filtered.data[12], 210);
+    assert.equal(filtered.data[7], 255);
+    filterFrameDetail(sample, filtered, 0);
+    assert.deepEqual(filtered.data, sample.data);
+    filterFrameDetail(sample, filtered, .8, true);
+    assert.ok(filtered.data[4] > 51);
+    const { refineMatte } = await vite.ssrLoadModule("/src/matte-refinement.ts");
+    const matte = { width: 3, height: 1, data: new Uint8ClampedArray([0, 0, 0, 0, 200, 10, 20, 255, 0, 0, 0, 0]) };
+    const maskOutput = { ...matte, data: new Uint8ClampedArray(matte.data.length) };
+    refineMatte(matte, maskOutput, { feather: 0, smoothness: 0, expansion: .5 });
+    assert.ok(maskOutput.data[3] > 100);
+    assert.equal(maskOutput.data[0], 200);
+    refineMatte(matte, maskOutput, { feather: 0, smoothness: 0, expansion: -.5 });
+    assert.equal(maskOutput.data[3], 0);
+    assert.ok(maskOutput.data[7] < 255);
+    const { replaceCutoutBackdrop, removeCutoutBackdrop } = await vite.ssrLoadModule("/src/background-replacement.ts");
+    const backdropProject = { ...visualProject, clips: [spoken], assets: [speechAsset, bRollAsset] };
+    const background = replaceCutoutBackdrop(backdropProject, spoken, speechAsset, { choice: { kind: "color", color: "#334455" } });
+    const replacement = background.clips.find((clip) => clip.label === "Solid background");
+    assert.ok(replacement.textVisual.svg.includes("#334455"));
+    assert.equal(background.clips[0].linkId, replacement.linkId);
+    assert.ok(background.tracks.findIndex((track) => track.id === replacement.trackId) > background.tracks.findIndex((track) => track.id === spoken.trackId));
+    const media = replaceCutoutBackdrop(background, background.clips[0], speechAsset, { choice: { kind: "media", assetId: bRollAsset.id } });
+    assert.equal(media.clips[1].assetId, bRollAsset.id);
+    assert.equal(media.clips[1].volume, 0);
+    const extra = newClip(media.tracks.find((track) => track.id === media.clips[1].trackId), 20, bRollAsset);
+    assert.ok(removeCutoutBackdrop({ ...media, clips: [...media.clips, extra] }, media.clips[0]).clips.includes(extra));
+    const { qualityFlags, visualDistance, visualSignature } = await vite.ssrLoadModule("/src/visual-insights.ts");
+    const dark = { width: 16, height: 16, data: new Uint8ClampedArray(Array.from({length: 256}, () => [18, 19, 20, 255]).flat()) };
+    const light = { ...dark, data: new Uint8ClampedArray(Array.from({length: 256}, () => [235, 237, 239, 255]).flat()) };
+    assert.ok(qualityFlags({ ...speechAsset, peaks: [1, .4, 1] }, [dark], { start: 0, end: 24 }).includes("Possible clipped audio"));
+    assert.ok(qualityFlags(speechAsset, [dark], { start: 0, end: 24 }).includes("Dark footage"));
+    assert.equal(visualDistance(visualSignature(dark), visualSignature(dark)), 0);
+    assert.ok(visualDistance(visualSignature(dark), visualSignature(light)) > .6);
+    const { buildPodcastVideo } = await vite.ssrLoadModule("/src/podcast-video.ts");
+    const podcast = { ...speechAsset, kind: "audio", peaks: [.2, .7, .4, .3] };
+    const sequence = buildPodcastVideo(visualProject, podcast, {start: 5, end: 12}, "Anita", true);
+    assert.deepEqual(sequence.canvas, { width: 1080, height: 1920 });
+    assert.equal(sequence.clips.find((clip) => clip.assetId === podcast.id).source, 5);
+    assert.ok(sequence.clips.some((clip) => clip.textVisual?.svg?.includes("<path")));
+    assert.ok(sequence.clips.some((clip) => clip.caption && clip.text.includes("lighthouse")));
+    assert.ok(sequence.clips.some((clip) => clip.text === "Anita"));
+    assert.ok(sequence.markers.length);
+    const { activeSpeakerCuts, buildMulticam } = await vite.ssrLoadModule("/src/multicam.tsx");
+    const cameras = [
+      { ...speechAsset, path: "/demo/a.mov", duration: 6, peaks: [1, 1, .8, .05, .05, .05] },
+      { ...bRollAsset, path: "/demo/b.mov", duration: 6, audio: true, peaks: [.05, .05, .05, .9, 1, .9] },
+    ];
+    const multicam = buildMulticam(cameras.map((camera) => newClip(primaryVideo, 0, camera)), [0, 0], primaryVideo, 30);
+    assert.deepEqual(activeSpeakerCuts({ ...visualProject, assets: cameras }, multicam), [{ at: 0, angle: 0 }, { at: 3, angle: 1 }]);
+  }
+
   const { parseLanguagePack } = await vite.ssrLoadModule("/src/interface-language.ts");
   const pack = { version:1, name:"Fixture", locale:"ar-EG", direction:"rtl", messages:{"Timeline height":"ارتفاع الخط الزمني", "Placeholder":""} };
   assert.deepEqual(parseLanguagePack(pack).messages, {"Timeline height":"ارتفاع الخط الزمني"});

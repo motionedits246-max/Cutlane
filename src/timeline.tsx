@@ -27,7 +27,7 @@ import {
 import { createPortal } from "react-dom";
 import { mediaUrl } from "./desktop";
 import { AudioEnvelopeCurve, VolumeKeyframes } from "./audio-envelope";
-import { clipWaveform, type AudioEnvelope } from "./audio-mix";
+import { clipWaveform, type AudioEnvelope, type AudioPoint } from "./audio-mix";
 import { trimClipEdge } from "./editor-tools";
 import {
   clamp,
@@ -71,6 +71,8 @@ type Gesture = {
   height: number;
   keepSelection: boolean;
 };
+export type TimelineAudioMode = AudioEnvelope | "draw-gain";
+
 type Props = {
   project: Project;
   current: number;
@@ -95,7 +97,7 @@ type Props = {
   selectedTransition: string | null;
   transitionDragging: boolean;
   selectKey: (clip: Clip, time: number) => void;
-  audioEnvelope?: AudioEnvelope;
+  audioEnvelope?: TimelineAudioMode;
 };
 const icons = { text: Type, effect: Sparkles, video: Film, audio: Music2 };
 
@@ -127,30 +129,64 @@ export function Timeline({
 }: Props) {
   const range = useMemo(() => editRange(project), [project]);
   const scroller = useRef<HTMLDivElement>(null);
-  const marqueeDrag = useRef<{ pointer: number; x: number; y: number; extend: boolean }>(null);
+  const marqueeDrag = useRef<{
+    pointer: number;
+    x: number;
+    y: number;
+    extend: boolean;
+    moved: boolean;
+    baseSelection: string[];
+  }>(null);
   const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number }>();
 
-  function drawMarquee(event: ReactPointerEvent, finish = false) {
+  function marqueeHits(
+    box: { left: number; top: number; width: number; height: number },
+    extend: boolean,
+    baseSelection: string[],
+  ) {
+    const ids = new Set(extend ? baseSelection : []);
+    const nodes = scroller.current?.querySelectorAll<HTMLElement>("[data-box-clip]");
+    for (const node of nodes ?? []) {
+      const rect = node.getBoundingClientRect();
+      if (rect.left < box.left + box.width && rect.right > box.left && rect.top < box.top + box.height && rect.bottom > box.top)
+        ids.add(node.dataset.boxClip!);
+    }
+    return [...ids];
+  }
+
+  function drawMarquee(event: ReactPointerEvent<HTMLElement>, finish = false) {
     const initial = marqueeDrag.current;
     if (!initial || initial.pointer !== event.pointerId) return;
-    const box = { left: Math.min(initial.x, event.clientX), top: Math.min(initial.y, event.clientY),
-      width: Math.abs(initial.x - event.clientX), height: Math.abs(initial.y - event.clientY) };
-    if (!finish) { setMarquee(box); return; }
-    const ids = initial.extend ? new Set(selected) : new Set<string>();
-    if (box.width >= 3 || box.height >= 3) {
-      const nodes = scroller.current?.querySelectorAll<HTMLElement>("[data-box-clip]");
-      for (const node of nodes ?? []) {
-        const rect = node.getBoundingClientRect();
-        if (rect.left < box.left + box.width && rect.right > box.left && rect.top < box.top + box.height && rect.bottom > box.top)
-          ids.add(node.dataset.boxClip!);
+    const dist = Math.hypot(event.clientX - initial.x, event.clientY - initial.y);
+    if (!initial.moved && dist >= 4) initial.moved = true;
+    const box = {
+      left: Math.min(initial.x, event.clientX),
+      top: Math.min(initial.y, event.clientY),
+      width: Math.abs(initial.x - event.clientX),
+      height: Math.abs(initial.y - event.clientY),
+    };
+    if (!finish) {
+      if (initial.moved) {
+        setMarquee(box);
+        const nextIds = marqueeHits(box, initial.extend, initial.baseSelection);
+        const sameSelection = nextIds.length === selected.size && nextIds.every((id) => selected.has(id));
+        if (!sameSelection) selectMany(nextIds);
       }
-      selectMany([...ids]);
+      return;
+    }
+    if (initial.moved) {
+      selectMany(marqueeHits(box, initial.extend, initial.baseSelection));
     } else {
-      select(null);
+      if (!initial.extend) select(null);
+      seekOn(event);
     }
     marqueeDrag.current = null;
     setMarquee(undefined);
   }
+  const ppsRef = useRef(pps);
+  ppsRef.current = pps;
+  const setPpsRef = useRef(setPps);
+  setPpsRef.current = setPps;
   const nextScroll = useRef<number | null>(null);
   useEffect(() => {
     const element = scroller.current;
@@ -159,23 +195,51 @@ export function Timeline({
       element.scrollLeft = nextScroll.current;
       nextScroll.current = null;
     }
-    function wheel(event: WheelEvent) {
-      if (!element || (!event.ctrlKey && !event.metaKey)) return;
-      event.preventDefault();
-      const anchor = Math.max(
-        0,
-        event.clientX - element.getBoundingClientRect().left - 168,
-      );
+  }, [pps]);
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    function zoomAt(clientX: number, scaleFactor: number) {
+      if (!element) return;
+      const curPps = ppsRef.current;
+      const next = clamp(curPps * scaleFactor, 0.15, 260);
+      if (Math.abs(next - curPps) < 0.0001) return;
+      const anchor = Math.max(0, clientX - element.getBoundingClientRect().left - 168);
       const baseScroll = nextScroll.current ?? element.scrollLeft;
-      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
-      const next = clamp(pps * Math.exp(-delta * 0.012), 0.15, 260);
-      if (next === pps) return;
-      nextScroll.current = ((anchor + baseScroll) / pps) * next - anchor;
-      setPps(next);
+      nextScroll.current = ((anchor + baseScroll) / curPps) * next - anchor;
+      ppsRef.current = next;
+      setPpsRef.current(next);
     }
-    element.addEventListener("wheel", wheel, { passive: false });
-    return () => element.removeEventListener("wheel", wheel);
-  }, [pps, setPps]);
+    function wheel(event: WheelEvent) {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+      const sensitivity = Math.abs(delta) < 12 ? 0.018 : 0.012;
+      zoomAt(event.clientX, Math.exp(-delta * sensitivity));
+    }
+    let lastGestureScale = 1;
+    function gestureStart(event: Event) {
+      event.preventDefault();
+      lastGestureScale = 1;
+    }
+    function gestureChange(event: Event) {
+      const ge = event as Event & { scale?: number; clientX?: number };
+      if (!ge.scale) return;
+      event.preventDefault();
+      const ratio = ge.scale / lastGestureScale;
+      lastGestureScale = ge.scale;
+      zoomAt(ge.clientX ?? element!.getBoundingClientRect().left + element!.clientWidth / 2, ratio);
+    }
+    element.addEventListener("wheel", wheel, { passive: false, capture: true });
+    element.addEventListener("gesturestart", gestureStart, { passive: false });
+    element.addEventListener("gesturechange", gestureChange, { passive: false });
+    return () => {
+      element.removeEventListener("wheel", wheel, true);
+      element.removeEventListener("gesturestart", gestureStart);
+      element.removeEventListener("gesturechange", gestureChange);
+    };
+  }, []);
   const gesture = useRef<Gesture | null>(null);
   const [scroll, setScroll] = useState({ left: 0, width: 1500 });
   const [ghost, setGhost] = useState<{
@@ -409,6 +473,7 @@ export function Timeline({
     const selectedClip = selected.has(clip.id);
     const canEditAudio = selectedClip && !track.locked;
     const hasAudioGraph = asset?.audio && !floating && tileWidth >= 28;
+    const drawEnvelope = audioEnvelope === "draw-gain" ? "gain" : audioEnvelope === "pan" ? "pan" : undefined;
     const wave = track.kind === "audio" ? clipWaveform(clip, asset, tileWidth) : undefined;
     return (
       <div
@@ -509,15 +574,103 @@ export function Timeline({
           <ICON size={12} />
           {clip.label}
         </div>
+        {(asset?.audio || track.kind === "audio") && (clip.fadeIn > 0 || clip.fadeOut > 0) && tileWidth >= 8 && (() => {
+          const fadeInPct = clamp((clip.fadeIn / Math.max(0.001, clip.length)) * 1000, 0, 1000);
+          const fadeOutPct = clamp((clip.fadeOut / Math.max(0.001, clip.length)) * 1000, 0, 1000);
+          return (
+            <svg className="clip-fade-overlay" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+              {fadeInPct > 0 && (
+                <>
+                  <polygon points={`0,0 ${fadeInPct},0 0,100`} className="clip-fade-shade" />
+                  <line x1="0" y1="100" x2={fadeInPct} y2="0" className="clip-fade-line" />
+                </>
+              )}
+              {fadeOutPct > 0 && (
+                <>
+                  <polygon points={`${1000 - fadeOutPct},0 1000,0 1000,100`} className="clip-fade-shade" />
+                  <line x1={1000 - fadeOutPct} y1="0" x2="1000" y2="100" className="clip-fade-line" />
+                </>
+              )}
+            </svg>
+          );
+        })()}
         {track.kind === "audio" && <Wave peaks={wave} />}
         {hasAudioGraph && audioEnvelope === "gain" && (track.kind === "audio" || selectedClip) &&
           <VolumeKeyframes points={clip.audioAutomation?.gain} length={clip.length} fps={project.fps}
             editable={canEditAudio} seek={(at) => seek(clip.start + at)}
             onChange={(gain) => change(clip, { ...clip, audioAutomation: { ...clip.audioAutomation, gain } })} />}
-        {audioEnvelope === "pan" && hasAudioGraph && canEditAudio &&
-          <AudioEnvelopeCurve channel="pan" points={clip.audioAutomation?.pan} current={current - clip.start}
-            length={clip.length} fps={project.fps}
-            onChange={(pan) => change(clip, { ...clip, audioAutomation: { ...clip.audioAutomation, pan } })} />}
+        {drawEnvelope && (asset?.audio || track.kind === "audio") && !floating && !track.locked && (selectedClip || clip.audioAutomation?.[drawEnvelope]?.length) && tileWidth >= 22 && (() => {
+          const isGainEnvelope = drawEnvelope === "gain";
+          const rawGainPoints = clip.audioAutomation?.gain ?? [];
+          const baseVolume = clamp(clip.volume, 0, 200);
+          const baseScalar = isGainEnvelope ? baseVolume / 100 : 1;
+          const displayPoints = isGainEnvelope
+            ? rawGainPoints.map((point) => ({
+                ...point,
+                value: Math.max(0, point.value * baseScalar),
+              }))
+            : clip.audioAutomation?.[drawEnvelope];
+          const displayBaseValue = isGainEnvelope ? baseVolume : 0;
+          const displayMax = isGainEnvelope ? Math.max(200, Math.round(baseScalar * 200)) : undefined;
+          return (
+            <AudioEnvelopeCurve
+              key={drawEnvelope}
+              channel={drawEnvelope}
+              points={displayPoints}
+              baseValue={displayBaseValue}
+              displayMax={displayMax}
+              current={current - clip.start}
+              length={clip.length}
+              fps={project.fps}
+              onChange={(nextDisplayPoints) => {
+                if (!isGainEnvelope) {
+                  change(clip, {
+                    ...clip,
+                    audioAutomation: { ...clip.audioAutomation, [drawEnvelope]: nextDisplayPoints },
+                  });
+                  return;
+                }
+                if (!nextDisplayPoints.length) {
+                  change(clip, {
+                    ...clip,
+                    audioAutomation: { ...clip.audioAutomation, gain: [] },
+                  });
+                  return;
+                }
+                const oldVolume = clip.volume;
+                const matchOriginalIndex = (pt: AudioPoint) => {
+                  const origIdx = rawGainPoints.findIndex((orig) => Math.abs(orig.at - pt.at) <= 1e-6);
+                  if (origIdx < 0) return -1;
+                  const origDisplay = displayPoints?.[origIdx];
+                  return origDisplay && Math.abs(origDisplay.value - pt.value) <= 1e-6 ? origIdx : -1;
+                };
+                const editedPoints = nextDisplayPoints.filter((pt) => matchOriginalIndex(pt) < 0);
+                const maxEditedDisplay = editedPoints.length
+                  ? Math.max(...editedPoints.map((pt) => pt.value))
+                  : 0;
+                let nextVolume = oldVolume;
+                if (editedPoints.length && !(oldVolume > 0 && (maxEditedDisplay * 100) / oldVolume <= 200)) {
+                  nextVolume = Math.max(100, Math.ceil(maxEditedDisplay / 2));
+                }
+                const multiplierPoints = nextDisplayPoints.map((pt) => {
+                  const origIdx = matchOriginalIndex(pt);
+                  if (origIdx >= 0 && nextVolume === oldVolume) {
+                    return rawGainPoints[origIdx];
+                  }
+                  return {
+                    ...pt,
+                    value: clamp(Math.round((pt.value * 100) / Math.max(1, nextVolume)), 0, 200),
+                  };
+                });
+                change(clip, {
+                  ...clip,
+                  ...(nextVolume !== oldVolume ? { volume: nextVolume } : {}),
+                  audioAutomation: { ...clip.audioAutomation, gain: multiplierPoints },
+                });
+              }}
+            />
+          );
+        })()}
         {!floating &&
           clip.keys
             .filter((key) => key.at < clip.length)
@@ -711,15 +864,16 @@ export function Timeline({
                     event.button === 0 &&
                     event.target === event.currentTarget
                   ) {
-                    if (event.altKey) {
-                      marqueeDrag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY,
-                        extend: event.shiftKey || event.ctrlKey || event.metaKey };
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                      drawMarquee(event);
-                    } else {
-                      select(null);
-                      seekOn(event);
-                    }
+                    const extend = event.shiftKey || event.ctrlKey || event.metaKey;
+                    marqueeDrag.current = {
+                      pointer: event.pointerId,
+                      x: event.clientX,
+                      y: event.clientY,
+                      extend,
+                      moved: false,
+                      baseSelection: extend ? [...selected] : [],
+                    };
+                    event.currentTarget.setPointerCapture(event.pointerId);
                   }
                 }}
                 onPointerMove={(event) => drawMarquee(event)}

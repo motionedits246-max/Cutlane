@@ -285,6 +285,11 @@ export function SourceViewer({
             max={effectiveDuration || 1}
             step={1 / frameRate}
             value={Math.min(current, effectiveDuration || 1)}
+            style={
+              {
+                "--scrub-pct": `${effectiveDuration > 0 ? clamp((current / effectiveDuration) * 100, 0, 100) : 0}%`,
+              } as React.CSSProperties
+            }
             disabled={unavailable}
             onChange={(event) => seek(+event.currentTarget.value)}
           />

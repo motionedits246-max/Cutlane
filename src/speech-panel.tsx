@@ -6,7 +6,7 @@ import { changeSentenceOrder, pauseCuts, sentenceBlocks, speechSentences } from 
 
 export type SpeechScan = "pauses" | "transcript";
 
-export function SpeechPanel({ label, start, length, rate, fps, busy, result, scan, preview, applyCuts, reorder, cancel }:{
+export function SpeechPanel({ label, start, length, rate, fps, busy, result, scan, preview, applyCuts, reorder, cancel, initialTab = "pauses", onAddCaptions }:{
   label: string;
   start: number;
   length: number;
@@ -19,8 +19,10 @@ export function SpeechPanel({ label, start, length, rate, fps, busy, result, sca
   preview: (range: EditRange) => void;
   applyCuts: (ranges: EditRange[], mode: SpeechScan) => void;
   reorder: (blocks: (EditRange & { id: string })[], order: string[]) => void;
+  initialTab?: SpeechScan;
+  onAddCaptions?: (captions: Caption[]) => void;
 }) {
-  const [tab, setTab] = useState<SpeechScan>("pauses");
+  const [tab, setTab] = useState<SpeechScan>(initialTab);
   const [threshold, setThreshold] = useState(-36);
   const [minimum, setMinimum] = useState(0.5);
   const [room, setRoom] = useState(0.18);
@@ -113,6 +115,7 @@ export function SpeechPanel({ label, start, length, rate, fps, busy, result, sca
           </article>)}
         </div>
         <button className="primary" disabled={busy || !selectedWords.length} onClick={() => applyCuts(selectedWords, "transcript")}><Scissors size={15} /> Cut {selectedWords.length} marked words</button>
+        {onAddCaptions && <button type="button" disabled={busy || !result.captions.length} onClick={() => onAddCaptions(result.captions!)}>Add {result.captions.length} captions to timeline</button>}
         {blocks && reorderPending && <button disabled={busy} onClick={() => reorder(blocks, order)}>Apply sentence order</button>}
       </>}
     </>}

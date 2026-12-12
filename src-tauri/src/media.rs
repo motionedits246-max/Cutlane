@@ -71,6 +71,19 @@ pub struct AssetOrganization {
     pub rating: Option<u8>,
     pub label: Option<String>,
     pub added_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smart_tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visual_descriptions: Vec<VisualDescription>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct VisualDescription {
+    pub at: f64,
+    pub text: String,
+    pub vector: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -84,6 +97,8 @@ pub struct MediaBin {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct SourceSubclip {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<String>,
     pub id: String,
     pub name: String,
     pub start: f64,
@@ -436,6 +451,8 @@ pub struct Clip {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub caption: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_speaker: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word_timing: Option<Vec<CaptionWord>>,
     pub text_box: Option<bool>,

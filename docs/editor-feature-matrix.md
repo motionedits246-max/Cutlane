@@ -1,6 +1,6 @@
 # Cutlane feature matrix
 
-This matrix records the earlier 204-item editor audit. Use the [407-feature blueprint coverage](master-blueprint-coverage.md) for current feature status and the [v0.27.0 release notes](releases/0.27.0.md) for the installer. The [research and audit](editor-feature-audit.md) describes the original numbering and source material.
+This matrix records the earlier 204-item editor audit. Use the [407-feature blueprint coverage](master-blueprint-coverage.md) for current feature status and the [v0.28.0 release notes](releases/0.28.0.md) for the installer. The [research and audit](editor-feature-audit.md) describes the original numbering and source material.
 
 | Area | Available | Partial | Open |
 | --- | ---: | ---: | ---: |

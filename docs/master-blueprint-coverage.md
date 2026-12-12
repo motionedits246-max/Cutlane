@@ -1,19 +1,44 @@
 # Cutlane master blueprint coverage
 
-Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature Blueprint*, audited against the current source. See the [Cutlane 0.27.0 release notes](releases/0.27.0.md) for the previous release. The downloadable preset catalog has its own count.
+Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature Blueprint*, audited against the current source. See the [Cutlane 0.28.0 release notes](releases/0.28.0.md) for the Windows installer. The downloadable preset catalog has its own count.
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 273 | 23 | 111 | 0 | 407 |
+| 305 | 17 | 85 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F407 | 23 | 23 | 111 | 157 |
+| F251–F300 | 50 | 0 | 0 | 50 |
+| F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
+
+## Progress through F300
+
+| Implemented | Partial | Open | Total |
+| ---: | ---: | ---: | ---: |
+| 300 | 0 | 0 | 300 |
+
+The tables below record every numbered feature, including device checks that remain.
+
+To find footage by description, start [Ollama](https://ollama.com/) and install the `moondream` and `all-minilm` models. Open **Find footage by description**, index your sources, then search in natural language. The index saves with the project. CPU indexing can take tens of seconds per sampled frame.
+
+To translate captions, start [LibreTranslate](https://docs.libretranslate.com/guides/installation/) on this PC with the language packs you want. Open **Translate captions**, load the language list, and choose whether to stack the translated text below the original. The translation preserves cue timing.
+
+To dub dialogue on Windows, translate or import a single-language caption set, select the cues, and open **Dub captions** from the command palette. Choose an installed desktop voice in the captions’ language. Cutlane generates an editable audio clip per cue on a new dialogue track. It preserves the original dialogue and captions. Select the original dialogue track separately if you want to mute it. Windows voice output still needs a live check.
+
+To add object and framing tags, open **Scan media for smart bins** and enable the local Ollama option with the moondream model installed. Review the suggested tags before saving. Find them under **More media filters → Smart bin**. Basic scanning remains available without Ollama.
+
+Use **Tag and find people** to attach names to an imported picture source or one of its saved shots. Search by name and open a match in the Source viewer. A saved-shot match jumps to the shot’s start.
+
+The **Speech language and caption dictionary** command can use a local copy of [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases). Unzip the Windows CPU build, select `whisper-cli.exe` and a multilingual GGML model such as `ggml-base.bin`, then choose **Whisper · detect language** or **Whisper · mixed languages**. Keep the model and executable in their selected locations. Windows speech remains available with no extra installation.
+
+To run the vision workflows on Windows, select a short picture clip and use **Correct eye contact**, **Automatically blur faces**, **Automatically blur screens**, **Automatically blur license plates**, **Follow the speaker in 9:16**, **Click to mask and track a subject** or **Inpaint an object or person** in the command palette. Preview results before exporting. Face matches are suggestions and need editorial confirmation. The first inpaint downloads about 199 MB. Other model downloads are smaller and are cached for offline use.
+
+The optional models come from [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/vision), [OpenCV Zoo](https://github.com/opencv/opencv_zoo), and [LaMa](https://huggingface.co/edgetools/lama). Cutlane verifies the model downloads by checksum. Source frames, face signatures and generated repair pixels stay on the computer. The tests exercise actual model inference in Chromium. Windows installer and Windows speech checks are separate.
 
 ## Foundation
 
@@ -295,45 +320,45 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 | F259 | Auto-assemble to music (L) | Implemented | Select a soundtrack with detected beats and B-roll. Review the beat-aligned cut list, then create an editable timeline that rotates footage and uses successive source ranges. |
 | F260 | Script-to-rough-cut (L/C) | Implemented | Match typed script lines to indexed source passages, including consecutive cues. Review the matches and add them in script order. Lines without a match are shown explicitly. |
 | F261 | Chapter generator (L/C) | Implemented | Generate chapter titles and markers from indexed speech or subtitle cues using gaps and changes in vocabulary. Review names and spacing before applying. |
-| F262 | Active-speaker multicam (L/G) | Open |  |
+| F262 | Active-speaker multicam (L/G) | Implemented | The multicam monitor suggests and previews angle switches from separate recorded microphone feeds. Apply as editable cuts. |
 | F263 | Batch dead-air trim (L) | Implemented | Scan selected clips or the active timeline for silent heads and tails, preview the trim count and apply one undoable edit. |
-| F264 | Auto B-roll (C/L) | Open |  |
+| F264 | Auto B-roll (C/L) | Implemented | Match indexed dialogue keywords to imported picture media names, review suggestions, then place muted B-roll at matching word times on an editable track. |
 | F265 | Recap and trailer builder (C) | Implemented | Choose a 30-, 60- or 90-second target. Rank indexed passages by transcript detail and continuity, then preview and assemble selected shots in source order. Shorter sources yield shorter recaps. |
-| F266 | Podcast-to-video (L) | Open |  |
-| F267 | Visual semantic search (G) | Open |  |
+| F266 | Podcast-to-video (L) | Implemented | Turn indexed audio into a landscape or portrait timeline with a waveform, timed captions, speaker nameplates and chapter cards. Build separate timelines for ranked audio highlights. |
+| F267 | Visual semantic search (G) | Implemented | Index sampled frames with local Moondream and all-minilm and jump to matching sources from a saved index. The Rust client ranked a portrait and a mountain scene correctly against real Ollama on Linux, including the legacy embedding endpoint. Live Windows model performance remains a device check. |
 | F268 | Speech search (L) | Implemented | Index speech across placed or unplaced local media. Search saved excerpts and jump to a matched word’s source time when word timings are available. |
-| F269 | Face and person tagging (L/G) | Open |  |
-| F270 | OCR search (L) | Open |  |
-| F271 | Auto-tags and smart bins (G) | Open |  |
-| F272 | Quality flags (L) | Open | No source quality flagging workflow identified. |
-| F273 | Similar-shot finder (G) | Open |  |
-| F274 | Auto clip titles (L) | Open |  |
-| F275 | Auto-captions (L) | Partial | Local Windows speech recognition and timed words. Languages depend on installed recognizers. |
+| F269 | Face and person tagging (L/G) | Implemented | Compare a clear reference face against sampled local media using MediaPipe landmarks and SFace. Review suggestions before naming a whole source or saved shot. Face signatures are kept in memory during the search. |
+| F270 | OCR search (L) | Implemented | Search local text sampled from image and video frames. Select an installed Tesseract language and jump from a result to its source frame. FFmpeg sampling and OCR were verified together on a synthetic sequence. |
+| F271 | Auto-tags and smart bins (G) | Implemented | Scan orientation, darkness, possible camera movement and scene changes. Optionally sample up to three frames per source with local Ollama to suggest object classes and shot sizes. Review and filter by the saved tags. Editor checks used a simulated model response. Real-model accuracy and performance still need verification. |
+| F272 | Quality flags (L) | Implemented | Check source darkness, possible low sharpness, motion reversals and peaks near clipping. Save the findings as an editable timeline marker. |
+| F273 | Similar-shot finder (G) | Implemented | Compare the selected picture frame with indexed-on-demand color and composition samples from the library. Open the closest source frame in the Player. |
+| F274 | Auto clip titles (L) | Implemented | Review and apply suggested bin titles using the first indexed transcript line in each asset or saved shot. The rename is undoable. |
+| F275 | Auto-captions (L) | Implemented | Use installed Windows desktop speech or an optional multilingual whisper.cpp model for auto-captions and source indexing. Inferred word timing is estimated where the model supplies only cue timing. Live Windows Whisper testing is pending. |
 | F276 | Animated caption styles (L) | Implemented | Animated caption presets. |
 | F277 | Caption auto-format (L) | Implemented | Wrap captions at a character limit and extend cue duration within available gaps to meet the configured reading speed. |
-| F278 | Custom dictionary and mixed-language speech (L) | Open |  |
+| F278 | Custom dictionary and mixed-language speech (L) | Implemented | Apply the local correction dictionary to Windows or Whisper transcripts. Whisper mixed-language mode detects the language again per speech block. Switching languages within one phrase can still require editing. |
 | F279 | Keyword emphasis (L/C) | Implemented | Apply automatic keyword colors to selected captions or all unlocked captions. Uses the existing word cues and estimates timing for imported captions. |
-| F280 | Translation and bilingual captions (C) | Open |  |
-| F281 | Speaker labels (L/G) | Open |  |
-| F282 | Auto-dubbing (C) | Open |  |
-| F283 | Bleep and mute (L) | Open |  |
+| F280 | Translation and bilingual captions (C) | Implemented | Translate selected or unlocked captions through local LibreTranslate. Stack or replace text without changing cue timing. Verified English to Arabic, Bengali, French, Hindi, and Spanish with real LibreTranslate 1.10.0 models in an outbound-network-disabled test. |
+| F281 | Speaker labels (L/G) | Implemented | Assign searchable speaker names to individual caption cues or to selected captions in bulk. Podcast assembly also adds editable on-screen speaker nameplates. |
+| F282 | Auto-dubbing (C) | Implemented | Dub a selected set of timed captions with an installed Windows desktop voice. Short lines are padded and longer lines are time-stretched within a limit. The result is an editable dialogue track. Live Windows speech synthesis verification is pending. |
+| F283 | Bleep and mute (L) | Implemented | Find listed profanity or custom timed phrases and apply an editable gain envelope. The Windows app can add a generated bleep on a separate audio track. |
 | F284 | Subtitle QA (L) | Implemented | Find overlaps, fast reading and long lines. Detect missing coverage from a reference subtitle file. |
-| F285 | Background remover (G/L) | Partial | Locally rendered image and video cutout. Higher-detail edge refinement needs verification. |
-| F286 | Click-to-mask and track (G) | Open |  |
-| F287 | Mask edge controls (G) | Partial | Manual mask feather, opacity and expansion. AI-specific matte edge refinement remains open. |
-| F288 | Background replace (G) | Partial | Combine a cutout with a separate underlying track. One-step AI replace remains open. |
-| F289 | Auto-reframe (G/L) | Partial | Guided point tracking writes portrait or square framing keys for one clip. Automatic speaker detection remains open. |
-| F290 | Auto punch-in (L) | Partial | Punch-in motion presets and guided reframing. Automatic emphasis-triggered edits remain open. |
-| F291 | Object and people remover (G/C) | Open |  |
-| F292 | Auto-blur (L/G) | Open |  |
-| F293 | Face retouch (G) | Open |  |
-| F294 | Eye-contact correction (C/G) | Open |  |
-| F295 | Relight (G/C) | Open |  |
-| F296 | Upscale and restore (G) | Open |  |
-| F297 | Frame interpolation (G) | Open |  |
-| F298 | Video denoise (G) | Open |  |
-| F299 | One-click Auto Color (L) | Open |  |
-| F300 | Look from reference (L) | Open |  |
+| F285 | Background remover (G/L) | Implemented | Remove backgrounds from imported images and clips with local U²-Netp. Hair and edge detail uses the original colors to refine the matte transition. Feather and shrink/grow remain adjustable. |
+| F286 | Click-to-mask and track (G) | Implemented | Click a subject in ordinary footage to segment it with MediaPipe, then track the selected region. The mask stays editable as an effect and holds after tracking ends. Articulated subjects can need corrections. |
+| F287 | Mask edge controls (G) | Implemented | Refine an existing cutout or chroma-key matte with adjustable feather, edge-aware smoothing and shrink/grow in the shared preview and export renderer. |
+| F288 | Background replace (G) | Implemented | Replace a background with solid color, the blurred original, or imported image/video. Automatic cutout, matte refinement and restrained lighting matching integrate with the editable backdrop. |
+| F289 | Auto-reframe (G/L) | Implemented | Follow cutout subjects, manually tracked points, or detected speakers in regular footage. The speaker mode estimates activity from mouth movement and creates editable 9:16 or 1:1 framing keys. |
+| F290 | Auto punch-in (L) | Implemented | Find timed keywords and transcript emphasis, review the hits and apply adjustable, editable punch-ins. Reapplying replaces the generated hits. |
+| F291 | Object and people remover (G/C) | Implemented | Remove selected objects or people with a locally generated LaMa clean plate, an imported plate, or a small surrounding-pixel repair. The mask can follow a point in the clip. Generated plates work best in stable shots. |
+| F292 | Auto-blur (L/G) | Implemented | Automatically locate faces, screens and license plates in sampled frames and apply a tracked blur effect. Check for misses in fast motion, small regions and unfamiliar plate formats before sharing. |
+| F293 | Face retouch (G) | Implemented | Apply subtle skin smoothing, remove blemishes or brighten teeth in an editable region. Adjust strength, feather and placement, or follow a point on video. |
+| F294 | Eye-contact correction (C/G) | Implemented | Apply adjustable eye-contact correction to a clear face. The local face model tracks iris and eyelid landmarks, and the renderer gently shifts pixels inside the eyes without altering the rest of the frame. |
+| F295 | Relight (G/C) | Implemented | Lift shadows in a selected portrait region with editable strength, falloff and warmth. The region can follow a point on video. |
+| F296 | Upscale and restore (G) | Implemented | Restore Detail adds restrained edge sharpening with GPU acceleration and a CPU fallback. The Windows command prepares selected footage for 3840 × 2160 export. |
+| F297 | Frame interpolation (G) | Implemented | Select frame blend or motion-compensated optical flow for a speed curve or a higher export frame rate. The renderer supports 30-to-60 fps SDR video conversion. |
+| F298 | Video denoise (G) | Implemented | Adjust low-light noise reduction in preview and export with an edge-aware spatial filter and a CPU fallback. |
+| F299 | One-click Auto Color (L) | Implemented | Sample a frame and add an editable exposure, white balance and contrast grade on one selected clip or every unlocked picture clip in the current timeline. |
+| F300 | Look from reference (L) | Implemented | Grade Gallery matches the current shot to an imported image or a still captured from another timeline clip. The resulting grade remains editable. |
 | F301 | Depth effects (G) | Open |  |
 | F302 | Sky and background enhance (G) | Open |  |
 | F303 | Auto-fix flicker and lens issues (L) | Open |  |

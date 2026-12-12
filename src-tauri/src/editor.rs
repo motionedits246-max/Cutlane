@@ -519,7 +519,7 @@ fn busiest_gpu_engine(counters: &str) -> Option<f64> {
     totals.into_values().reduce(f64::max).map(|value| value.min(100.0))
 }
 
-fn allow(app: &AppHandle, path: &Path) -> Result<()> {
+pub(crate) fn allow(app: &AppHandle, path: &Path) -> Result<()> {
     app.asset_protocol_scope()
         .allow_file(path)
         .map_err(str_error)
@@ -556,6 +556,73 @@ pub async fn align_audio(
 #[tauri::command]
 pub async fn measure_mix_loudness(app: AppHandle, project: Project, range: Option<ExportRange>) -> Result<crate::media::LoudnessReport> {
     worker(move || crate::media::measure_loudness(&ffmpeg(&app), &project, range)).await
+}
+
+#[derive(Serialize)]
+pub struct OcrFrame {
+    at: f64,
+    text: String,
+}
+
+#[tauri::command]
+pub async fn scan_visible_text(
+    app: AppHandle, asset: Asset, start: f64, seconds: f64, language: String,
+) -> Result<Vec<OcrFrame>> {
+    if !matches!(asset.kind.as_str(), "image" | "video") || !asset.path.is_file()
+        || !start.is_finite() || !seconds.is_finite() || start < 0.0 || seconds <= 0.0
+        || start + seconds > asset.duration + 0.1 || language.is_empty() || language.len() > 32
+        || !language.split('+').all(|part| !part.is_empty()
+            && part.bytes().all(|byte| byte.is_ascii_alphabetic() || byte == b'_'))
+    {
+        return Err("Choose an available picture range and an installed Tesseract language code.".into());
+    }
+    worker(move || {
+        let mut binaries = vec![PathBuf::from(if cfg!(windows) { "tesseract.exe" } else { "tesseract" })];
+        if let Some(programs) = std::env::var_os("ProgramFiles") {
+            binaries.push(PathBuf::from(programs).join("Tesseract-OCR/tesseract.exe"));
+        }
+        let binary = binaries.into_iter().find(|path| quiet_cmd(path).arg("--version").output().is_ok_and(|out| out.status.success()))
+            .ok_or("Install Tesseract OCR and its language data to search visible text.")?;
+        let directory = tempfile::tempdir_in(cache(&app)?).map_err(str_error)?;
+        let tools = ffmpeg(&app);
+        let interval = (seconds / 119.0).max(1.0);
+        let start_arg = format!("{start:.6}");
+        let length_arg = format!("{seconds:.6}");
+        let filter = format!("fps=1/{interval:.6}:start_time=0:round=up,scale='min(iw,1440)':'min(ih,1440)':force_original_aspect_ratio=decrease,format=gray");
+        let mut ffmpeg = quiet_cmd(&tools.ffmpeg);
+        ffmpeg.args(["-nostdin", "-v", "error", "-ss", &start_arg, "-i"]).arg(&asset.path)
+            .args(["-map", "0:v:0", "-an", "-t", &length_arg, "-threads", "1"]);
+        if asset.kind == "image" {
+            ffmpeg.args(["-vf", "scale='min(iw,1440)':'min(ih,1440)':force_original_aspect_ratio=decrease,format=gray", "-frames:v", "1"]);
+        } else {
+            ffmpeg.args(["-vf", &filter, "-frames:v", "120"]);
+        }
+        let frames = ffmpeg.args(["-start_number", "0"]).arg(directory.path().join("frame-%05d.png"))
+            .output().map_err(str_error)?;
+        if !frames.status.success() { return Err(error_tail(&frames.stderr)); }
+
+        let mut images = fs::read_dir(directory.path()).map_err(str_error)?
+            .filter_map(|entry| entry.ok().map(|item| item.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "png"))
+            .collect::<Vec<_>>();
+        images.sort();
+        if images.is_empty() { return Ok(Vec::new()); }
+        let list = directory.path().join("pictures.txt");
+        let names = images.iter().filter_map(|path| path.file_name()).map(|name| name.to_string_lossy()).collect::<Vec<_>>().join("\n");
+        fs::write(&list, format!("{names}\n")).map_err(str_error)?;
+        let output = quiet_cmd(&binary).current_dir(directory.path()).arg(&list)
+            .args(["stdout", "-l", &language, "--psm", "11"])
+            .env("OMP_THREAD_LIMIT", "2").output().map_err(str_error)?;
+        if !output.status.success() { return Err(error_tail(&output.stderr)); }
+        let recognized = String::from_utf8_lossy(&output.stdout);
+        Ok(recognized.split('\u{c}').take(images.len()).enumerate().filter_map(|(index, page)| {
+            let text = page.split_whitespace().collect::<Vec<_>>().join(" ");
+            (!text.is_empty()).then(|| OcrFrame {
+                at: (start + index as f64 * interval).min(start + seconds),
+                text: text.chars().take(400).collect(),
+            })
+        }).collect())
+    }).await
 }
 
 #[tauri::command]
@@ -596,6 +663,44 @@ fn generated_media(app: &AppHandle, filename: &str) -> Result<PathBuf> {
     let folder = app.path().app_local_data_dir().map_err(str_error)?.join("generated-media");
     fs::create_dir_all(&folder).map_err(str_error)?;
     Ok(folder.join(filename))
+}
+
+#[tauri::command]
+pub async fn save_repair_plate(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Asset> {
+    let tauri::ipc::InvokeBody::Raw(png) = request.body() else { return Err("Could not read the repair image.".into()); };
+    if png.len() > 12_000_000 || !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("The generated repair image is invalid.".into());
+    }
+    let png = png.clone();
+    worker(move || {
+        let id = uuid::Uuid::new_v4().to_string();
+        let path = generated_media(&app, &format!("{id}-clean-plate.png"))?;
+        fs::write(&path, png).map_err(str_error)?;
+        let result = ffmpeg(&app).probe(&path, id, &cache(&app)?);
+        match result {
+            Ok(mut asset) => {
+                asset.name = "Generated clean plate".into();
+                allow_asset(&app, &asset);
+                Ok(asset)
+            },
+            Err(error) => {
+                let _ = fs::remove_file(path);
+                Err(error)
+            }
+        }
+    }).await
+}
+
+#[tauri::command]
+pub async fn render_caption_dub(app: AppHandle, voice: String, cues: Vec<crate::dubbing::DubCue>) -> Result<Vec<Asset>> {
+    worker(move || {
+        let destination = generated_media(&app, "")?;
+        let assets = crate::dubbing::render(&ffmpeg(&app), voice, cues, &destination, &cache(&app)?)?;
+        for asset in &assets {
+            allow_asset(&app, asset);
+        }
+        Ok(assets)
+    }).await
 }
 
 #[tauri::command]
@@ -1025,6 +1130,9 @@ fn probe_entries_parallel(
                                     rating: None,
                                     label: None,
                                     added_at: None,
+                                    smart_tags: Vec::new(),
+                                    people: Vec::new(),
+                                    visual_descriptions: Vec::new(),
                                 });
                                 org.bin_id = Some(bin_id);
                             }
@@ -2517,7 +2625,7 @@ struct SpeechIndexItem {
 }
 
 #[tauri::command]
-pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>) -> Result<()> {
+pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>, language: Option<String>) -> Result<()> {
     uuid::Uuid::parse_str(&id).map_err(str_error)?;
     if assets.is_empty() || assets.iter().any(|asset| !asset.audio || !asset.duration.is_finite() || asset.duration < 0.05) {
         return Err("Choose available media with audio to index.".into());
@@ -2549,7 +2657,7 @@ pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>) -> Res
                 while asset.duration - at >= 0.05 {
                     let remaining = asset.duration - at;
                     let window = if remaining <= 600.05 { remaining } else { 600.0 };
-                    let captions = crate::speech::transcribe(&tools, &asset.path, at, window, true, &stop, |progress, stage| {
+                    let captions = crate::speech::transcribe_selected(&app, &tools, &asset.path, at, window, true, language.as_deref(), &stop, |progress, stage| {
                         let fraction = (at + window * progress) / asset.duration;
                         publish("running", (i as f64 + fraction) / count as f64, Some(format!("{} · {stage}", asset.name)));
                     })?;
@@ -2585,7 +2693,7 @@ pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>) -> Res
 
 #[tauri::command]
 pub fn start_captions(
-    app: AppHandle, id: String, asset: Asset, start: f64, seconds: f64, transcript: Option<bool>,
+    app: AppHandle, id: String, asset: Asset, start: f64, seconds: f64, transcript: Option<bool>, language: Option<String>,
 ) -> Result<()> {
     uuid::Uuid::parse_str(&id).map_err(str_error)?;
     check_audio_range(&asset, start, seconds)?;
@@ -2604,7 +2712,7 @@ pub fn start_captions(
                 id: id.clone(), name: format!("{} · {}", if transcript.unwrap_or(false) { "Transcribe speech" } else { "Auto captions" }, asset.name), state, progress, detail, deliverable: None,
             });
         };
-        let result = crate::speech::transcribe(&ffmpeg(&app), &asset.path, start, seconds, false, &stop,
+        let result = crate::speech::transcribe_selected(&app, &ffmpeg(&app), &asset.path, start, seconds, false, language.as_deref(), &stop,
             |value, stage| publish("running", value, Some(stage.into())));
         if let Ok(mut active) = app.state::<EditorJobs>().0.lock() {
             active.remove(&id);
