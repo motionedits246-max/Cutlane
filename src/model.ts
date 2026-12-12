@@ -202,6 +202,7 @@ export type Clip = {
   sourceCrop?: SourceCrop;
   text?: string;
   caption?: boolean;
+  captionSpeaker?: string;
   wordTiming?: CaptionWord[];
   textBox?: boolean;
   textOutline?: boolean;

@@ -437,6 +437,8 @@ pub struct Clip {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub caption: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_speaker: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word_timing: Option<Vec<CaptionWord>>,
     pub text_box: Option<bool>,
     pub text_outline: Option<bool>,

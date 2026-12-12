@@ -30,7 +30,8 @@ function speakerPlate(track: Project["tracks"][number], start: number, length: n
 export function addSpeakerLabels(project: Project, captions: readonly Clip[], name: string): Project {
   const label = name.trim().slice(0, 52);
   const ids = new Set(captions.map((clip) => clip.id));
-  const eligible = captionClips(project).filter((clip) => ids.has(clip.id));
+  const unlocked = new Set(project.tracks.filter(({ locked }) => !locked).map(({ id }) => id));
+  const eligible = captionClips(project).filter((clip) => ids.has(clip.id) && unlocked.has(clip.trackId));
   if (!label || !eligible.length) return project;
   const track = { ...createTrack("text"), name: "Speaker labels" };
   const spans: EditRange[] = [];
@@ -39,10 +40,12 @@ export function addSpeakerLabels(project: Project, captions: readonly Clip[], na
     if (last && clip.start <= last.end + .1) last.end = Math.max(last.end, endOf(clip));
     else spans.push({ start: clip.start, end: endOf(clip) });
   }
+  const assigned = new Set(eligible.map(({ id }) => id));
+  const clips = project.clips.map((clip) => assigned.has(clip.id) ? { ...clip, captionSpeaker: label } : clip);
   return {
     ...project,
     tracks: [track, ...project.tracks],
-    clips: [...project.clips, ...spans.map(({ start, end }) => speakerPlate(track, start, end - start, label))],
+    clips: [...clips, ...spans.map(({ start, end }) => speakerPlate(track, start, end - start, label))],
   };
 }
 

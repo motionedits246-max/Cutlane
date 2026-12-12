@@ -41,6 +41,10 @@ import { AutoPunchPanel, BRollPanel } from "./transcript-visual-panel";
 import { insertBRoll, punchAtEmphasis } from "./transcript-visual-edits";
 import { applyWordRedaction, muteWordRanges, redactionRanges, type WordMatch } from "./speech-redaction";
 import { SpeechRedactionPanel } from "./speech-redaction-panel";
+import { CaptionDictionaryPanel } from "./caption-dictionary-panel";
+import { captionCorrections, readSpeechPreferences } from "./caption-dictionary";
+import { CaptionTranslationPanel } from "./caption-translation-panel";
+import { applyCaptionTranslations, translationCaptions } from "./caption-translation";
 import { PodcastPanel } from "./podcast-panel";
 import { addSpeakerLabels, buildPodcastVideo } from "./podcast-video";
 import { VisualInsightsPanel } from "./visual-insights-panel";
@@ -414,6 +418,8 @@ type Dialog =
   | "auto-b-roll"
   | "speech-redaction"
   | "podcast-video"
+  | "caption-dictionary"
+  | "caption-translation"
   | "speaker-labels"
   | "source-quality"
   | "similar-shots"
@@ -492,6 +498,8 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "speech-redaction": "Bleep and mute words",
   "podcast-video": "Podcast to video",
   "speaker-labels": "Add speaker labels",
+  "caption-translation": "Translate captions",
+  "caption-dictionary": "Speech language and caption dictionary",
   "source-quality": "Check source quality",
   "similar-shots": "Find similar shots",
   "ocr-search": "Search visible text",
@@ -1719,8 +1727,8 @@ function App() {
   const [visualDraft, setVisualDraft] = useState<VisualDraft>();
   const speechJobs = useRef(new Set<string>());
   const talkingHeadJobs = useRef(new Map<string, { root: Project; address: TimelineAddress; clip: Clip; epoch: number }>());
-  const transcriptJobs = useRef(new Map<string, { epoch: number; asset: Asset; start: number; length: number }>());
-  const speechIndex = useRef<{ id: string; epoch: number; paths: Map<string, string>; results: Map<string, io.SpeechIndexItem> }>(undefined);
+  const transcriptJobs = useRef(new Map<string, { epoch: number; asset: Asset; start: number; length: number; dictionary: string }>());
+  const speechIndex = useRef<{ id: string; epoch: number; paths: Map<string, string>; results: Map<string, io.SpeechIndexItem>; dictionary: string }>(undefined);
   const [speechIndexId, setSpeechIndexId] = useState<string>();
   const [indexNotice, setIndexNotice] = useState("");
 
@@ -2788,10 +2796,18 @@ function App() {
     });
     const indexing = io.watchSpeechIndex((item) => {
       const batch = speechIndex.current;
-      if (batch?.id === item.id && batch.epoch === projectEpoch.current) batch.results.set(item.asset, item);
+      if (batch?.id === item.id && batch.epoch === projectEpoch.current) {
+        const corrections = captionCorrections(batch.dictionary);
+        batch.results.set(item.asset, { ...item,
+          cues: item.cues.map((cue) => ({ ...cue, text: corrections.text(cue.text) })), words: corrections.words(item.words),
+        });
+      }
     });
-    const captions = io.watchCaptions(({ id, captions }) => {
+    const captions = io.watchCaptions(({ id, captions: recognized }) => {
       const scan = transcriptJobs.current.get(id);
+      const correct = captionCorrections(scan?.dictionary ?? "");
+      const captions = recognized.map((cue) => ({ ...cue, text: correct.text(cue.text),
+        words: cue.words && correct.words(cue.words) }));
       transcriptJobs.current.delete(id);
       if (scan?.epoch === projectEpoch.current) {
         commitRoot((root) => {
@@ -4163,6 +4179,12 @@ function App() {
           setPlaying(false);
           setDialog("podcast-video");
         }, undefined, "waveform audiogram speaker labels captions chapter cards audio highlights");
+      }
+      if (io.desktop) action("caption-dictionary", "Speech language and caption dictionary", () => setDialog("caption-dictionary"),
+        undefined, "speech corrections custom vocabulary spelling brands names");
+      if (io.desktop && translationCaptions(project, selectedIds).length) {
+        action("caption-translation", "Translate captions", () => setDialog("caption-translation"),
+          undefined, "local LibreTranslate language bilingual subtitles");
       }
       if (timelineCaptions.some((caption) => selectedIds.has(caption.id))) {
         action("speaker-labels", "Add speaker labels to selected captions", () => setDialog("speaker-labels"), undefined, "speaker nameplates dialogue");
@@ -6079,13 +6101,14 @@ function App() {
   function indexSourceSpeech(assets: Asset[]) {
     if (!io.desktop || speechIndex.current || !assets.length) return;
     const id = uid();
-    speechIndex.current = { id, epoch: projectEpoch.current, paths: new Map(assets.map((asset) => [asset.id, asset.path])), results: new Map() };
+    const preferences = readSpeechPreferences();
+    speechIndex.current = { id, epoch: projectEpoch.current, paths: new Map(assets.map((asset) => [asset.id, asset.path])), results: new Map(), dictionary: preferences.dictionary };
     setIndexNotice("");
     setSpeechIndexId(id);
     setExportQueue((items) => [...items, { id, name: `Index speech in ${assets.length} media files`, epoch: projectEpoch.current,
       run: () => io.startSpeechIndex(id, assets.map((asset) => ({
         ...asset, transcript: undefined, transcriptWords: undefined, peaks: undefined, beats: undefined, signal: undefined,
-      }))), cleanup: (error) => {
+      })), preferences.language || undefined), cleanup: (error) => {
         if (speechIndex.current?.id !== id) return;
         speechIndex.current = undefined;
         setSpeechIndexId(undefined);
@@ -6163,15 +6186,16 @@ function App() {
     const id = uid();
     const seconds = Math.min(speech.clip.length * speech.clip.rate, pluginAsset.duration - speech.clip.source);
     const total = mode === "pauses" ? minimum * speech.clip.rate : minimum;
+    const preferences = readSpeechPreferences();
     speechJobs.current.add(id);
     if (mode === "transcript")
-      transcriptJobs.current.set(id, { epoch: projectEpoch.current, asset: pluginAsset, start: speech.clip.source, length: seconds });
+      transcriptJobs.current.set(id, { epoch: projectEpoch.current, asset: pluginAsset, start: speech.clip.source, length: seconds, dictionary: preferences.dictionary });
     setSpeech({ ...speech, id, running: mode, error: undefined,
       pauses: mode === "pauses" ? undefined : speech.pauses, captions: mode === "transcript" ? undefined : speech.captions });
     setExportQueue((items) => [...items, { id, name: `${mode === "pauses" ? "Scan pauses in" : "Transcribe"} ${pluginAsset.name}`,
       epoch: projectEpoch.current,
       run: () => mode === "pauses" ? io.startPauseScan(id, pluginAsset, speech.clip.source, seconds, threshold, total)
-        : io.startCaptions(id, pluginAsset, speech.clip.source, seconds, true),
+        : io.startCaptions(id, pluginAsset, speech.clip.source, seconds, true, preferences.language || undefined),
       cleanup: (error) => {
         speechJobs.current.delete(id);
         transcriptJobs.current.delete(id);
@@ -6337,8 +6361,9 @@ function App() {
       if (!canTranscribe || !clip || !pluginAsset) return;
       job.clip = clip;
       const length = Math.min(clip.length * clip.rate, pluginAsset.duration - clip.source);
-      transcriptJobs.current.set(id, { epoch: projectEpoch.current, asset: pluginAsset, start: clip.source, length });
-      void io.startCaptions(id, pluginAsset, clip.source, length).catch((error) => { transcriptJobs.current.delete(id); fail(error); });
+      const preferences = readSpeechPreferences();
+      transcriptJobs.current.set(id, { epoch: projectEpoch.current, asset: pluginAsset, start: clip.source, length, dictionary: preferences.dictionary });
+      void io.startCaptions(id, pluginAsset, clip.source, length, false, preferences.language || undefined).catch((error) => { transcriptJobs.current.delete(id); fail(error); });
     } else {
       if (!input) return;
       let worker: Worker;
@@ -10072,6 +10097,19 @@ function App() {
                       addAssembledTimelines(videos, "Created captioned podcast video");
                       setDialog(null);
                     } catch (error) { setNotice(errorMessage(error)); }
+                  }} />
+              ) : dialog === "caption-dictionary" ? (
+                <CaptionDictionaryPanel saved={() => { setNotice("Speech settings saved."); setDialog(null); }} />
+              ) : dialog === "caption-translation" ? (
+                <CaptionTranslationPanel key={`translation-${timelineKey(activeAddress)}`}
+                  captions={translationCaptions(project, selectedIds)} apply={(translations) => {
+                    if (applyCaptionTranslations(project, translations) === project) {
+                      setNotice("No caption changes were applied.");
+                    } else {
+                      commit((timeline) => applyCaptionTranslations(timeline, translations));
+                      setNotice(`Translated ${translations.length} captions.`);
+                    }
+                    setDialog(null);
                   }} />
               ) : dialog === "speaker-labels" ? (
                 <form className="editor-form" onSubmit={(event) => {

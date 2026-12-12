@@ -27,7 +27,10 @@ export function SubtitleEditor({ project, jump, commit }: {
   const tracks = project.tracks.filter(({ id }) => captions.some((item) => item.trackId === id));
   const locked = new Set(project.tracks.filter(({ locked }) => locked).map(({ id }) => id));
   const scope = captions.filter((item) => !track || item.trackId === track);
-  const rows = scope.filter((item) => item.text?.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const search = query.toLocaleLowerCase();
+  const matchesText = (item: Clip) => item.text?.toLocaleLowerCase().includes(search);
+  const rows = scope.filter((item) => matchesText(item) || item.captionSpeaker?.toLocaleLowerCase().includes(search));
+  const textMatches = scope.filter(matchesText);
   const current = captions.find(({ id }) => id === active);
   const ids = new Set(rows.filter((clip) => selection.has(clip.id) && !locked.has(clip.trackId)).map(({ id }) => id));
   const target = ids.size ? ids : new Set(current && !locked.has(current.trackId) ? [current.id] : []);
@@ -54,11 +57,11 @@ export function SubtitleEditor({ project, jump, commit }: {
       <Select aria-label="Subtitle track" value={track} onChange={(value) => { setTrack(value); setSelection(new Set()); setActive(""); }}>
         <option value="">All subtitle tracks</option>{tracks.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
       </Select>
-      <input aria-label="Find subtitle text" value={query} placeholder="Find text" onChange={(event) => setQuery(event.target.value)} />
+      <input aria-label="Find subtitle text" value={query} placeholder="Find text or speaker" onChange={(event) => setQuery(event.target.value)} />
       <input aria-label="Replacement subtitle text" value={replacement} placeholder="Replace with" onChange={(event) => setReplacement(event.target.value)} />
-      <button type="button" disabled={!query || !rows.length} onClick={() => {
+      <button type="button" disabled={!query || !textMatches.length} onClick={() => {
         const text = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
-        update(new Set(rows.map(({ id }) => id)), (clip) =>
+        update(new Set(textMatches.map(({ id }) => id)), (clip) =>
           editCaptionText(clip, (clip.text ?? "").replace(text, () => replacement).slice(0, 1000)));
       }}>Replace all matches</button>
     </div>
@@ -71,7 +74,7 @@ export function SubtitleEditor({ project, jump, commit }: {
             setSelection(next);
           }} />
         <button type="button" aria-pressed={item.id === active} onClick={() => { setActive(item.id); jump(item); }}>
-          <time>{timecode(item.start, project.fps)}</time><span>{item.text}</span>
+          <time>{timecode(item.start, project.fps)}</time><span>{item.captionSpeaker && <strong>{item.captionSpeaker} · </strong>}{item.text}</span>
         </button>
       </div>)}
     </div>
@@ -79,6 +82,12 @@ export function SubtitleEditor({ project, jump, commit }: {
     {current && <fieldset disabled={locked.has(current.trackId)} className="editor-form subtitle-cue-edit">
       <label className="field"><span>Cue text</span><textarea key={`${current.id}/${current.text}`} maxLength={1000} defaultValue={current.text}
         onBlur={(event) => { const text = event.currentTarget.value; update(new Set([current.id]), (item) => editCaptionText(item, text)); }} /></label>
+      <label className="field"><span>Speaker</span><input key={`${current.id}/${current.captionSpeaker ?? ""}`}
+        maxLength={52} defaultValue={current.captionSpeaker} onBlur={(event) => {
+          const captionSpeaker = event.currentTarget.value.trim() || undefined;
+          update(new Set([current.id]), (item) => item.captionSpeaker === captionSpeaker
+            ? item : { ...item, captionSpeaker });
+        }} /></label>
       <TitleAppearance clip={current} projectFonts={project.fonts ?? []} change={(delta) => update(new Set([current.id]), (item) => ({ ...item, ...delta }))} />
     </fieldset>}
     <div className="subtitle-toolbar">

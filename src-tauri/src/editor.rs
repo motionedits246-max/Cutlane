@@ -2584,7 +2584,7 @@ struct SpeechIndexItem {
 }
 
 #[tauri::command]
-pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>) -> Result<()> {
+pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>, language: Option<String>) -> Result<()> {
     uuid::Uuid::parse_str(&id).map_err(str_error)?;
     if assets.is_empty() || assets.iter().any(|asset| !asset.audio || !asset.duration.is_finite() || asset.duration < 0.05) {
         return Err("Choose available media with audio to index.".into());
@@ -2616,7 +2616,7 @@ pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>) -> Res
                 while asset.duration - at >= 0.05 {
                     let remaining = asset.duration - at;
                     let window = if remaining <= 600.05 { remaining } else { 600.0 };
-                    let captions = crate::speech::transcribe(&tools, &asset.path, at, window, true, &stop, |progress, stage| {
+                    let captions = crate::speech::transcribe(&tools, &asset.path, at, window, true, language.as_deref(), &stop, |progress, stage| {
                         let fraction = (at + window * progress) / asset.duration;
                         publish("running", (i as f64 + fraction) / count as f64, Some(format!("{} · {stage}", asset.name)));
                     })?;
@@ -2652,7 +2652,7 @@ pub fn start_speech_index(app: AppHandle, id: String, assets: Vec<Asset>) -> Res
 
 #[tauri::command]
 pub fn start_captions(
-    app: AppHandle, id: String, asset: Asset, start: f64, seconds: f64, transcript: Option<bool>,
+    app: AppHandle, id: String, asset: Asset, start: f64, seconds: f64, transcript: Option<bool>, language: Option<String>,
 ) -> Result<()> {
     uuid::Uuid::parse_str(&id).map_err(str_error)?;
     check_audio_range(&asset, start, seconds)?;
@@ -2671,7 +2671,7 @@ pub fn start_captions(
                 id: id.clone(), name: format!("{} · {}", if transcript.unwrap_or(false) { "Transcribe speech" } else { "Auto captions" }, asset.name), state, progress, detail, deliverable: None,
             });
         };
-        let result = crate::speech::transcribe(&ffmpeg(&app), &asset.path, start, seconds, false, &stop,
+        let result = crate::speech::transcribe(&ffmpeg(&app), &asset.path, start, seconds, false, language.as_deref(), &stop,
             |value, stage| publish("running", value, Some(stage.into())));
         if let Ok(mut active) = app.state::<EditorJobs>().0.lock() {
             active.remove(&id);

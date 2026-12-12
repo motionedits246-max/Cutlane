@@ -26,6 +26,8 @@ mod preset_assets;
 mod system_fonts;
 #[cfg(target_os = "windows")]
 mod speech;
+#[cfg(target_os = "windows")]
+mod caption_translation;
 
 #[cfg(target_os = "windows")]
 mod windows {
@@ -198,6 +200,8 @@ mod windows {
                 crate::editor::list_project_versions,
                 crate::editor::open_project_version,
                 crate::editor::save_subtitles,
+                crate::caption_translation::local_translation_languages,
+                crate::caption_translation::translate_caption_batch,
                 crate::editor::freeze_source_frame,
                 crate::editor::stabilize_clip_range,
                 crate::editor::export_hdr_source,
@@ -258,6 +262,7 @@ mod windows {
                 crate::editor::spectrogram_audio,
                 crate::editor::reduce_room_audio,
                 crate::editor::scan_audio_edges,
+                crate::speech::installed_speech_languages,
                 crate::editor::start_speech_index,
                 crate::editor::start_captions
             ])

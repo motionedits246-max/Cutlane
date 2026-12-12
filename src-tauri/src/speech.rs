@@ -1,6 +1,6 @@
 use crate::media::{error_tail, quiet_cmd, str_error, CaptionWord, Ffmpeg};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -31,10 +31,21 @@ using System.Text;
 using System.Threading;
 using System.Speech.Recognition;
 public static class CutlaneSpeech {
-    public static void Run(string wave, string output, string status) {
+    public static void Run(string wave, string output, string status, string language) {
         if (SpeechRecognitionEngine.InstalledRecognizers().Count == 0)
             throw new InvalidOperationException("Install a Windows desktop speech recognition language for Auto Captions.");
-        using (var engine = new SpeechRecognitionEngine())
+        RecognizerInfo recognizer = null;
+        if (!String.IsNullOrEmpty(language)) {
+            foreach (var available in SpeechRecognitionEngine.InstalledRecognizers()) {
+                if (String.Equals(available.Culture.Name, language, StringComparison.OrdinalIgnoreCase)) {
+                    recognizer = available;
+                    break;
+                }
+            }
+            if (recognizer == null)
+                throw new InvalidOperationException("The selected Windows speech language is unavailable. Choose an installed recognizer in Cutlane.");
+        }
+        using (var engine = recognizer == null ? new SpeechRecognitionEngine() : new SpeechRecognitionEngine(recognizer))
         using (var completed = new ManualResetEvent(false))
         using (var writer = new StreamWriter(output, false, new UTF8Encoding(false))) {
             Exception failure = null;
@@ -79,7 +90,7 @@ public static class CutlaneSpeech {
     }
 }
 '@
-[CutlaneSpeech]::Run($env:CUTLANE_SPEECH_WAV, $env:CUTLANE_SPEECH_OUTPUT, $env:CUTLANE_SPEECH_STATE)
+[CutlaneSpeech]::Run($env:CUTLANE_SPEECH_WAV, $env:CUTLANE_SPEECH_OUTPUT, $env:CUTLANE_SPEECH_STATE, $env:CUTLANE_SPEECH_LANGUAGE)
 "#;
 
 fn wait(
@@ -119,12 +130,54 @@ fn wait(
     }
 }
 
+fn powershell() -> Result<PathBuf, String> {
+    let root = env::var_os("SystemRoot").ok_or("Windows system folder is unavailable.")?;
+    Ok(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
+}
+
+fn encoded_script(script: &str) -> String {
+    STANDARD.encode(script.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>())
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct SpeechLanguage {
+    pub code: String,
+    pub name: String,
+}
+
+#[tauri::command]
+pub async fn installed_speech_languages() -> Result<Vec<SpeechLanguage>, String> {
+    const LIST: &str = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$languages = @([System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | ForEach-Object {
+    @{code = $_.Culture.Name; name = $_.Culture.DisplayName}
+})
+ConvertTo-Json -InputObject $languages -Compress | Set-Content -LiteralPath $env:CUTLANE_SPEECH_OUTPUT -Encoding UTF8
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        let work = tempfile::tempdir().map_err(str_error)?;
+        let output = work.path().join("languages.json");
+        wait(
+            quiet_cmd(&powershell()?).args(["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand"])
+                .arg(encoded_script(LIST)).env("CUTLANE_SPEECH_OUTPUT", &output),
+            &work.path().join("languages.log"), &AtomicBool::new(false), Duration::from_secs(20), || {},
+        )?;
+        let text = fs::read_to_string(output).map_err(str_error)?;
+        let mut languages: Vec<SpeechLanguage> = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(str_error)?;
+        languages.sort_by(|a, b| a.code.cmp(&b.code));
+        languages.dedup_by(|a, b| a.code == b.code);
+        Ok(languages)
+    }).await.map_err(str_error)?
+}
+
 pub fn transcribe(
     tools: &Ffmpeg,
     input: &Path,
     start: f64,
     seconds: f64,
     allow_empty: bool,
+    language: Option<&str>,
     stop: &AtomicBool,
     progress: impl Fn(f64, &str),
 ) -> Result<Vec<Caption>, String> {
@@ -133,7 +186,11 @@ pub fn transcribe(
     let output = work.path().join("captions.tsv");
     let state = work.path().join("position.txt");
     let log = work.path().join("child.log");
-    let script = STANDARD.encode(RECOGNIZER.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+    let language = language.unwrap_or("");
+    if language.len() > 35 || !language.bytes().all(|value| value.is_ascii_alphanumeric() || value == b'-') {
+        return Err("Choose a valid Windows speech language.".into());
+    }
+    let script = encoded_script(RECOGNIZER);
     progress(0.02, "Preparing selected audio");
     wait(
         quiet_cmd(&tools.ffmpeg)
@@ -143,8 +200,7 @@ pub fn transcribe(
             .arg(&wave),
         &log, stop, Duration::from_secs(180), || {},
     )?;
-    let root = env::var_os("SystemRoot").ok_or("Windows system folder is unavailable.")?;
-    let shell = PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let shell = powershell()?;
     progress(0.1, "Transcribing with Windows speech recognition");
     let mut last = 0.1_f64;
     wait(
@@ -153,7 +209,8 @@ pub fn transcribe(
             .arg(script)
             .env("CUTLANE_SPEECH_WAV", &wave)
             .env("CUTLANE_SPEECH_OUTPUT", &output)
-            .env("CUTLANE_SPEECH_STATE", &state),
+            .env("CUTLANE_SPEECH_STATE", &state)
+            .env("CUTLANE_SPEECH_LANGUAGE", language),
         &log, stop, Duration::from_secs_f64((seconds * 3.0).clamp(120.0, 2400.0)),
         || {
             let position = fs::read_to_string(&state).ok().and_then(|value| value.trim().parse::<f64>().ok()).unwrap_or(0.0);

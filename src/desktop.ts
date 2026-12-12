@@ -23,6 +23,10 @@ export const mediaUrl = (path?: string) =>
       : desktop
         ? convertFileSrc(path)
         : undefined;
+export const localTranslationLanguages = (port: number) =>
+  invoke<import("./caption-translation").TranslationLanguage[]>("local_translation_languages", { port });
+export const translateCaptionBatch = (port: number, source: string, target: string, text: string[]) =>
+  invoke<string[]>("translate_caption_batch", { port, source, target, text });
 export const systemFontFamilies = () => invoke<string[]>("system_font_families");
 export const downloadGoogleFont = (id: string) => invoke<ArrayBuffer>("google_font", { id });
 export const localMedia = () => invoke<Asset[]>("import_media");
@@ -163,12 +167,14 @@ export const watchCutouts = (fn: (asset: Asset) => void) =>
   listen<Asset>("cutlane-cutout-ready", ({ payload }) => fn(payload));
 
 export type SpeechIndexItem = { id: string; asset: string; cues: import("./model").CaptionWord[]; words: import("./model").CaptionWord[] };
-export const startSpeechIndex = (id: string, assets: Asset[]) => invoke<void>("start_speech_index", { id, assets });
+export const installedSpeechLanguages = () => invoke<{ code: string; name: string }[]>("installed_speech_languages");
+export const startSpeechIndex = (id: string, assets: Asset[], language?: string) =>
+  invoke<void>("start_speech_index", { id, assets, language });
 export const watchSpeechIndex = (fn: (item: SpeechIndexItem) => void) =>
   listen<SpeechIndexItem>("cutlane-speech-index", ({ payload }) => fn(payload));
 
-export const startCaptions = (id: string, asset: Asset, start: number, seconds: number, transcript = false) =>
-  invoke<void>("start_captions", { id, asset, start, seconds, transcript });
+export const startCaptions = (id: string, asset: Asset, start: number, seconds: number, transcript = false, language?: string) =>
+  invoke<void>("start_captions", { id, asset, start, seconds, transcript, language });
 export const watchCaptions = (fn: (event: { id: string; captions: import("./plugin-schema").Caption[] }) => void) =>
   listen<Parameters<typeof fn>[0]>("cutlane-captions-ready", ({ payload }) => fn(payload));
 

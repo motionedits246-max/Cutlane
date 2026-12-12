@@ -4,14 +4,14 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 291 | 24 | 92 | 0 | 407 |
+| 292 | 25 | 90 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F300 | 36 | 7 | 7 | 50 |
+| F251–F300 | 37 | 8 | 5 | 50 |
 | F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
@@ -309,13 +309,13 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 | F272 | Quality flags (L) | Implemented | Check source darkness, possible low sharpness, motion reversals and peaks near clipping. Save the findings as an editable timeline marker. |
 | F273 | Similar-shot finder (G) | Implemented | Compare the selected picture frame with indexed-on-demand color and composition samples from the library. Open the closest source frame in the Player. |
 | F274 | Auto clip titles (L) | Implemented | Review and apply suggested bin titles using the first indexed transcript line in each asset or saved shot. The rename is undoable. |
-| F275 | Auto-captions (L) | Partial | Local Windows speech recognition and timed words. Languages depend on installed recognizers. |
+| F275 | Auto-captions (L) | Partial | Select an installed Windows desktop language for local auto-captions and speech indexing with word timing. Wider model and language coverage remains open. |
 | F276 | Animated caption styles (L) | Implemented | Animated caption presets. |
 | F277 | Caption auto-format (L) | Implemented | Wrap captions at a character limit and extend cue duration within available gaps to meet the configured reading speed. |
-| F278 | Custom dictionary and mixed-language speech (L) | Open |  |
+| F278 | Custom dictionary and mixed-language speech (L) | Partial | A local dictionary corrects recognized names and phrases in new transcription and indexing while preserving word timing. Recognition across language switches remains open. |
 | F279 | Keyword emphasis (L/C) | Implemented | Apply automatic keyword colors to selected captions or all unlocked captions. Uses the existing word cues and estimates timing for imported captions. |
-| F280 | Translation and bilingual captions (C) | Open |  |
-| F281 | Speaker labels (L/G) | Partial | Assign editable speaker nameplates to selected captions and name the speaker during podcast assembly. Automatic speaker diarization remains open. |
+| F280 | Translation and bilingual captions (C) | Partial | Translate selected or unlocked captions with a local LibreTranslate server and installed language pairs. Stack or replace text on the original cues. A broad language catalog needs installation and verification. |
+| F281 | Speaker labels (L/G) | Implemented | Assign searchable speaker names to individual caption cues or to selected captions in bulk. Podcast assembly also adds editable on-screen speaker nameplates. |
 | F282 | Auto-dubbing (C) | Open |  |
 | F283 | Bleep and mute (L) | Implemented | Find listed profanity or custom timed phrases and apply an editable gain envelope. The Windows app can add a generated bleep on a separate audio track. |
 | F284 | Subtitle QA (L) | Implemented | Find overlaps, fast reading and long lines. Detect missing coverage from a reference subtitle file. |
