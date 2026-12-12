@@ -34,13 +34,17 @@ export function VisualDescriptionPanel({ assets, fps, index, reveal }: {
 
   async function build(signal: AbortSignal) {
     const entries: DescriptionIndex[] = [];
+    let skipped = 0;
     try {
       for (const [i, asset] of candidates.entries()) {
         signal.throwIfAborted();
         setNotice(`Indexing ${i + 1} of ${candidates.length} media files. ${asset.name}`);
-        entries.push(await describeAsset(asset, signal));
+        const entry = await describeAsset(asset, signal);
+        if (entry) entries.push(entry);
+        else skipped++;
       }
-      if (!signal.aborted) setNotice(`Indexed ${entries.length} media files.`);
+      if (!signal.aborted) setNotice(`Indexed ${entries.length} of ${candidates.length} media files.${
+        skipped ? " Some files could not be sampled." : ""}`);
     } finally {
       if (!signal.aborted && entries.length) index(entries);
     }

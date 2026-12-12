@@ -25,11 +25,15 @@ function similarity(a: string, b: string) {
   } catch { return -1; }
 }
 
-export async function describeAsset(asset: Asset, signal: AbortSignal): Promise<DescriptionIndex> {
+export async function describeAsset(asset: Asset, signal: AbortSignal): Promise<DescriptionIndex | undefined> {
   const { start, end } = asset.initialRange ?? { start: 0, end: asset.duration };
   const times = asset.kind === "image" ? [0] : (end - start < 3 ? [.5] : [.15, .5, .85])
     .map((part) => start + (end - start) * part);
-  const frames = await sampleVisual(asset, times, signal, 384);
+  const frames = await sampleVisual(asset, times, signal, 384).catch(() => {
+    signal.throwIfAborted();
+    return [];
+  });
+  if (!frames.length) return undefined;
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Cutlane could not start frame analysis.");
