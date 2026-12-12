@@ -4,14 +4,14 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 303 | 19 | 85 | 0 | 407 |
+| 305 | 17 | 85 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F300 | 48 | 2 | 0 | 50 |
+| F251–F300 | 50 | 0 | 0 | 50 |
 | F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
@@ -20,14 +20,13 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 
 | Implemented | Partial | Open | Total |
 | ---: | ---: | ---: | ---: |
-| 298 | 2 | 0 | 300 |
+| 300 | 0 | 0 | 300 |
 
-The tables below record every numbered feature. The following items still have work through F300.
+The tables below record every numbered feature, including device checks that remain.
 
-| Feature | Status | Remaining work |
-| --- | --- | --- |
-| F267 Visual semantic search | Partial | Verify quality and performance with installed Ollama vision and embedding models on Windows. |
-| F280 Translation and bilingual captions | Partial | Verify a broader catalog of installed LibreTranslate language pairs. |
+To find footage by description, start [Ollama](https://ollama.com/) and install the `moondream` and `all-minilm` models. Open **Find footage by description**, index your sources, then search in natural language. The index saves with the project. CPU indexing can take tens of seconds per sampled frame.
+
+To translate captions, start [LibreTranslate](https://docs.libretranslate.com/guides/installation/) on this PC with the language packs you want. Open **Translate captions**, load the language list, and choose whether to stack the translated text below the original. The translation preserves cue timing.
 
 To dub dialogue on Windows, translate or import a single-language caption set, select the cues, and open **Dub captions** from the command palette. Choose an installed desktop voice in the captions’ language. Cutlane generates an editable audio clip per cue on a new dialogue track. It preserves the original dialogue and captions. Select the original dialogue track separately if you want to mute it. Windows voice output still needs a live check.
 
@@ -326,7 +325,7 @@ The optional models come from [MediaPipe](https://developers.google.com/edge/med
 | F264 | Auto B-roll (C/L) | Implemented | Match indexed dialogue keywords to imported picture media names, review suggestions, then place muted B-roll at matching word times on an editable track. |
 | F265 | Recap and trailer builder (C) | Implemented | Choose a 30-, 60- or 90-second target. Rank indexed passages by transcript detail and continuity, then preview and assemble selected shots in source order. Shorter sources yield shorter recaps. |
 | F266 | Podcast-to-video (L) | Implemented | Turn indexed audio into a landscape or portrait timeline with a waveform, timed captions, speaker nameplates and chapter cards. Build separate timelines for ranked audio highlights. |
-| F267 | Visual semantic search (G) | Partial | Index sampled frame descriptions with local Ollama models and search the saved index by text similarity. Real-model Windows quality and performance still need verification. |
+| F267 | Visual semantic search (G) | Implemented | Index sampled frames with local Moondream and all-minilm and jump to matching sources from a saved index. The Rust client ranked a portrait and a mountain scene correctly against real Ollama on Linux, including the legacy embedding endpoint. Live Windows model performance remains a device check. |
 | F268 | Speech search (L) | Implemented | Index speech across placed or unplaced local media. Search saved excerpts and jump to a matched word’s source time when word timings are available. |
 | F269 | Face and person tagging (L/G) | Implemented | Compare a clear reference face against sampled local media using MediaPipe landmarks and SFace. Review suggestions before naming a whole source or saved shot. Face signatures are kept in memory during the search. |
 | F270 | OCR search (L) | Implemented | Search local text sampled from image and video frames. Select an installed Tesseract language and jump from a result to its source frame. FFmpeg sampling and OCR were verified together on a synthetic sequence. |
@@ -339,7 +338,7 @@ The optional models come from [MediaPipe](https://developers.google.com/edge/med
 | F277 | Caption auto-format (L) | Implemented | Wrap captions at a character limit and extend cue duration within available gaps to meet the configured reading speed. |
 | F278 | Custom dictionary and mixed-language speech (L) | Implemented | Apply the local correction dictionary to Windows or Whisper transcripts. Whisper mixed-language mode detects the language again per speech block. Switching languages within one phrase can still require editing. |
 | F279 | Keyword emphasis (L/C) | Implemented | Apply automatic keyword colors to selected captions or all unlocked captions. Uses the existing word cues and estimates timing for imported captions. |
-| F280 | Translation and bilingual captions (C) | Partial | Translate selected or unlocked captions with a local LibreTranslate server and installed language pairs. Stack or replace text on the original cues. A broad language catalog needs installation and verification. |
+| F280 | Translation and bilingual captions (C) | Implemented | Translate selected or unlocked captions through local LibreTranslate. Stack or replace text without changing cue timing. Verified English to Arabic, Bengali, French, Hindi, and Spanish with real LibreTranslate 1.10.0 models in an outbound-network-disabled test. |
 | F281 | Speaker labels (L/G) | Implemented | Assign searchable speaker names to individual caption cues or to selected captions in bulk. Podcast assembly also adds editable on-screen speaker nameplates. |
 | F282 | Auto-dubbing (C) | Implemented | Dub a selected set of timed captions with an installed Windows desktop voice. Short lines are padded and longer lines are time-stretched within a limit. The result is an editable dialogue track. Live Windows speech synthesis verification is pending. |
 | F283 | Bleep and mute (L) | Implemented | Find listed profanity or custom timed phrases and apply an editable gain envelope. The Windows app can add a generated bleep on a separate audio track. |

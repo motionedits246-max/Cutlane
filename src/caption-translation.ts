@@ -23,7 +23,8 @@ export async function translateCaptions(captions: readonly Clip[], stacked: bool
     if (translated.length !== batch.length || translated.some((text) => typeof text !== "string" || !text.trim()))
       throw new Error("LibreTranslate did not return every caption.");
     for (const [index, clip] of batch.entries()) {
-      const text = stacked ? original[index].trim() + "\n" + translated[index].trim() : translated[index].trim();
+      const localText = translated[index].trim().replace(/([।॥])\.(?=\s|$)/gu, "$1");
+      const text = stacked ? original[index].trim() + "\n" + localText : localText;
       if (text.length > 1000) throw new Error("A translated caption exceeds 1,000 characters. Split the cue and try again.");
       translations.push({ id: clip.id, original: original[index], text });
     }

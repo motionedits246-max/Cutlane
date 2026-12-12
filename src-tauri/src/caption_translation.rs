@@ -1,6 +1,6 @@
 use reqwest::{blocking::{Client, Response}, redirect::Policy};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use std::{io::Read, time::Duration};
+use std::{collections::HashSet, io::Read, time::Duration};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -46,14 +46,22 @@ fn language_code(value: &str) -> bool {
     (2..=15).contains(&value.len()) && value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
 
+fn translation_languages(port: u16) -> Result<Vec<Language>> {
+    let languages: Vec<Language> = read(client()?.get(address(port, "languages")?).send())?;
+    let mut seen = HashSet::new();
+    let mut languages: Vec<_> = languages.into_iter().take(200)
+        .filter(|lang| language_code(&lang.code) && !lang.name.trim().is_empty() && lang.name.len() <= 120 && seen.insert(lang.code.clone()))
+        .collect();
+    for language in &mut languages {
+        let mut targets = HashSet::new();
+        language.targets.retain(|code| code != &language.code && seen.contains(code) && targets.insert(code.clone()));
+    }
+    Ok(languages)
+}
+
 #[tauri::command]
 pub async fn local_translation_languages(port: u16) -> Result<Vec<Language>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let languages: Vec<Language> = read(client()?.get(address(port, "languages")?).send())?;
-        Ok(languages.into_iter().take(200)
-            .filter(|lang| language_code(&lang.code) && !lang.name.trim().is_empty() && lang.name.len() <= 120)
-            .collect())
-    }).await.map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || translation_languages(port)).await.map_err(|error| error.to_string())?
 }
 
 #[derive(Deserialize)]

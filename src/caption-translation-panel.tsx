@@ -75,13 +75,13 @@ export function CaptionTranslationPanel({ captions, apply }: {
     <button type="button" disabled={pending || !port} onClick={() => void loadLanguages()}>Load translation languages</button>
     {languages.length > 0 && <>
       <label className="field"><span>Source language</span>
-        <Select value={source} disabled={pending} onChange={(code) => { setSource(code); setTarget(""); }}>
+        <Select aria-label="Source language" value={source} disabled={pending} onChange={(code) => { setSource(code); setTarget(""); }}>
           {languages.filter(({ code, targets }) => targets.some((value) => value !== code)).map(({ code, name }) =>
             <option key={code} value={code}>{name}</option>)}
         </Select>
       </label>
       <label className="field"><span>Target language</span>
-        <Select value={target} disabled={pending} onChange={setTarget}>
+        <Select aria-label="Target language" value={target} disabled={pending} onChange={setTarget}>
           <option value="">Choose language</option>
           {targetsAvailable.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
         </Select>
@@ -92,6 +92,11 @@ export function CaptionTranslationPanel({ captions, apply }: {
         Translate {captions.length} {captions.length === 1 ? "caption" : "captions"}
       </button>
     </>}
+    {pending && <button type="button" onClick={() => {
+      request.current?.abort();
+      setPending(false);
+      setNotice("Canceled.");
+    }}>Cancel</button>}
     {notice && <p role="status">{notice}</p>}
   </form>;
 }

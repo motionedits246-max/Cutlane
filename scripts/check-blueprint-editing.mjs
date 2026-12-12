@@ -10,6 +10,55 @@ try {
   const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions } = await vite.ssrLoadModule("/src/subtitles.ts");
 
   {
+    const { applyCaptionTranslations, translateCaptions, translationCaptions } = await vite.ssrLoadModule("/src/caption-translation.ts");
+    const project = emptyProject();
+    const text = project.tracks.find(({ kind }) => kind === "text");
+    const locked = { ...text, id: "locked-captions", locked: true };
+    const clips = Array.from({ length: 25 }, (_, index) => ({
+      ...newClip(text, index * 2), length: 1.25, caption: true, text: "Good morning.",
+    }));
+    const protectedCaption = { ...newClip(locked, 0), caption: true, text: "Keep this caption." };
+    project.tracks.push(locked);
+    project.clips = [...clips, protectedCaption];
+    const wanted = translationCaptions(project, new Set());
+    const batches = [], progress = [];
+    const translations = await translateCaptions(wanted, true, async (lines) => {
+      batches.push(lines.length);
+      return lines.map(() => "শুভ সকাল।.");
+    }, (count) => progress.push(count), new AbortController().signal);
+    assert.deepEqual(batches, [24, 1]);
+    assert.deepEqual(progress, [24, 25]);
+    const next = applyCaptionTranslations(project, translations);
+    assert.equal(next.clips[0].text, "Good morning.\nশুভ সকাল।");
+    assert.strictEqual(next.clips.at(-1), protectedCaption);
+    assert.deepEqual(next.clips.map(({ start, length }) => [start, length]), project.clips.map(({ start, length }) => [start, length]));
+    const stale = { ...project, clips: [{ ...clips[0], text: "A change arrived." }, ...project.clips.slice(1)] };
+    assert.strictEqual(applyCaptionTranslations(stale, translations), stale);
+    const canceled = new AbortController();
+    await assert.rejects(() => translateCaptions(wanted, false, async (lines) => {
+      canceled.abort();
+      return lines.map(() => "صباح الخير.");
+    }, () => assert.fail("Canceled translations must not report progress"), canceled.signal), { name: "AbortError" });
+  }
+
+  {
+    const { applyDescriptionIndex, findDescriptions, packDescriptionVector } = await vite.ssrLoadModule("/src/visual-description-search.ts");
+    const portrait = { id: "portrait", path: "/demo/portrait.png", initialRange: { start: 1, end: 3 } };
+    const mountain = { id: "mountain", path: "/demo/mountain.png" };
+    const vector = packDescriptionVector([0.98, 0.1, 0.08]);
+    const project = { ...emptyProject(), assets: [portrait, mountain] };
+    const indexed = applyDescriptionIndex(project, [
+      { asset: portrait, descriptions: [{ at: 2, text: "A person in a suit", vector }] },
+      { asset: mountain, descriptions: [{ at: 0, text: "Mountain peaks", vector: packDescriptionVector([0, 1, 0]) }] },
+    ]);
+    const reopened = JSON.parse(JSON.stringify(indexed));
+    const [match] = findDescriptions(reopened.assets, packDescriptionVector([0.98, 0.14, 0.08]));
+    assert.deepEqual([match.asset.id, match.at], ["portrait", 2]);
+    const relinked = { ...project, assets: [{ ...portrait, path: "/demo/relink.png" }, mountain] };
+    assert.strictEqual(applyDescriptionIndex(relinked, [{ asset: portrait, descriptions: indexed.assets[0].organization.visualDescriptions }]), relinked);
+  }
+
+  {
     const { faceRows, linkFaceSamples, rowAt, speakerKeys } = await vite.ssrLoadModule("/src/face-motion.ts");
     const { paintFaceEffect, paintPointMask, sourceWindow } = await vite.ssrLoadModule("/src/assisted-vision-render.ts");
     const sample = (at, x, mouth) => ({ at,x,y:.5,width:.25,height:.30,mouth,eyes:[] });
