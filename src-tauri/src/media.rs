@@ -73,6 +73,15 @@ pub struct AssetOrganization {
     pub added_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub smart_tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visual_descriptions: Vec<VisualDescription>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct VisualDescription {
+    pub at: f64,
+    pub text: String,
+    pub vector: String,
 }
 
 #[derive(Deserialize, Serialize)]

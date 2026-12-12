@@ -4,14 +4,14 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 292 | 26 | 89 | 0 | 407 |
+| 292 | 27 | 88 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F300 | 37 | 9 | 4 | 50 |
+| F251–F300 | 37 | 10 | 3 | 50 |
 | F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
@@ -301,7 +301,7 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 | F264 | Auto B-roll (C/L) | Implemented | Match indexed dialogue keywords to imported picture media names, review suggestions, then place muted B-roll at matching word times on an editable track. |
 | F265 | Recap and trailer builder (C) | Implemented | Choose a 30-, 60- or 90-second target. Rank indexed passages by transcript detail and continuity, then preview and assemble selected shots in source order. Shorter sources yield shorter recaps. |
 | F266 | Podcast-to-video (L) | Implemented | Turn indexed audio into a landscape or portrait timeline with a waveform, timed captions, speaker nameplates and chapter cards. Build separate timelines for ranked audio highlights. |
-| F267 | Visual semantic search (G) | Open |  |
+| F267 | Visual semantic search (G) | Partial | Index sampled frame descriptions with local Ollama models and search the saved index by text similarity. Real-model Windows quality and performance still need verification. |
 | F268 | Speech search (L) | Implemented | Index speech across placed or unplaced local media. Search saved excerpts and jump to a matched word’s source time when word timings are available. |
 | F269 | Face and person tagging (L/G) | Open |  |
 | F270 | OCR search (L) | Implemented | Search local text sampled from image and video frames. Select an installed Tesseract language and jump from a result to its source frame. FFmpeg sampling and OCR were verified together on a synthetic sequence. |

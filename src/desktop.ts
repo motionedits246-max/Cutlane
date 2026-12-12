@@ -27,6 +27,8 @@ export const localTranslationLanguages = (port: number) =>
   invoke<import("./caption-translation").TranslationLanguage[]>("local_translation_languages", { port });
 export const translateCaptionBatch = (port: number, source: string, target: string, text: string[]) =>
   invoke<string[]>("translate_caption_batch", { port, source, target, text });
+export const describePictureFrame = (image: string) => invoke<string>("describe_picture_frame", { image });
+export const embedPictureText = (text: string[]) => invoke<number[][]>("embed_picture_text", { text });
 export const systemFontFamilies = () => invoke<string[]>("system_font_families");
 export const downloadGoogleFont = (id: string) => invoke<ArrayBuffer>("google_font", { id });
 export const localMedia = () => invoke<Asset[]>("import_media");

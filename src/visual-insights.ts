@@ -1,9 +1,7 @@
 import { makeFrameReader } from "./frame-reader";
 import { createTrack, newClip, type Asset, type EditRange } from "./model";
 
-const sampleSize = 72;
-
-export async function sampleVisual(asset: Asset, times: number[], signal: AbortSignal): Promise<ImageData[]> {
+export async function sampleVisual(asset: Asset, times: number[], signal: AbortSignal, sampleSize = 72): Promise<ImageData[]> {
   const width = Math.max(1, asset.width || 1280);
   const height = Math.max(1, asset.height || 720);
   const source = { ...asset, path: asset.optimized || asset.proxy || asset.path };

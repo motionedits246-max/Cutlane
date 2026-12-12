@@ -28,6 +28,8 @@ mod system_fonts;
 mod speech;
 #[cfg(target_os = "windows")]
 mod caption_translation;
+#[cfg(target_os = "windows")]
+mod local_vision;
 
 #[cfg(target_os = "windows")]
 mod windows {
@@ -202,6 +204,8 @@ mod windows {
                 crate::editor::save_subtitles,
                 crate::caption_translation::local_translation_languages,
                 crate::caption_translation::translate_caption_batch,
+                crate::local_vision::describe_picture_frame,
+                crate::local_vision::embed_picture_text,
                 crate::editor::freeze_source_frame,
                 crate::editor::stabilize_clip_range,
                 crate::editor::export_hdr_source,

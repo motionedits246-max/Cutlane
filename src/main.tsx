@@ -48,6 +48,8 @@ import { applyCaptionTranslations, translationCaptions } from "./caption-transla
 import { PodcastPanel } from "./podcast-panel";
 import { addSpeakerLabels, buildPodcastVideo } from "./podcast-video";
 import { applySmartTags } from "./smart-bins";
+import { VisualDescriptionPanel } from "./visual-description-panel";
+import { applyDescriptionIndex } from "./visual-description-search";
 import { SmartBinsPanel } from "./smart-bins-panel";
 import { VisualInsightsPanel } from "./visual-insights-panel";
 import { OcrSearch } from "./ocr-search";
@@ -439,6 +441,7 @@ type Dialog =
   | "camera-lut"
   | "media-bins"
   | "smart-bins"
+  | "visual-description-search"
   | "versions"
   | "batch-transitions"
   | "trim-tools"
@@ -486,6 +489,7 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "thumbnail-maker": "Thumbnail maker",
   "caption-format": "Format captions",
   "smart-bins": "Scan media for smart bins",
+  "visual-description-search": "Find footage by description",
   "review-comments": "Review comments",
   "review-share": "Review links",
   "social-publish": "Publish video",
@@ -4177,6 +4181,8 @@ function App() {
       if (rootProject.assets.some((asset) => asset.kind !== "audio" && !missingMedia.has(asset.path))) {
         action("smart-bins", "Scan media for smart bins", () => { setPlaying(false); setDialog("smart-bins"); },
           undefined, "automatic tags scenes motion portrait landscape picture library");
+        if (io.desktop) action("visual-description-search", "Find footage by description",
+          () => { setPlaying(false); setDialog("visual-description-search"); }, undefined, "visual semantic search Ollama objects pictures");
       }
       if (rootProject.assets.some((asset) => asset.audio)) action("transcript-assembly", "Transcript assembly", () => {
         setPlaying(false); setDialog("transcript-assembly");
@@ -10149,6 +10155,11 @@ function App() {
                       setDialog(null);
                     } catch (error) { setNotice(errorMessage(error)); }
                   }} />
+              ) : dialog === "visual-description-search" ? (
+                <VisualDescriptionPanel assets={rootProject.assets.filter((asset) => asset.kind !== "audio" &&
+                  asset.duration > 0 && !missingMedia.has(asset.path))} fps={project.fps}
+                  index={(entries) => commitRoot((root) => applyDescriptionIndex(root, entries))}
+                  reveal={(asset, at) => { showSource(asset, undefined, at); setDialog(null); }} />
               ) : dialog === "smart-bins" ? (
                 <SmartBinsPanel assets={rootProject.assets.filter((asset) => asset.kind !== "audio" && asset.duration > 0 &&
                   !missingMedia.has(asset.path))} apply={(results) => {

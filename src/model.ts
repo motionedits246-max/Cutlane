@@ -36,7 +36,8 @@ export type Tab =
 
 export type SourceSubclip = { id: string; name: string; start: number; end: number };
 export type MediaBin = { id: string; name: string; parentId?: string };
-export type AssetOrganization = { binId?: string; favorite?: boolean; rating?: number; label?: string; addedAt?: number; smartTags?: string[] };
+export type VisualDescription = { at: number; text: string; vector: string };
+export type AssetOrganization = { binId?: string; favorite?: boolean; rating?: number; label?: string; addedAt?: number; smartTags?: string[]; visualDescriptions?: VisualDescription[] };
 
 export type Asset = {
   id: string;
