@@ -1,14 +1,14 @@
 import { ArrowDown, ArrowUp, GripVertical, Play, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { mediaUrl } from "./desktop";
-import { timecode, uid, type Asset } from "./model";
+import { timecode, uid, type Asset, type EditRange } from "./model";
 import { Select } from "./select";
 import { changeSentenceOrder } from "./speech-edit";
 import { findTranscriptRetakes, hasCompleteWordTiming, matchScriptLines, transcriptPassages, transcriptPieces, type Passage, type TranscriptEdit } from "./transcript-assembly";
 
 type TranscriptTab = "passages" | "retakes" | "script";
 
-function PassagePreview({ asset, passage, close }: { asset: Asset; passage: Passage; close: () => void }) {
+export function PassagePreview({ asset, passage, close }: { asset: Asset; passage: EditRange; close: () => void }) {
   const url = mediaUrl(asset.proxy ?? asset.path);
   if (!url) return null;
   const props = {

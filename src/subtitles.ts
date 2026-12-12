@@ -1,4 +1,4 @@
-import { durationOf, endOf, type Clip, type Project } from "./model";
+import { createTrack, durationOf, endOf, newClip, roundTime, type Clip, type Project, type Track } from "./model";
 import type { Caption } from "./plugin-schema";
 
 export type SubtitleFormat = "srt" | "vtt";
@@ -32,6 +32,38 @@ export function parseSubtitles(value: string): Caption[] {
   }
   if (!captions.length) throw new Error("No timed SRT or WebVTT captions were found.");
   return captions.sort((a, b) => a.start - b.start);
+}
+
+export function addCaptionClips(project: Project, captions: Caption[], anchor: number, source?: Clip): Project {
+  const lanes: { track: Track; end: number }[] = [];
+  const clips: Clip[] = [];
+  const first = source?.start ?? anchor;
+  const rate = source?.rate ?? 1;
+  for (const caption of captions.slice().sort((a, b) => a.start - b.start)) {
+    const start = roundTime(first + caption.start / rate, project.fps);
+    const end = Math.min(
+      roundTime(first + caption.end / rate, project.fps),
+      source ? endOf(source) : Infinity,
+    );
+    if (end - start < 1 / project.fps - 0.00001) continue;
+    let lane = lanes.find(({ end }) => end <= start + 0.00001);
+    if (!lane) {
+      lane = { track: { ...createTrack("text"), name: lanes.length ? `Captions ${lanes.length + 1}` : "Captions" }, end: 0 };
+      lanes.push(lane);
+    }
+    lane.end = end;
+    clips.push({
+      ...newClip(lane.track, start), label: caption.text.split("\n")[0].slice(0, 50),
+      text: caption.text, caption: true, length: end - start, fontSize: 4.5, y: 37 - Math.min(4, lanes.indexOf(lane))*8,
+      wordTiming: caption.words?.map((word) => ({
+        text: word.text, start: Math.max(0, first + word.start / rate - start),
+        end: Math.min(end - start, first + word.end / rate - start),
+      })).filter((word) => word.end > word.start),
+      textOutline: true,
+    });
+  }
+  if (!clips.length) return project;
+  return { ...project, tracks: [...lanes.map(({ track }) => track), ...project.tracks], clips: [...project.clips, ...clips] };
 }
 
 export function captionClips(project: Project) {

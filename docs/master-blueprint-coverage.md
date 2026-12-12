@@ -1,19 +1,19 @@
 # Cutlane master blueprint coverage
 
-Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature Blueprint*, audited against the [Cutlane 0.27.0 release](releases/0.27.0.md). The downloadable preset catalog has its own count.
+Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature Blueprint*, audited against the current source. See the [Cutlane 0.27.0 release notes](releases/0.27.0.md) for the previous release. The downloadable preset catalog has its own count.
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 271 | 23 | 113 | 0 | 407 |
+| 273 | 23 | 111 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F407 | 21 | 23 | 113 | 157 |
+| F251–F407 | 23 | 23 | 111 | 157 |
 
-This release adds six [AI Assist](#ai-assist) workflows covering transcript editing and automatic assembly.
+The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
 
 ## Foundation
 
@@ -44,7 +44,7 @@ This release adds six [AI Assist](#ai-assist) workflows covering transcript edit
 | F023 | Frame stepping | Implemented | Frame, one-second, five-second and cut navigation. |
 | F024 | Timecode display | Implemented | Editable timecode in the program viewer. |
 | F025 | Loop playback | Implemented | Loop the marked range or the selected clips when there is no marked range. |
-| F026 | Source and program viewers | Implemented | Source and program viewers can open side by side. |
+| F026 | Source and program viewers | Implemented | Open media in the Source tab, then use Side-by-side viewers to show Source and Timeline together. Resize them by dragging the divider or using its arrow keys. |
 | F027 | Viewer zoom | Implemented | Fit, fill, scrollable 100% and 200% zoom, and fullscreen. |
 | F028 | Guides | Implemented | Grid and title-safe overlays, plus distinct composition guides for Shorts, Reels and TikTok. |
 | F029 | Playback quality selector | Implemented | Full, Half and Quarter resolution with a live dropped-video-frame counter, docked beside the program timecode. |
@@ -226,7 +226,7 @@ This release adds six [AI Assist](#ai-assist) workflows covering transcript edit
 | F195 | Multitrack mixer | Implemented | Track faders, pan, mute and solo feed role buses with independent processing, a master strip and a safety limiter. |
 | F196 | Dynamics and EQ | Implemented | Parametric EQ, compressor, limiter, gate and de-esser are available per clip and track and run in the native mix. |
 | F197 | Audio restoration | Implemented | Spectral denoise, de-hum, de-click, adjustable delayed-reflection removal and spectral room-reverb reduction on audio clips. Room reduction creates an undoable restored copy. A native test checks multiple reflections, original stereo balance and trim duration. |
-| F198 | Automation lanes | Implemented | Draw editable clip volume and pan envelopes on the timeline. Trimming and splitting preserve curve timing. |
+| F198 | Automation lanes | Implemented | Add and drag volume keyframes over the waveform or at the playhead. Keyframes show dB values. The timeline also supports a pan envelope. Trimming and splitting preserve both curves. |
 | F199 | Loudness metering | Implemented | EBU meter shows integrated loudness, true peak and timeline samples for momentary and short-term LUFS. |
 | F200 | Audio roles | Implemented | Clip and track roles route to the existing mixer buses. Recognizable source names and recorded or library assets get tag suggestions, with processing matched to the selected role. |
 | F201 | Sample-accurate edits | Implemented | Standalone audio can be scrubbed, trimmed and split at 48 kHz sample positions. Linear, equal-power and smooth fades shape overlaps. |
@@ -291,14 +291,14 @@ This release adds six [AI Assist](#ai-assist) workflows covering transcript edit
 | F255 | Retake finder (L/C) | Implemented | Group repeated or near-matching transcript lines across indexed sources. Suggestions favor fewer fillers and repeats. Review and choose individual takes. |
 | F256 | Scene and shot detection (L) | Implemented | Detect and preview local source cuts, split at selected boundaries and optionally save reusable shots to a media bin. |
 | F257 | Talking-head tightener (L) | Implemented | Run Tighten talking head on a selected video clip. The local pause scan retains breathing room and applies ripple cuts with subtle alternating punch-ins in one undoable edit. |
-| F258 | Long-to-shorts (C) | Open |  |
+| F258 | Long-to-shorts (C) | Implemented | Find up to five non-overlapping highlights in indexed speech, rank and preview them, and create editable 9:16 timelines with timed captions. Uses local transcript scoring and center crop. |
 | F259 | Auto-assemble to music (L) | Implemented | Select a soundtrack with detected beats and B-roll. Review the beat-aligned cut list, then create an editable timeline that rotates footage and uses successive source ranges. |
 | F260 | Script-to-rough-cut (L/C) | Implemented | Match typed script lines to indexed source passages, including consecutive cues. Review the matches and add them in script order. Lines without a match are shown explicitly. |
 | F261 | Chapter generator (L/C) | Implemented | Generate chapter titles and markers from indexed speech or subtitle cues using gaps and changes in vocabulary. Review names and spacing before applying. |
 | F262 | Active-speaker multicam (L/G) | Open |  |
 | F263 | Batch dead-air trim (L) | Implemented | Scan selected clips or the active timeline for silent heads and tails, preview the trim count and apply one undoable edit. |
 | F264 | Auto B-roll (C/L) | Open |  |
-| F265 | Recap and trailer builder (C) | Open |  |
+| F265 | Recap and trailer builder (C) | Implemented | Choose a 30-, 60- or 90-second target. Rank indexed passages by transcript detail and continuity, then preview and assemble selected shots in source order. Shorter sources yield shorter recaps. |
 | F266 | Podcast-to-video (L) | Open |  |
 | F267 | Visual semantic search (G) | Open |  |
 | F268 | Speech search (L) | Implemented | Index speech across placed or unplaced local media. Search saved excerpts and jump to a matched word’s source time when word timings are available. |

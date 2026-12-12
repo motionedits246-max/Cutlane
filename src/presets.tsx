@@ -1,8 +1,10 @@
 import { loadPresetTags, presetKey, type PresetReference, type PresetUsage } from "./preset-favorites";
-import { Star, Check, CloudOff, Download, LoaderCircle, Plus, RefreshCw, Tag } from "lucide-react";
+import { Sparkles, Star, Check, CloudOff, Download, LoaderCircle, Plus, RefreshCw, Tag } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import type { Preset, PresetKind, PresetLibrary } from "./preset-downloads";
+import type { Preset, PresetKind, PresetLibrary, Recipe } from "./preset-downloads";
+import { effects as builtinEffects, looks as builtinLooks } from "./model";
 import presetCuts from "./preset-cuts.json";
+import presetEffects from "./preset-effects.json";
 import { Select } from "./select";
 
 export const transitionNames: Record<string, string> = {
@@ -12,9 +14,46 @@ export const transitionNames: Record<string, string> = {
   ...Object.fromEntries(Object.entries(presetCuts).map(([id, cut]) => [id, cut.name])),
 };
 
-export function PresetPreview({ preview, load }: {
+function fallbackFilterCss(entry: Preset, recipe?: Recipe) {
+  const op = recipe?.operation ?? entry.id;
+  if (entry.kind === "filter") {
+    return builtinLooks.find((item) => item.id === op)?.css || "contrast(1.12) saturate(1.18)";
+  }
+  const spec = (presetEffects as Record<string, { css?: string; overlay?: string; glow?: unknown[]; particles?: unknown }>)[op];
+  if (spec?.css) return spec.css;
+  const builtin = builtinEffects.find((item) => item.id === op)?.css;
+  if (builtin) return builtin;
+  if (spec?.glow) return "brightness(1.18) contrast(1.08) saturate(1.22)";
+  const name = entry.name.toLowerCase();
+  if (name.includes("blur") || name.includes("focus") || name.includes("glow")) return "blur(1.4px) brightness(1.08)";
+  if (name.includes("mono") || name.includes("noir") || name.includes("b&w")) return "grayscale(1) contrast(1.22)";
+  if (name.includes("warm") || name.includes("gold") || name.includes("amber")) return "sepia(.32) saturate(1.24)";
+  if (name.includes("cool") || name.includes("blue") || name.includes("ice")) return "hue-rotate(15deg) saturate(1.2)";
+  return "contrast(1.14) saturate(1.22)";
+}
+
+function transitionVariantClass(entry: Preset) {
+  const n = entry.name.toLowerCase();
+  if (n.includes("left") || n.includes("push") || n.includes("slide")) return "wipe-left";
+  if (n.includes("down") || n.includes("up")) return "wipe-down";
+  if (n.includes("zoom") || n.includes("punch") || n.includes("scale")) return "zoom-in";
+  if (n.includes("wipe") || n.includes("cut")) return "wipe";
+  return "dissolve";
+}
+
+function animationVariantClass(entry: Preset) {
+  const n = entry.name.toLowerCase();
+  if (n.includes("fade") || n.includes("out")) return "anim-fade";
+  if (n.includes("slide") || n.includes("wipe") || n.includes("swing")) return "anim-slide";
+  if (n.includes("spin") || n.includes("rotate")) return "anim-spin";
+  return "anim-zoom";
+}
+
+export function PresetPreview({ preview, load, entry, recipe }: {
   preview: ReturnType<PresetLibrary["preview"]>;
   load?: PresetLibrary["loadPreview"];
+  entry?: Preset;
+  recipe?: Recipe;
 }) {
   const placeholder = useRef<HTMLSpanElement>(null);
   const { kind, shard, revision } = preview ?? {};
@@ -31,7 +70,41 @@ export function PresetPreview({ preview, load }: {
     observer.observe(element);
     return () => observer.disconnect();
   }, [kind, shard, file, loaded, revision, load]);
-  if (!preview?.url) return <span className="catalog-preview" ref={placeholder} />;
+  if (!preview?.url) {
+    if (!entry) return <span className="catalog-preview" ref={placeholder} />;
+    if (entry.kind === "text") {
+      const sample = (recipe?.sample ?? entry.name).split("\n")[0];
+      return (
+        <span className="catalog-preview fallback-text-preview" ref={placeholder}>
+          <span style={{ color: recipe?.color || "#edf2f7" }}>{sample}</span>
+        </span>
+      );
+    }
+    if (entry.kind === "transition") {
+      return (
+        <span className={`catalog-preview transition-preview ${transitionVariantClass(entry)}`} ref={placeholder}>
+          <i /><i />
+        </span>
+      );
+    }
+    if (entry.kind === "animation") {
+      return (
+        <span className={`catalog-preview animation-fallback ${animationVariantClass(entry)}`} ref={placeholder}>
+          <span className="animation-fallback-art" style={{ backgroundImage: "url(/art/motion.webp)" }} />
+          <Sparkles size={11} className="animation-fallback-badge" aria-hidden="true" />
+        </span>
+      );
+    }
+    const filterCss = fallbackFilterCss(entry, recipe);
+    const fallbackStyle = { backgroundImage: "url(/art/color.webp)", backgroundSize: "cover", backgroundPosition: "center" } as CSSProperties;
+    return (
+      <span className="catalog-preview effect-preview" ref={placeholder}>
+        <span className="effect-preview-base" style={fallbackStyle} />
+        <span className="effect-preview-styled" style={{ ...fallbackStyle, filter: filterCss }} />
+        <span className="effect-preview-beam" aria-hidden="true" />
+      </span>
+    );
+  }
   const { atlas, url, tile } = preview;
   const columns = atlas.columns * atlas.frames;
   const percent = (index: number, count: number) => count === 1 ? "0%" : `${index / (count - 1) * 100}%`;
@@ -80,8 +153,9 @@ export function Presets({
   const [tagEdit, setTagEdit] = useState<{ entry: Preset; input: string }>();
   const [tagError, setTagError] = useState("");
   const results = useRef<HTMLDivElement>(null);
-  const entries = useMemo(() => library.catalog?.entries.filter((entry) => entry.kind === kind && !!entry.package) ?? [],
-    [library.catalog, kind]);
+  const entries = useMemo(() => library.catalog?.entries.filter((entry) =>
+    entry.kind === kind && (!!entry.package || !!library.recipe(kind, entry.id))) ?? [],
+    [library.catalog, kind, library]);
   const categories = useMemo(() => [...new Set(entries.map((entry) => entry.category))], [entries]);
   const tagsByEntry = useMemo(() => new Map(entries.map((entry) => [entry.id,
     [...(entry.tags ?? []), ...(tags[presetKey(entry)] ?? [])]])), [entries, tags]);
@@ -157,16 +231,14 @@ export function Presets({
         </p>
       )}
       <div className="catalog-results" ref={results} role="region" aria-label="Preset results">
-        {library.status === "offline" && (
+        {library.status === "offline" && !library.catalog && (
           <p className="catalog-message"><CloudOff size={14} />
-            {library.localOnly ? "Local-only mode · downloaded presets only"
-              : library.catalog ? "Offline · showing the cached library" : "Could not load the GitHub preset library."}
+            {library.localOnly ? "Local-only mode · built-in presets ready" : "Offline · using built-in preset library"}
           </p>
         )}
         {!library.catalog && library.status === "loading" && <p className="catalog-message">Loading preset library…</p>}
-        {library.previewErrors.includes(kind) && <p className="catalog-message">Some previews are unavailable.</p>}
         {kind === "transition" && available.length > 0 && (
-          <p className="preset-hint">{targeted ? "Choose a transition for this cut." : "Drag a downloaded transition onto the + at a cut."}</p>
+          <p className="preset-hint">{targeted ? "Choose a transition for this cut." : "Drag a transition onto the + at a cut."}</p>
         )}
         {(available.length > 0 || showOriginal) && (
           <div className="catalog-grid">
@@ -178,8 +250,9 @@ export function Presets({
               const isSelected = selected === entry.id;
               const label = status === "download" ? `Download ${entry.name}` : entry.name;
               const favorite = favorites.some((item) => presetKey(item) === presetKey(entry));
+              const hasCustomTags = (tags[presetKey(entry)] ?? []).length > 0;
               return (
-                <div className="preset-tile" key={entry.id}>
+                <div className={`preset-tile${favorite ? " is-favorited" : ""}${hasCustomTags ? " is-tagged" : ""}`} key={entry.id}>
                 <button type="button" className={`catalog-card${isSelected ? " selected" : ""}`}
                   aria-label={label} aria-pressed={kind === "effect" ? isSelected : undefined}
                   aria-disabled={status === "loading" || status === "unavailable"}
@@ -190,19 +263,19 @@ export function Presets({
                   onFocus={() => { if (status === "ready") sample(entry); }}
                   onBlur={() => sample()}
                   onClick={() => { if (status === "ready" || status === "download") choose(entry); }}>
-                  <PresetPreview preview={library.preview(entry)} load={library.loadPreview} />
+                  <PresetPreview preview={library.preview(entry)} load={library.loadPreview} entry={entry} recipe={library.recipe(kind, entry.id)} />
                   {isSelected && <span className="catalog-check"><Check size={12} /></span>}
                   <span className="catalog-name">
                     <span>{entry.name}</span>
-                    {status === "loading" ? <LoaderCircle className="spin" size={13} /> :
-                      status === "download" ? <Download size={13} /> : !isSelected && <Plus size={13} />}
+                    {status === "loading" ? <LoaderCircle className="spin" size={12} /> :
+                      status === "download" ? <Download size={12} /> : !isSelected && <Plus size={12} />}
                   </span>
                 </button>
                 <button className="preset-pin" type="button" aria-pressed={favorite}
                   title={favorite ? "Remove from favorites" : "Pin preset"}
-                  aria-label={`Favorite ${entry.name}`} onClick={() => toggleFavorite(entry)}><Star size={12} /></button>
+                  aria-label={`Favorite ${entry.name}`} onClick={() => toggleFavorite(entry)}><Star size={11} /></button>
                 <button className="preset-pin preset-tag" aria-label={`Edit tags for ${entry.name}`} title="Edit preset tags"
-                  type="button" onClick={() => { setTagError(""); setTagEdit({ entry, input: (tags[presetKey(entry)] ?? []).join(", ") }); }}><Tag size={12} /></button>
+                  type="button" onClick={() => { setTagError(""); setTagEdit({ entry, input: (tags[presetKey(entry)] ?? []).join(", ") }); }}><Tag size={11} /></button>
                 </div>
               );
             })}

@@ -25,16 +25,23 @@ export function OverlayLibrary({ assets, query, choose, drag, importMedia }: {
     onPointerDown: (event: PointerEvent<HTMLButtonElement>) => drag(event, { kind: "sticker", source, id, label }),
     onClick: (event: MouseEvent<HTMLButtonElement>) => choose({ kind: "sticker", source, id, label }, event.detail > 0),
   });
-  return <div className="editor-form">
-    <fieldset><legend>Vector stickers</legend><div className="property-tools">
-      {Object.keys(vectorPresets).filter(matches).map((name) =>
-        <button type="button" {...interact("shape", name, name)} key={name}>{name}</button>)}
-    </div></fieldset>
-    <fieldset><legend>Emoji</legend><div className="property-tools">
-      {emoji.filter(([label, glyph]) => matches(`${label} ${glyph}`)).map(([label, glyph]) =>
-        <button type="button" {...interact("emoji", glyph, label)} key={label} title={label} aria-label={`Add ${label} emoji`}>{glyph}</button>)}
-    </div></fieldset>
-    <fieldset><legend>Animated GIFs</legend>
+  return <div className="editor-form sticker-library">
+    <section className="sticker-group">
+      <div className="section-label sticker-group-label">Vector stickers</div>
+      <div className="property-tools">
+        {Object.keys(vectorPresets).filter(matches).map((name) =>
+          <button type="button" {...interact("shape", name, name)} key={name}>{name}</button>)}
+      </div>
+    </section>
+    <section className="sticker-group">
+      <div className="section-label sticker-group-label">Emoji</div>
+      <div className="sticker-emoji-grid">
+        {emoji.filter(([label, glyph]) => matches(`${label} ${glyph}`)).map(([label, glyph]) =>
+          <button type="button" {...interact("emoji", glyph, label)} key={label} title={label} aria-label={`Add ${label} emoji`}>{glyph}</button>)}
+      </div>
+    </section>
+    <section className="sticker-group">
+      <div className="section-label sticker-group-label">Animated GIFs</div>
       <div className="lut-preview-grid">{stockGifs.filter(({ label }) => matches(label)).map(({ id, label }) =>
         <button type="button" key={id} {...interact("gif", id, label)}>
           <img width="84" height="48" src={gifPath(id)} alt="" draggable={false} /><span>{label}</span>
@@ -42,7 +49,7 @@ export function OverlayLibrary({ assets, query, choose, drag, importMedia }: {
         <img width="84" height="48" src={mediaUrl(asset.path)} alt="" draggable={false} />
         <span>{asset.name}</span>
       </button>)}</div>
-      <button type="button" onClick={importMedia}>Import GIFs</button>
-    </fieldset>
+      <button type="button" className="subtle wide" onClick={importMedia}>Import GIFs</button>
+    </section>
   </div>;
 }

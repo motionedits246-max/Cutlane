@@ -179,7 +179,68 @@ try {
   assert.equal(listBrowserDrafts().length, 1);
   assert.equal(listBrowserDrafts()[0].id, "draft-1");
 
-  console.log("Workspace, folder navigation, and multi-draft checks passed.");
+  // Offline bundled preset resolution checks
+  const { bundledRecipe, validRecipe } = await vite.ssrLoadModule("/src/preset-downloads.ts");
+  const { looks, effects } = await vite.ssrLoadModule("/src/model.ts");
+  const { default: presetCuts } = await vite.ssrLoadModule("/src/preset-cuts.json");
+  const { default: presetEffects } = await vite.ssrLoadModule("/src/preset-effects.json");
+  const { default: clipMotionStyles } = await vite.ssrLoadModule("/src/clip-motion-styles.json");
+  const { default: baseRecipes } = await vite.ssrLoadModule("/preset-packs/v2/recipes.json");
+
+  const offlineSamples = [
+    ["filter", looks.find((l) => l.id !== "none")?.id],
+    ["effect", effects.find((e) => e.id !== "none")?.id],
+    ["effect", Object.keys(presetEffects).find((id) => /^fx\d+/i.test(id))],
+    ["transition", Object.keys(presetCuts)[0]],
+    ["animation", Object.keys(clipMotionStyles)[0]],
+    ["text", Object.keys(baseRecipes.text ?? {})[0]],
+  ].filter(([, id]) => Boolean(id));
+  assert.ok(offlineSamples.length >= 5, "Expected bundled preset ids across kinds");
+  for (const [kind, id] of offlineSamples) {
+    const recipe = bundledRecipe(kind, id);
+    assert.ok(recipe && validRecipe(kind, recipe), `Expected valid offline bundledRecipe for ${kind}/${id}`);
+  }
+
+  // PR #4 review #1: Keyframe/envelope collision resolution preserves occupied keys during drags
+  const { resolveUnoccupiedKeyTime } = await vite.ssrLoadModule("/src/transform-curves.ts");
+  const { roundTime } = await vite.ssrLoadModule("/src/model.ts");
+  const occupied = [5, 8];
+  const onCollision = resolveUnoccupiedKeyTime(occupied, 5, 30, 10, (t) => roundTime(t, 30));
+  assert.ok(onCollision !== undefined && Math.abs(onCollision - 5) > 0.01 && !occupied.includes(onCollision),
+    `Colliding drag timestamp must snap away from occupied keyframe 5s: ${onCollision}`);
+  const pastCollision = resolveUnoccupiedKeyTime(occupied, 6, 30, 10, (t) => roundTime(t, 30));
+  assert.equal(pastCollision, 6, "Unoccupied release timestamp 6s stays exact");
+
+  // PR #4 review follow-up: Saved shot initialRange vs active session marks (edited or cleared)
+  const { effectiveSourceRange, initialSourceSession } = await vite.ssrLoadModule("/src/source-viewer.tsx");
+  const shotAsset = { duration: 66, initialRange: { start: 10, end: 20 } };
+  assert.deepEqual(
+    initialSourceSession(shotAsset, { time: 10 }, undefined),
+    { current: 10, markIn: 10, markOut: 20 },
+    "First open uses saved shot initialRange",
+  );
+  assert.deepEqual(
+    initialSourceSession(shotAsset, undefined, { current: 14, markIn: 12, markOut: 14 }),
+    { current: 14, markIn: 12, markOut: 14 },
+    "Returning to shot restores edited marks over initialRange",
+  );
+  assert.deepEqual(
+    initialSourceSession(shotAsset, undefined, { current: 14, markIn: undefined, markOut: undefined }),
+    { current: 14, markIn: undefined, markOut: undefined },
+    "Returning to shot preserves explicitly cleared marks",
+  );
+  assert.deepEqual(
+    effectiveSourceRange(shotAsset, undefined),
+    { start: 0, end: 66 },
+    "Cleared Source range resolves to full source span consistently for Add, Edit, and drag",
+  );
+  assert.deepEqual(
+    effectiveSourceRange(shotAsset, { start: 12, end: 14 }),
+    { start: 12, end: 14 },
+    "Explicit Source range passes through unchanged",
+  );
+
+  console.log("Workspace, folder navigation, offline presets, keyframe drag safety, saved shots, and multi-draft checks passed.");
 } finally {
   await vite.close();
 }

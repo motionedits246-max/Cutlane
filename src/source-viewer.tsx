@@ -1,24 +1,111 @@
-import { Brackets, Plus, X } from "lucide-react";
+import {
+  Brackets,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Maximize,
+  Pause,
+  Play,
+  Plus,
+} from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type Ref } from "react";
+import { AudioWaveStage } from "./audio-previewer";
 import { mediaUrl } from "./desktop";
 import { clamp, roundTime, timecode, type Asset, type EditRange, type SourceSubclip, type Track } from "./model";
 
 export type SourceEdit = (mode: "insert" | "overwrite") => boolean;
+export type SourceSession = { current: number; markIn?: number; markOut?: number };
+export type SourcePlaybackControl = {
+  togglePlay: () => void;
+  pause: () => void;
+  shuttle: (direction: -1 | 1) => void;
+  step: (delta: -1 | 1) => void;
+  isPlayable: boolean;
+};
 
-export function SourceViewer({ asset, fps, jump, playing, pauseProgram, close, add, drag, reveal, ignoreClick, tracks, audioTracks, edit, editRef, fourPoint, saveSubclip, deleteSubclip, previewPath, onPreviewError }: {
-  asset: Asset; fps: number; previewPath: string; onPreviewError?: (asset: Asset, path: string) => void; jump?: { time: number }; playing: boolean; pauseProgram: () => void; close: () => void;
-  reveal?: (time: number) => void; ignoreClick: () => boolean;
-  add: (range?: EditRange) => void; drag: (event: PointerEvent<HTMLButtonElement>, range?: EditRange) => void;
-  tracks: Track[]; audioTracks: Track[]; editRef: Ref<SourceEdit>;
+/** Resolve Source playhead and In/Out marks, letting an active session override initialRange including cleared marks. */
+export function initialSourceSession(
+  asset: Pick<Asset, "initialRange">,
+  jump?: { time: number },
+  saved?: SourceSession,
+): SourceSession {
+  return {
+    current: jump?.time ?? saved?.current ?? 0,
+    markIn: saved ? saved.markIn : asset.initialRange?.start,
+    markOut: saved ? saved.markOut : asset.initialRange?.end,
+  };
+}
+
+/** Resolve explicit Source range or full source span when saved-shot marks were cleared inside SourceViewer. */
+export function effectiveSourceRange(
+  asset: Pick<Asset, "duration" | "initialRange">,
+  range?: EditRange,
+): EditRange | undefined {
+  if (range) return range;
+  return asset.initialRange && asset.duration > 0 ? { start: 0, end: asset.duration } : undefined;
+}
+
+export function SourceViewer({
+  asset,
+  fps,
+  jump,
+  initialSession,
+  onSessionChange,
+  playing,
+  pauseProgram,
+  add,
+  drag,
+  reveal,
+  ignoreClick,
+  tracks,
+  audioTracks,
+  edit,
+  editRef,
+  playbackRef,
+  fourPoint,
+  saveSubclip,
+  deleteSubclip,
+  previewPath,
+  onPreviewError,
+}: {
+  asset: Asset;
+  fps: number;
+  previewPath: string;
+  onPreviewError?: (asset: Asset, path: string) => void;
+  jump?: { time: number };
+  initialSession?: SourceSession;
+  onSessionChange?: (session: SourceSession) => void;
+  playing: boolean;
+  pauseProgram: () => void;
+  close?: () => void;
+  reveal?: (time: number) => void;
+  ignoreClick: () => boolean;
+  add: (range?: EditRange) => void;
+  drag: (event: PointerEvent<HTMLButtonElement>, range?: EditRange) => void;
+  tracks: Track[];
+  audioTracks: Track[];
+  editRef: Ref<SourceEdit>;
+  playbackRef?: Ref<SourcePlaybackControl>;
   fourPoint?: (track: Track, mode: "fit" | "ripple", range: EditRange) => void;
   saveSubclip: (name: string, range: EditRange) => void;
   deleteSubclip: (id: string) => void;
-  edit: (track: Track, mode: "insert" | "overwrite", range?: EditRange, audio?: Track, channel?: "stereo" | "left" | "right") => void;
+  edit: (
+    track: Track,
+    mode: "insert" | "overwrite",
+    range?: EditRange,
+    audio?: Track,
+    channel?: "stereo" | "left" | "right",
+  ) => void;
 }) {
   const media = useRef<HTMLMediaElement | null>(null);
-  const [current, setCurrent] = useState(0);
-  const [markIn, setIn] = useState(asset.initialRange?.start);
-  const [markOut, setOut] = useState(asset.initialRange?.end);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const initialState = initialSourceSession(asset, jump, initialSession);
+  const [current, setCurrent] = useState(initialState.current);
+  const [measuredDuration, setMeasuredDuration] = useState(0);
+  const [sourcePlaying, setSourcePlaying] = useState(false);
+  const [markIn, setIn] = useState(initialState.markIn);
+  const [markOut, setOut] = useState(initialState.markOut);
+  const pendingRestoreTime = useRef<number | undefined>(initialState.current);
   const [unavailable, setUnavailable] = useState(false);
   const [targetId, setTargetId] = useState("");
   const [audioId, setAudioId] = useState("");
@@ -28,11 +115,14 @@ export function SourceViewer({ asset, fps, jump, playing, pauseProgram, close, a
   const [subclipName, setSubclipName] = useState("");
   const target = tracks.find(({ id }) => id === targetId) ?? tracks[0];
   const url = mediaUrl(previewPath);
+  const effectiveDuration = Math.max(asset.duration, measuredDuration);
   const frameRate = asset.fps ? clamp(Math.round(asset.fps), 1, 120) : fps;
-  const minimum = Math.min(asset.duration, 1 / fps);
-  const start = markIn ?? 0, end = markOut ?? asset.duration;
+  const minimum = Math.min(effectiveDuration, 1 / fps);
+  const start = markIn ?? 0;
+  const end = markOut ?? effectiveDuration;
   const marked = markIn !== undefined || markOut !== undefined;
   const range = marked ? { start, end } : undefined;
+
   function loadSubclip(item: SourceSubclip | undefined) {
     if (!item) return;
     setIn(clamp(item.start, 0, Math.max(0, asset.duration - minimum)));
@@ -41,101 +131,410 @@ export function SourceViewer({ asset, fps, jump, playing, pauseProgram, close, a
     seek(item.start);
   }
 
+  function seek(time: number) {
+    const value = clamp(time, 0, Math.max(effectiveDuration, 0));
+    setCurrent(value);
+    if (media.current && media.current.readyState >= 1) media.current.currentTime = value;
+  }
+
+  function toggleSourcePlay() {
+    const el = media.current;
+    if (!el || unavailable || !url || asset.kind === "image") return;
+    if (el.paused) {
+      pauseProgram();
+      if (el.currentTime >= Math.max(0, asset.duration - 0.04)) {
+        el.currentTime = markIn ?? 0;
+      }
+      void el.play().catch(() => setSourcePlaying(false));
+    } else {
+      el.pause();
+    }
+  }
+
   const apply: SourceEdit = (mode) => {
     if (!target || unavailable || !url) return false;
     edit(target, mode, range, audioTarget, channel);
     return true;
   };
   useImperativeHandle(editRef, () => apply);
+  useImperativeHandle(
+    playbackRef,
+    () => ({
+      isPlayable: asset.kind !== "image",
+      togglePlay: toggleSourcePlay,
+      pause: () => {
+        if (media.current) {
+          media.current.playbackRate = 1;
+          media.current.pause();
+        }
+      },
+      shuttle: (direction) => {
+        const el = media.current;
+        if (!el || unavailable || !url || asset.kind === "image") return;
+        pauseProgram();
+        if (direction > 0) {
+          const nextRate = el.paused ? 1 : Math.min(4, (el.playbackRate || 1) * 2);
+          el.playbackRate = nextRate;
+          if (el.paused) void el.play().catch(() => setSourcePlaying(false));
+        } else {
+          el.pause();
+          el.playbackRate = 1;
+          seek(current - 1 / frameRate);
+        }
+      },
+      step: (delta) => seek(current + delta / frameRate),
+    }),
+    [asset.kind, current, frameRate, unavailable, url, markIn],
+  );
 
-  function seek(time: number) {
-    const value = clamp(time, 0, asset.duration);
-    setCurrent(value);
-    if (media.current?.readyState) media.current.currentTime = value;
-  }
-  useEffect(() => { if (jump) seek(jump.time); }, [jump]);
-  useEffect(() => { if (playing) media.current?.pause(); }, [playing]);
+  const onSessionChangeRef = useRef(onSessionChange);
+  onSessionChangeRef.current = onSessionChange;
+
+  useEffect(() => {
+    onSessionChangeRef.current?.({ current, markIn, markOut });
+  }, [asset.id, current, markIn, markOut]);
+  useEffect(() => {
+    if (jump) seek(jump.time);
+  }, [jump]);
+  useEffect(() => {
+    if (playing) media.current?.pause();
+  }, [playing]);
 
   const handlers = {
-    onLoadedMetadata: () => { if (jump) seek(jump.time); },
-    onTimeUpdate: (event: React.SyntheticEvent<HTMLMediaElement>) => setCurrent(event.currentTarget.currentTime),
-    onPlay: pauseProgram,
-    onError: () => { setUnavailable(true); onPreviewError?.(asset, previewPath); },
+    onLoadedMetadata: (event: React.SyntheticEvent<HTMLMediaElement>) => {
+      const dur = event.currentTarget.duration;
+      if (Number.isFinite(dur) && dur > 0) setMeasuredDuration(dur);
+      const restoreAt = jump?.time ?? pendingRestoreTime.current;
+      pendingRestoreTime.current = undefined;
+      if (restoreAt !== undefined) {
+        const bounded = clamp(restoreAt, 0, Math.max(dur || asset.duration, 0));
+        event.currentTarget.currentTime = bounded;
+        setCurrent(bounded);
+      }
+    },
+    onTimeUpdate: (event: React.SyntheticEvent<HTMLMediaElement>) => {
+      const next = event.currentTarget.currentTime;
+      setCurrent(next);
+      if (markOut !== undefined && sourcePlaying && next >= markOut) {
+        event.currentTarget.pause();
+        event.currentTarget.currentTime = markOut;
+      }
+    },
+    onPlay: () => {
+      pauseProgram();
+      setSourcePlaying(true);
+    },
+    onPause: () => setSourcePlaying(false),
+    onEnded: () => setSourcePlaying(false),
+    onError: () => {
+      setUnavailable(true);
+      setSourcePlaying(false);
+      onPreviewError?.(asset, previewPath);
+    },
   };
-  return <section className="source-viewer" aria-label="Source viewer">
-    <header><strong title={asset.name}>{asset.name}</strong>
-      <button className="icon-button" aria-label="Close source viewer" onClick={close}><X size={14} /></button></header>
-    <div className="source-screen">
-      {unavailable || !url ? <span>Source unavailable</span> : asset.kind === "image" ? <img src={url} alt="" onError={handlers.onError} />
-        : asset.kind === "audio" ? <audio src={url} preload="metadata" controls ref={(node) => { media.current = node; }} {...handlers} />
-          : <video src={url} preload="metadata" controls playsInline ref={(node) => { media.current = node; }} {...handlers} />}
-    </div>
-    <div className="source-tools">
-      {asset.kind !== "image" && <>
-        <input aria-label="Source playhead" type="range" min={0} max={asset.duration || 1} step={1 / frameRate}
-          value={Math.min(current, asset.duration)} disabled={unavailable} onChange={(event) => seek(+event.currentTarget.value)} />
-        <div className="source-marks">
-          <button aria-label="Mark source in" disabled={unavailable} onClick={() => setIn(clamp(roundTime(current, frameRate), 0, Math.max(0, end - minimum)))}>In</button>
-          <button aria-label="Mark source out" disabled={unavailable} onClick={() => setOut(clamp(roundTime(current, frameRate), start + minimum, asset.duration))}>Out</button>
-          <button aria-label="Clear source marks" title="Clear source marks" disabled={!marked} onClick={() => { setIn(undefined); setOut(undefined); }}><Brackets size={13} /></button>
-          <span>{timecode(current, frameRate)}</span>
-        </div>
-        {marked && <small>{timecode(start, frameRate)} – {timecode(end, frameRate)}</small>}
-        {!!asset.sourceRanges?.length && <label>Subclip
-          <select aria-label="Saved subclip" value={named} onChange={(event) => {
-            const id = event.target.value;
-            setNamed(id);
-            loadSubclip(asset.sourceRanges?.find((item) => item.id === id));
-          }}>
-            <option value="">Source range</option>
-            {asset.sourceRanges.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-          {named && <button type="button" onClick={() => { deleteSubclip(named); setNamed(""); }}>Remove</button>}
-        </label>}
-        {range && end - start >= minimum - 0.00001 && <form className="source-subclip" onSubmit={(event) => {
-          event.preventDefault();
-          const name = subclipName.trim();
-          if (!name) return;
-          saveSubclip(name, range);
-          setSubclipName("");
-        }}>
-          <input aria-label="Subclip name" placeholder="Subclip name" maxLength={70} value={subclipName}
-            onChange={(event) => setSubclipName(event.target.value)} />
-          <button type="submit" disabled={!subclipName.trim()}>Save subclip</button>
-        </form>}
 
-      </>}
-      <button className="subtle" disabled={unavailable || !url} title="Click to add or drag onto the timeline"
-        onPointerDown={(event) => drag(event, range)} onClick={() => { if (!ignoreClick()) add(range); }}>
-        <Plus size={14} /> {marked ? "Add source range" : "Add full source"}
-      </button>
-      {target && <details className="source-edit">
-        <summary>Edit at playhead</summary>
-        <select aria-label="Source edit target" value={target.id} onChange={(event) => setTargetId(event.currentTarget.value)}>
-          {tracks.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-        </select>
-        {audioTracks.length > 0 && <label>Source audio
-          <select value={audioTarget?.id ?? ""} onChange={(event) => setAudioId(event.currentTarget.value)}>
-            <option value="">Keep with picture</option>
-            {audioTracks.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        </label>}
-        {audioTarget && <label>Audio channels
-          <select value={channel} onChange={(event) => setChannel(event.currentTarget.value === "left"
-            ? "left" : event.currentTarget.value === "right" ? "right" : "stereo")}>
-            <option value="stereo">Original channels</option>
-            <option value="left">Left only</option>
-            <option value="right">Right only</option>
-          </select>
-        </label>}
-        <button disabled={unavailable || !url} onClick={() => apply("insert")}>Insert</button>
-        <button disabled={unavailable || !url} onClick={() => apply("overwrite")}>Overwrite</button>
-        {fourPoint && range && <>
-          <button disabled={unavailable || !url} onClick={() => fourPoint(target, "fit", range)}>Fit to timeline In/Out</button>
-          <button disabled={unavailable || !url} onClick={() => fourPoint(target, "ripple", range)}>Ripple replace In/Out</button>
-        </>}
-      </details>}
-      {reveal && <button className="subtle" onClick={() => reveal(current)}>Reveal on timeline</button>}
-    </div>
-  </section>;
+  return (
+    <>
+      <div className="viewer-body source-main-body" ref={stageRef}>
+        <div className="viewer-stage source-main-stage">
+          {unavailable || !url ? (
+            <span className="muted">Source unavailable</span>
+          ) : asset.kind === "image" ? (
+            <img className="source-main-media" src={url} alt={asset.name} onError={handlers.onError} />
+          ) : asset.kind === "audio" ? (
+            <div className="source-main-audio">
+              <audio
+                src={url}
+                preload="metadata"
+                ref={(node) => {
+                  media.current = node;
+                }}
+                {...handlers}
+              />
+              <AudioWaveStage
+                asset={asset}
+                currentTime={current}
+                duration={effectiveDuration}
+                markIn={markIn}
+                markOut={markOut}
+                onSeek={seek}
+              />
+            </div>
+          ) : (
+            <video
+              className="source-main-media"
+              src={url}
+              preload="metadata"
+              playsInline
+              onClick={toggleSourcePlay}
+              ref={(node) => {
+                media.current = node;
+              }}
+              {...handlers}
+            />
+          )}
+        </div>
+      </div>
+      <div className="transport-panel source-main-transport">
+        {asset.kind !== "image" && (
+          <input
+            className="viewer-scrub"
+            aria-label="Source playhead"
+            type="range"
+            min={0}
+            max={effectiveDuration || 1}
+            step={1 / frameRate}
+            value={Math.min(current, effectiveDuration || 1)}
+            disabled={unavailable}
+            onChange={(event) => seek(+event.currentTarget.value)}
+          />
+        )}
+        <div className="transport">
+          <div className="viewer-tools source-compact-tools">
+            {asset.kind !== "image" && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Mark source in"
+                  title="Mark In"
+                  disabled={unavailable}
+                  onClick={() => setIn(clamp(roundTime(current, frameRate), 0, Math.max(0, end - minimum)))}
+                >
+                  In
+                </button>
+                <button
+                  type="button"
+                  aria-label="Mark source out"
+                  title="Mark Out"
+                  disabled={unavailable}
+                  onClick={() => setOut(clamp(roundTime(current, frameRate), start + minimum, effectiveDuration))}
+                >
+                  Out
+                </button>
+                {marked && (
+                  <button
+                    type="button"
+                    aria-label="Clear source marks"
+                    title="Clear marks"
+                    onClick={() => {
+                      setIn(undefined);
+                      setOut(undefined);
+                    }}
+                  >
+                    <Brackets size={13} />
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              className="primary source-add-btn"
+              disabled={unavailable || !url}
+              title="Add to timeline (or drag)"
+              onPointerDown={(event) => drag(event, range)}
+              onClick={() => {
+                if (!ignoreClick()) add(range);
+              }}
+            >
+              <Plus size={13} /> {marked ? "Add range" : "Add"}
+            </button>
+            {target && (
+              <details className="source-edit-popover">
+                <summary title="Edit at timeline playhead">Edit</summary>
+                <div className="source-edit-menu">
+                  <label className="field">
+                    <span>Track</span>
+                    <select
+                      aria-label="Source edit target"
+                      value={target.id}
+                      onChange={(event) => setTargetId(event.currentTarget.value)}
+                    >
+                      {tracks.map(({ id, name }) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {audioTracks.length > 0 && (
+                    <label className="field">
+                      <span>Source audio</span>
+                      <select value={audioTarget?.id ?? ""} onChange={(event) => setAudioId(event.currentTarget.value)}>
+                        <option value="">Keep with picture</option>
+                        {audioTracks.map(({ id, name }) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {audioTarget && (
+                    <label className="field">
+                      <span>Channels</span>
+                      <select
+                        value={channel}
+                        onChange={(event) =>
+                          setChannel(
+                            event.currentTarget.value === "left"
+                              ? "left"
+                              : event.currentTarget.value === "right"
+                                ? "right"
+                                : "stereo",
+                          )
+                        }
+                      >
+                        <option value="stereo">Original</option>
+                        <option value="left">Left</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </label>
+                  )}
+                  <div className="property-tools">
+                    <button type="button" disabled={unavailable || !url} onClick={() => apply("insert")}>
+                      Insert
+                    </button>
+                    <button type="button" disabled={unavailable || !url} onClick={() => apply("overwrite")}>
+                      Overwrite
+                    </button>
+                  </div>
+                  {fourPoint && range && (
+                    <div className="property-tools">
+                      <button type="button" disabled={unavailable || !url} onClick={() => fourPoint(target, "fit", range)}>
+                        Fit In/Out
+                      </button>
+                      <button
+                        type="button"
+                        disabled={unavailable || !url}
+                        onClick={() => fourPoint(target, "ripple", range)}
+                      >
+                        Ripple In/Out
+                      </button>
+                    </div>
+                  )}
+                  {!!asset.sourceRanges?.length && (
+                    <label className="field">
+                      <span>Subclip</span>
+                      <div className="source-subclip-row">
+                        <select
+                          aria-label="Saved subclip"
+                          value={named}
+                          onChange={(event) => {
+                            const id = event.target.value;
+                            setNamed(id);
+                            loadSubclip(asset.sourceRanges?.find((item) => item.id === id));
+                          }}
+                        >
+                          <option value="">Select subclip</option>
+                          {asset.sourceRanges.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.name}
+                            </option>
+                          ))}
+                        </select>
+                        {named && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deleteSubclip(named);
+                              setNamed("");
+                            }}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </label>
+                  )}
+                  {range && end - start >= minimum - 0.00001 && (
+                    <form
+                      className="source-subclip"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const name = subclipName.trim();
+                        if (!name) return;
+                        saveSubclip(name, range);
+                        setSubclipName("");
+                      }}
+                    >
+                      <input
+                        aria-label="Subclip name"
+                        placeholder="Subclip name"
+                        maxLength={70}
+                        value={subclipName}
+                        onChange={(event) => setSubclipName(event.target.value)}
+                      />
+                      <button type="submit" disabled={!subclipName.trim()}>
+                        Save
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </details>
+            )}
+          </div>
+          <div className="transport-actions">
+            {asset.kind !== "image" && (
+              <>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Previous frame"
+                  disabled={unavailable}
+                  onClick={() => seek(current - 1 / frameRate)}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button transport-play-btn"
+                  aria-label={sourcePlaying ? "Pause source" : "Play source"}
+                  disabled={unavailable || !url}
+                  onClick={toggleSourcePlay}
+                >
+                  {sourcePlaying ? <Pause size={15} /> : <Play size={15} />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Next frame"
+                  disabled={unavailable}
+                  onClick={() => seek(current + 1 / frameRate)}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </>
+            )}
+          </div>
+          <div className="timecode">
+            <b>{timecode(current, frameRate)}</b>
+            <span>/ {timecode(effectiveDuration, frameRate)}</span>
+            {reveal && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Reveal on timeline"
+                title="Reveal on timeline"
+                onClick={() => reveal(current)}
+              >
+                <Crosshair size={13} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Fullscreen source"
+              title="Fullscreen"
+              onClick={() => {
+                if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+                else void stageRef.current?.requestFullscreen().catch(() => {});
+              }}
+            >
+              <Maximize size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
 }
