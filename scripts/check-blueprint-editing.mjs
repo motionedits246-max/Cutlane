@@ -10,6 +10,25 @@ try {
   const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions } = await vite.ssrLoadModule("/src/subtitles.ts");
 
   {
+    const { personNames, personMatches, setPersonTags } = await vite.ssrLoadModule("/src/person-tags.ts");
+    const project = emptyProject();
+    project.assets = [{ id: "footage", kind: "video", path: "/demo/shot.webm", name: "Interview", duration: 10,
+      organization: { smartTags: ["Object · Person"] }, sourceRanges: [{ id: "intro", name: "Intro", start: 2, end: 4 }] }];
+    const names = personNames(" Sam  Rivera\nSAM RIVERA\nLeena Singh ");
+    assert.deepEqual(names, ["Sam Rivera", "Leena Singh"]);
+    assert.throws(() => personNames("a".repeat(65)), /64 characters/);
+    const tagged = setPersonTags(setPersonTags(project, "footage", "", ["Leena Singh"]), "footage", "intro", names);
+    assert.deepEqual(tagged.assets[0].organization.smartTags, ["Object · Person"]);
+    const reopened = JSON.parse(JSON.stringify(tagged));
+    const [sam] = personMatches(reopened.assets, "rivera");
+    assert.deepEqual([sam.asset.id, sam.shot.start, sam.shot.end], ["footage", 2, 4]);
+    assert.equal(personMatches(reopened.assets, "leena").length, 2);
+    const cleared = setPersonTags(tagged, "footage", "intro", []);
+    assert.equal(personMatches(cleared.assets, "leena").length, 1);
+    assert.equal(setPersonTags(project, "footage", "removed", ["Sam Rivera"]), project);
+  }
+
+  {
     const { frameTags, applySmartTags } = await vite.ssrLoadModule("/src/smart-bins.ts");
     const { libraryMatches, defaultLibraryFilter } = await vite.ssrLoadModule("/src/media-library.ts");
     const tags = frameTags('{"objects":[" plant ","screen","plant","Unlisted object",5],"shot":" CLOSE-UP "}');

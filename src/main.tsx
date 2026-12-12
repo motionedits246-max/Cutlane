@@ -50,6 +50,8 @@ import { applyCaptionTranslations, translationCaptions } from "./caption-transla
 import { PodcastPanel } from "./podcast-panel";
 import { addSpeakerLabels, buildPodcastVideo } from "./podcast-video";
 import { applySmartTags } from "./smart-bins";
+import { setPersonTags } from "./person-tags";
+import { PersonTagsPanel } from "./person-tags-panel";
 import { VisualDescriptionPanel } from "./visual-description-panel";
 import { applyDescriptionIndex } from "./visual-description-search";
 import { SmartBinsPanel } from "./smart-bins-panel";
@@ -444,6 +446,7 @@ type Dialog =
   | "camera-lut"
   | "media-bins"
   | "smart-bins"
+  | "person-tags"
   | "visual-description-search"
   | "versions"
   | "batch-transitions"
@@ -492,6 +495,7 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "thumbnail-maker": "Thumbnail maker",
   "caption-format": "Format captions",
   "smart-bins": "Scan media for smart bins",
+  "person-tags": "Tag and find people",
   "visual-description-search": "Find footage by description",
   "review-comments": "Review comments",
   "review-share": "Review links",
@@ -4185,6 +4189,8 @@ function App() {
       if (rootProject.assets.some((asset) => asset.kind !== "audio" && !missingMedia.has(asset.path))) {
         action("smart-bins", "Scan media for smart bins", () => { setPlaying(false); setDialog("smart-bins"); },
           undefined, "automatic tags scenes motion portrait landscape picture library");
+        action("person-tags", "Tag and find people", () => { setPlaying(false); setDialog("person-tags"); },
+          undefined, "named appearances people tags person source shots");
         if (io.desktop) action("visual-description-search", "Find footage by description",
           () => { setPlaying(false); setDialog("visual-description-search"); }, undefined, "visual semantic search Ollama objects pictures");
       }
@@ -10195,6 +10201,14 @@ function App() {
                   !missingMedia.has(asset.path))} apply={(results) => {
                     commitRoot((root) => applySmartTags(root, results));
                     setNotice("Media tags saved. Open the media filters to view smart bins.");
+                    setDialog(null);
+                  }} />
+              ) : dialog === "person-tags" ? (
+                <PersonTagsPanel assets={rootProject.assets.filter((asset) => asset.kind !== "audio" && !missingMedia.has(asset.path))}
+                  selected={selectedAsset?.id}
+                  save={(assetId, shotId, people) => commitRoot((root) => setPersonTags(root, assetId, shotId, people))}
+                  open={(asset, shot) => {
+                    showSource(asset, undefined, shot?.start);
                     setDialog(null);
                   }} />
               ) : dialog === "caption-dictionary" ? (

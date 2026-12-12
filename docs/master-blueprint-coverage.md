@@ -4,14 +4,14 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 294 | 26 | 87 | 0 | 407 |
+| 294 | 27 | 86 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F300 | 39 | 9 | 2 | 50 |
+| F251–F300 | 39 | 10 | 1 | 50 |
 | F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
@@ -20,14 +20,14 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 
 | Implemented | Partial | Open | Total |
 | ---: | ---: | ---: | ---: |
-| 289 | 9 | 2 | 300 |
+| 289 | 10 | 1 | 300 |
 
 The tables below record every numbered feature. The following items still have work through F300.
 
 | Feature | Status | Remaining work |
 | --- | --- | --- |
 | F267 Visual semantic search | Partial | Verify quality and performance with installed Ollama vision and embedding models on Windows. |
-| F269 Face and person tagging | Open | Detect people and provide a way to review, name and search their appearances. |
+| F269 Face and person tagging | Partial | Name and search appearances in media or saved shots. Automatic face detection and identity matching remain open. |
 | F275 Auto-captions | Partial | Expand recognition beyond the installed Windows desktop speech models. |
 | F278 Custom dictionary and mixed-language speech | Partial | Recognize speech that switches languages within a clip. |
 | F280 Translation and bilingual captions | Partial | Verify a broader catalog of installed LibreTranslate language pairs. |
@@ -41,6 +41,8 @@ The tables below record every numbered feature. The following items still have w
 To dub dialogue on Windows, translate or import a single-language caption set, select the cues, and open **Dub captions** from the command palette. Choose an installed desktop voice in the captions’ language. Cutlane generates an editable audio clip per cue on a new dialogue track. It preserves the original dialogue and captions. Select the original dialogue track separately if you want to mute it. Windows voice output still needs a live check.
 
 To add object and framing tags, open **Scan media for smart bins** and enable the local Ollama option with the moondream model installed. Review the suggested tags before saving. Find them under **More media filters → Smart bin**. Basic scanning remains available without Ollama.
+
+Use **Tag and find people** to attach names to an imported picture source or one of its saved shots. Search by name and open a match in the Source viewer. A saved-shot match jumps to the shot’s start.
 
 ## Foundation
 
@@ -329,7 +331,7 @@ To add object and framing tags, open **Scan media for smart bins** and enable th
 | F266 | Podcast-to-video (L) | Implemented | Turn indexed audio into a landscape or portrait timeline with a waveform, timed captions, speaker nameplates and chapter cards. Build separate timelines for ranked audio highlights. |
 | F267 | Visual semantic search (G) | Partial | Index sampled frame descriptions with local Ollama models and search the saved index by text similarity. Real-model Windows quality and performance still need verification. |
 | F268 | Speech search (L) | Implemented | Index speech across placed or unplaced local media. Search saved excerpts and jump to a matched word’s source time when word timings are available. |
-| F269 | Face and person tagging (L/G) | Open |  |
+| F269 | Face and person tagging (L/G) | Partial | Name people on imported picture media and saved shots. Search those names and jump to the matching source or shot in the Player. Automatic face detection and identity matching remain open. |
 | F270 | OCR search (L) | Implemented | Search local text sampled from image and video frames. Select an installed Tesseract language and jump from a result to its source frame. FFmpeg sampling and OCR were verified together on a synthetic sequence. |
 | F271 | Auto-tags and smart bins (G) | Implemented | Scan orientation, darkness, possible camera movement and scene changes. Optionally sample up to three frames per source with local Ollama to suggest object classes and shot sizes. Review and filter by the saved tags. Editor checks used a simulated model response. Real-model accuracy and performance still need verification. |
 | F272 | Quality flags (L) | Implemented | Check source darkness, possible low sharpness, motion reversals and peaks near clipping. Save the findings as an editable timeline marker. |

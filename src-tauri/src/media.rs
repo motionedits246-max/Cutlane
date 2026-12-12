@@ -74,6 +74,8 @@ pub struct AssetOrganization {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub smart_tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub visual_descriptions: Vec<VisualDescription>,
 }
 
@@ -95,6 +97,8 @@ pub struct MediaBin {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct SourceSubclip {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<String>,
     pub id: String,
     pub name: String,
     pub start: f64,

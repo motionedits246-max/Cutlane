@@ -1105,6 +1105,7 @@ fn probe_entries_parallel(
                                     label: None,
                                     added_at: None,
                                     smart_tags: Vec::new(),
+                                    people: Vec::new(),
                                     visual_descriptions: Vec::new(),
                                 });
                                 org.bin_id = Some(bin_id);

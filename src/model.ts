@@ -34,10 +34,10 @@ export type Tab =
   | "Adjustment"
   | "Animations";
 
-export type SourceSubclip = { id: string; name: string; start: number; end: number };
+export type SourceSubclip = { id: string; name: string; start: number; end: number; people?: string[] };
 export type MediaBin = { id: string; name: string; parentId?: string };
 export type VisualDescription = { at: number; text: string; vector: string };
-export type AssetOrganization = { binId?: string; favorite?: boolean; rating?: number; label?: string; addedAt?: number; smartTags?: string[]; visualDescriptions?: VisualDescription[] };
+export type AssetOrganization = { binId?: string; favorite?: boolean; rating?: number; label?: string; addedAt?: number; smartTags?: string[]; visualDescriptions?: VisualDescription[]; people?: string[] };
 
 export type Asset = {
   id: string;
