@@ -1,5 +1,6 @@
 import { paintGpuFrameEffect } from "./frame-gpu";
 import { initialMatteRefinement, refineMatte } from "./matte-refinement";
+import { regionalRestoration } from "./regional-restoration";
 import { effectStyle, paintEffectStyle } from "./effect-styles";
 import type { ProgramAudio } from "./timeline-signal";
 import records from "./preset-effects.json";
@@ -244,6 +245,14 @@ export function paintFrameEffects(ctx: Context, effects: string[], inputs: Recor
     }
     const sampleCube = kind === "lut" ? cubeSampler(settings.lut ?? builtIn) : undefined;
     const current = ctx.getImageData(0,0,w,h);
+    if (kind === "relight" || kind === "portrait-retouch" || kind === "object-repair") {
+      const result = ctx.createImageData(w, h);
+      const mode = kind === "relight" ? "relight" : kind === "object-repair" || settings.mode === "blemish" ? "inpaint"
+        : settings.mode === "teeth" ? "teeth" : "skin";
+      regionalRestoration(current, result, settings, time, mode);
+      ctx.putImageData(result, 0, 0);
+      continue;
+    }
     if (detail) {
       const filtered = ctx.createImageData(w, h);
       filterFrameDetail(current, filtered, amount, kind === "restore");

@@ -560,6 +560,9 @@
   "fx095": {"name": "Anime Speed Lines", "filters": [], "css": "", "frame": "style"},
   "fx099": {"name": "Shockwave Ring", "filters": [], "css": "", "frame": "style"},
   "cutout-edge-refine": {"name": "Cutout edge refinement", "filters": [], "css": "", "frame": "matte-refine"},
+  "portrait-retouch": {"name": "Portrait retouch", "filters": [], "css": "", "frame": "portrait-retouch"},
+  "portrait-relight": {"name": "Portrait relight", "filters": [], "css": "", "frame": "relight"},
+  "object-repair": {"name": "Object repair", "filters": [], "css": "", "frame": "object-repair"},
   "restore-detail": {"name": "Restore detail", "filters": [], "css": "", "frame": "restore"},
   "video-denoise": {"name": "Video denoise", "filters": [], "css": "", "frame": "denoise"},
   "fx100": {"name": "Tracking Reticle", "filters": [], "css": "", "frame": "style"}

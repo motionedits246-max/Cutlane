@@ -3983,6 +3983,17 @@ function App() {
         action("find-shots", "Detect scene cuts", () => openVisualScan("shots"), undefined, "scene shots split video");
         action("crop-borders", "Detect black borders", () => openVisualScan("borders"), undefined, "letterbox pillarbox crop bars");
       }
+      if (clip && !isLocked && pluginAsset && pluginAsset.kind !== "audio" &&
+          project.tracks.some((track) => track.id === clip.trackId && track.kind === "video")) {
+        for (const [id, label] of [["portrait-retouch", "Retouch a face"], ["portrait-relight", "Relight a portrait"],
+            ["object-repair", "Repair a small object region"]] as const) {
+          if (!clip.effects.includes(id)) action(id, label, () => {
+            patchClip(clip.id, { effects: [...clip.effects, id] }, false);
+            setMode("Edit");
+            setInspectorPanel("Color");
+          }, undefined, "local masked cleanup light skin");
+        }
+      }
       if (clip && !isLocked && pluginAsset?.kind === "video" &&
           project.tracks.some((track) => track.id === clip.trackId && track.kind === "video")) {
         const enabled = clip.effects.includes("video-denoise");
@@ -4824,9 +4835,11 @@ function App() {
   }
 
   async function followEffectPoint(id: string) {
-    const trackedBlur = frameType(id) === "maskblur" || frameType(id) === "hslgrade";
+    const kind = frameType(id);
+    const trackedBlur = kind === "maskblur" || kind === "hslgrade";
+    const trackedRestoration = kind === "relight" || kind === "portrait-retouch" || kind === "object-repair";
     if (!clip || isLocked || busy || !clip.effects.includes(id) ||
-        (!trackedBlur && frameType(id) !== "reticle" && !effectStyle(id)?.track)) return;
+        (!trackedBlur && !trackedRestoration && kind !== "reticle" && !effectStyle(id)?.track)) return;
     const owner = clip;
     const footage = project.assets.find(({id})=>id===owner.assetId);
     const url = footage?.kind === "video" && io.mediaUrl(compatibilityPreview(footage, compatibilitySources.has(footage.path)) ?? footage.path);
@@ -4839,7 +4852,7 @@ function App() {
     const epoch = projectEpoch.current;
     setPlaying(false);
     seek(owner.start);
-    await withBusy(trackedBlur ? "Tracking the effect window" : "Tracking reticle", async ()=>{
+    await withBusy(trackedBlur || trackedRestoration ? "Tracking the effect window" : "Tracking reticle", async ()=>{
       const result=await trackPoint(url,target,plate,project.width,project.height,project.fps);
       if (projectEpoch.current !== epoch) return;
       const tracked = mask ? { mask: { ...mask, keys: result.keys.map(({ at, x, y }) =>

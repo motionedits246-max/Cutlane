@@ -4,14 +4,14 @@ Scope is the 407 numbered requirements in *Pro Video Editor — Master Feature B
 
 | Implemented | Partial | Open | Unverified | Total |
 | ---: | ---: | ---: | ---: | ---: |
-| 289 | 23 | 95 | 0 | 407 |
+| 291 | 24 | 92 | 0 | 407 |
 
 Implemented rows have a working editor path identified. Partial rows have a remaining software requirement. Device checks still due for implemented workflows are recorded in their evidence. Open rows have no matching workflow identified. Unverified rows need a closer review of the source or preset coverage.
 
 | Blueprint range | Implemented | Partial | Open | Total |
 | --- | ---: | ---: | ---: | ---: |
 | F001–F250 | 250 | 0 | 0 | 250 |
-| F251–F300 | 34 | 6 | 10 | 50 |
+| F251–F300 | 36 | 7 | 7 | 50 |
 | F301–F407 | 5 | 17 | 85 | 107 |
 
 The [AI Assist](#ai-assist) tools use local speech indexing to build transcript rough cuts, recaps and captioned portrait shorts.
@@ -325,11 +325,11 @@ The [AI Assist](#ai-assist) tools use local speech indexing to build transcript 
 | F288 | Background replace (G) | Implemented | Replace a background with solid color, the blurred original, or imported image/video. Automatic cutout, matte refinement and restrained lighting matching integrate with the editable backdrop. |
 | F289 | Auto-reframe (G/L) | Partial | Guided point tracking writes portrait or square framing keys for one clip. Automatic speaker detection remains open. |
 | F290 | Auto punch-in (L) | Implemented | Find timed keywords and transcript emphasis, review the hits and apply adjustable, editable punch-ins. Reapplying replaces the generated hits. |
-| F291 | Object and people remover (G/C) | Open |  |
+| F291 | Object and people remover (G/C) | Partial | Editable small-region repair uses surrounding pixels to fill spots and can follow a point track. Reconstructing large, occluded regions remains open. |
 | F292 | Auto-blur (L/G) | Partial | An editor-selected mask can drive tracked blur. Automatic face, plate and screen detection remains open. |
-| F293 | Face retouch (G) | Open |  |
+| F293 | Face retouch (G) | Implemented | Apply subtle skin smoothing, remove blemishes or brighten teeth in an editable region. Adjust strength, feather and placement, or follow a point on video. |
 | F294 | Eye-contact correction (C/G) | Open |  |
-| F295 | Relight (G/C) | Open |  |
+| F295 | Relight (G/C) | Implemented | Lift shadows in a selected portrait region with editable strength, falloff and warmth. The region can follow a point on video. |
 | F296 | Upscale and restore (G) | Implemented | Restore Detail adds restrained edge sharpening with GPU acceleration and a CPU fallback. The Windows command prepares selected footage for 3840 × 2160 export. |
 | F297 | Frame interpolation (G) | Implemented | Select frame blend or motion-compensated optical flow for a speed curve or a higher export frame rate. The renderer supports 30-to-60 fps SDR video conversion. |
 | F298 | Video denoise (G) | Implemented | Adjust low-light noise reduction in preview and export with an edge-aware spatial filter and a CPU fallback. |
