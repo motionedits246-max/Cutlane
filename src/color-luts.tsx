@@ -48,6 +48,9 @@ export function ColorLuts({ clip, asset, time, fps, locked, apply, preview }: {
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const tiles = useRef<(HTMLCanvasElement | null)[]>([]);
+  const clearPreview = useRef(preview);
+  clearPreview.current = preview;
+  useEffect(() => () => clearPreview.current(), []);
   const intensity = clip.frameInputs?.["output-lut"]?.amount ?? .7;
   const at = Math.max(0, Math.min(clip.length - 1 / fps, Math.floor((time - clip.start) * 6) / 6));
   useEffect(() => {
