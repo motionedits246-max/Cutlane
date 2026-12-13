@@ -171,7 +171,13 @@ export type PhotoLayer = {
   strokes?: BrushStroke[];
   text?: TextLayerData;
   shape?: ShapeLayerData;
-  image?: { element: HTMLImageElement; name: string };
+  image?: { element: HTMLImageElement; name: string; source?: PhotoImageSource };
+};
+
+export type PhotoImageSource = {
+  id: string;
+  mimeType: string;
+  base64: string;
 };
 
 export type PhotoDocument = {
@@ -179,6 +185,7 @@ export type PhotoDocument = {
   width: number;
   height: number;
   baseImage?: HTMLImageElement;
+  baseImageSource?: PhotoImageSource;
   adjustments: PhotoAdjustments;
   transform: PhotoTransform;
   layers: PhotoLayer[];
@@ -214,13 +221,18 @@ export function clampNum(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function createDocumentFromImage(image: HTMLImageElement, name: string): PhotoDocument {
+export function createDocumentFromImage(
+  image: HTMLImageElement,
+  name: string,
+  source?: PhotoImageSource,
+): PhotoDocument {
   const bgId = photoUid("bg");
   return {
     name,
     width: image.naturalWidth || 1280,
     height: image.naturalHeight || 720,
     baseImage: image,
+    baseImageSource: source,
     adjustments: { ...neutralAdjustments },
     transform: { ...neutralTransform },
     layers: [
@@ -350,7 +362,11 @@ export function createShapeLayer(
   };
 }
 
-export function createImageLayer(element: HTMLImageElement, name: string): PhotoLayer {
+export function createImageLayer(
+  element: HTMLImageElement,
+  name: string,
+  source?: PhotoImageSource,
+): PhotoLayer {
   return {
     id: photoUid("img"),
     name: name.replace(/\.[^.]+$/, "") || "Image Layer",
@@ -363,7 +379,7 @@ export function createImageLayer(element: HTMLImageElement, name: string): Photo
     y: 0,
     scale: 0.65,
     rotation: 0,
-    image: { element, name },
+    image: { element, name, source },
   };
 }
 
@@ -797,4 +813,402 @@ export function samplePixelHex(canvas: HTMLCanvasElement, normX: number, normY: 
   const py = clampNum(Math.floor(normY * canvas.height), 0, canvas.height - 1);
   const [r, g, b] = ctx.getImageData(px, py, 1, 1).data;
   return `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export const PHOTO_PROJECT_FORMAT = "cutlane-photo";
+export const PHOTO_PROJECT_VERSION = 1;
+export const PHOTO_PROJECT_EXTENSION = ".clphoto";
+
+export type PhotoProjectAsset = {
+  mimeType: string;
+  base64: string;
+};
+
+export type SerializedPhotoLayer = Omit<PhotoLayer, "image"> & {
+  image?: { name: string; assetId: string };
+};
+
+export type PhotoProjectFile = {
+  format: typeof PHOTO_PROJECT_FORMAT;
+  formatVersion: typeof PHOTO_PROJECT_VERSION;
+  name: string;
+  width: number;
+  height: number;
+  baseImageAssetId?: string;
+  adjustments: PhotoAdjustments;
+  transform: PhotoTransform;
+  layers: SerializedPhotoLayer[];
+  activeLayerId: string;
+  assets: Record<string, PhotoProjectAsset>;
+};
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof btoa === "function") {
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+  return Buffer.from(bytes).toString("base64");
+}
+
+export function base64ToBytes(base64: string): Uint8Array {
+  if (typeof atob === "function") {
+    const binary = atob(base64);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+    return out;
+  }
+  return new Uint8Array(Buffer.from(base64, "base64"));
+}
+
+export function createImageSource(
+  bytes: Uint8Array,
+  mimeType = "image/png",
+  id = photoUid("asset"),
+): PhotoImageSource {
+  return {
+    id,
+    mimeType: mimeType || "image/png",
+    base64: bytesToBase64(bytes),
+  };
+}
+
+export function serializePhotoProject(doc: PhotoDocument): string {
+  const assets: Record<string, PhotoProjectAsset> = {};
+  const registerAsset = (source: PhotoImageSource | undefined, label: string): string => {
+    if (!source || !source.id || !source.base64) {
+      throw new Error(`Missing original image bytes for ${label}. Re-import the image to save.`);
+    }
+    if (!assets[source.id]) {
+      assets[source.id] = {
+        mimeType: source.mimeType || "image/png",
+        base64: source.base64,
+      };
+    }
+    return source.id;
+  };
+
+  let baseImageAssetId: string | undefined;
+  if (doc.baseImage || doc.baseImageSource) {
+    baseImageAssetId = registerAsset(doc.baseImageSource, "background image");
+  }
+
+  const layers: SerializedPhotoLayer[] = doc.layers.map((layer) => {
+    const base: SerializedPhotoLayer = {
+      id: layer.id,
+      name: layer.name,
+      kind: layer.kind,
+      visible: layer.visible,
+      locked: layer.locked,
+      opacity: layer.opacity,
+      blendMode: layer.blendMode,
+      x: layer.x,
+      y: layer.y,
+      scale: layer.scale,
+      rotation: layer.rotation,
+    };
+    if (layer.strokes) {
+      base.strokes = layer.strokes.map((s) => ({
+        ...s,
+        points: s.points.map((pt) => ({ x: pt.x, y: pt.y })),
+      }));
+    }
+    if (layer.text) base.text = { ...layer.text };
+    if (layer.shape) base.shape = { ...layer.shape };
+    if (layer.kind === "image" && layer.image) {
+      const assetId = registerAsset(layer.image.source, `layer "${layer.name}"`);
+      base.image = { name: layer.image.name, assetId };
+    }
+    return base;
+  });
+
+  const payload: PhotoProjectFile = {
+    format: PHOTO_PROJECT_FORMAT,
+    formatVersion: PHOTO_PROJECT_VERSION,
+    name: doc.name,
+    width: doc.width,
+    height: doc.height,
+    ...(baseImageAssetId ? { baseImageAssetId } : {}),
+    adjustments: { ...doc.adjustments },
+    transform: { ...doc.transform },
+    layers,
+    activeLayerId: doc.activeLayerId,
+    assets,
+  };
+
+  return JSON.stringify(payload, null, 2);
+}
+
+const validBlendModes = new Set<string>(Object.keys(blendModeLabels));
+const validLayerKinds = new Set<string>(["background", "paint", "text", "shape", "image"]);
+const validShapeVariants = new Set<string>(["rect", "ellipse", "rounded", "line"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asFiniteNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+export function parsePhotoProject(raw: string): PhotoProjectFile {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("This photo project file is damaged or not valid JSON.");
+  }
+  if (!isRecord(parsed)) {
+    throw new Error("This photo project file is damaged.");
+  }
+  if (parsed.format !== PHOTO_PROJECT_FORMAT) {
+    throw new Error("This file is not a Cutlane photo project (.clphoto).");
+  }
+  if (typeof parsed.formatVersion !== "number" || !Number.isInteger(parsed.formatVersion) || parsed.formatVersion < 1) {
+    throw new Error("This photo project has an invalid format version.");
+  }
+  if (parsed.formatVersion > PHOTO_PROJECT_VERSION) {
+    throw new Error(
+      `This photo project uses format version ${parsed.formatVersion}, which is newer than this version of Cutlane supports.`,
+    );
+  }
+  if (typeof parsed.name !== "string" || !parsed.name.trim()) {
+    throw new Error("This photo project is missing a document name.");
+  }
+  const width = parsed.width;
+  const height = parsed.height;
+  if (typeof width !== "number" || !Number.isFinite(width) || width <= 0 || typeof height !== "number" || !Number.isFinite(height) || height <= 0) {
+    throw new Error("This photo project has invalid canvas dimensions.");
+  }
+  if (!isRecord(parsed.adjustments) || !isRecord(parsed.transform) || !Array.isArray(parsed.layers) || parsed.layers.length === 0) {
+    throw new Error("This photo project is missing required document data.");
+  }
+  if (!isRecord(parsed.assets)) {
+    throw new Error("This photo project is missing its embedded assets table.");
+  }
+
+  const assets: Record<string, PhotoProjectAsset> = {};
+  for (const [assetId, entry] of Object.entries(parsed.assets)) {
+    if (!isRecord(entry) || typeof entry.mimeType !== "string" || !entry.mimeType || typeof entry.base64 !== "string" || !entry.base64) {
+      throw new Error(`Embedded image asset "${assetId}" is damaged.`);
+    }
+    assets[assetId] = { mimeType: entry.mimeType, base64: entry.base64 };
+  }
+
+  let baseImageAssetId: string | undefined;
+  if (parsed.baseImageAssetId !== undefined) {
+    if (typeof parsed.baseImageAssetId !== "string" || !assets[parsed.baseImageAssetId]) {
+      throw new Error("The background image asset referenced by this photo project is missing.");
+    }
+    baseImageAssetId = parsed.baseImageAssetId;
+  }
+
+  const adjRaw = parsed.adjustments;
+  const adjustments: PhotoAdjustments = {
+    exposure: asFiniteNumber(adjRaw.exposure, neutralAdjustments.exposure),
+    contrast: asFiniteNumber(adjRaw.contrast, neutralAdjustments.contrast),
+    highlights: asFiniteNumber(adjRaw.highlights, neutralAdjustments.highlights),
+    shadows: asFiniteNumber(adjRaw.shadows, neutralAdjustments.shadows),
+    whites: asFiniteNumber(adjRaw.whites, neutralAdjustments.whites),
+    blacks: asFiniteNumber(adjRaw.blacks, neutralAdjustments.blacks),
+    warmth: asFiniteNumber(adjRaw.warmth, neutralAdjustments.warmth),
+    tint: asFiniteNumber(adjRaw.tint, neutralAdjustments.tint),
+    vibrance: asFiniteNumber(adjRaw.vibrance, neutralAdjustments.vibrance),
+    saturation: asFiniteNumber(adjRaw.saturation, neutralAdjustments.saturation),
+    hue: asFiniteNumber(adjRaw.hue, neutralAdjustments.hue),
+    clarity: asFiniteNumber(adjRaw.clarity, neutralAdjustments.clarity),
+    vignette: asFiniteNumber(adjRaw.vignette, neutralAdjustments.vignette),
+    grain: asFiniteNumber(adjRaw.grain, neutralAdjustments.grain),
+    blur: asFiniteNumber(adjRaw.blur, neutralAdjustments.blur),
+    grayscale: typeof adjRaw.grayscale === "boolean" ? adjRaw.grayscale : neutralAdjustments.grayscale,
+    invert: typeof adjRaw.invert === "boolean" ? adjRaw.invert : neutralAdjustments.invert,
+  };
+
+  const trRaw = parsed.transform;
+  const transform: PhotoTransform = {
+    turns: asFiniteNumber(trRaw.turns, neutralTransform.turns),
+    straighten: asFiniteNumber(trRaw.straighten, neutralTransform.straighten),
+    flipX: typeof trRaw.flipX === "boolean" ? trRaw.flipX : neutralTransform.flipX,
+    flipY: typeof trRaw.flipY === "boolean" ? trRaw.flipY : neutralTransform.flipY,
+    ratio: asFiniteNumber(trRaw.ratio, neutralTransform.ratio),
+  };
+
+  const layers: SerializedPhotoLayer[] = parsed.layers.map((rawLayer, idx) => {
+    if (!isRecord(rawLayer)) {
+      throw new Error(`Layer ${idx + 1} is damaged.`);
+    }
+    if (typeof rawLayer.id !== "string" || !rawLayer.id || typeof rawLayer.name !== "string") {
+      throw new Error(`Layer ${idx + 1} is missing an id or name.`);
+    }
+    if (typeof rawLayer.kind !== "string" || !validLayerKinds.has(rawLayer.kind)) {
+      throw new Error(`Layer "${rawLayer.name}" has an unsupported kind.`);
+    }
+    const kind = rawLayer.kind as LayerKind;
+    const blendMode =
+      typeof rawLayer.blendMode === "string" && validBlendModes.has(rawLayer.blendMode)
+        ? (rawLayer.blendMode as BlendMode)
+        : "source-over";
+
+    const layer: SerializedPhotoLayer = {
+      id: rawLayer.id,
+      name: rawLayer.name,
+      kind,
+      visible: typeof rawLayer.visible === "boolean" ? rawLayer.visible : true,
+      locked: typeof rawLayer.locked === "boolean" ? rawLayer.locked : false,
+      opacity: clampNum(asFiniteNumber(rawLayer.opacity, 100), 0, 100),
+      blendMode,
+      x: asFiniteNumber(rawLayer.x, 0),
+      y: asFiniteNumber(rawLayer.y, 0),
+      scale: clampNum(asFiniteNumber(rawLayer.scale, 1), 0.1, 4),
+      rotation: asFiniteNumber(rawLayer.rotation, 0),
+    };
+
+    if (kind === "paint") {
+      if (!Array.isArray(rawLayer.strokes)) {
+        throw new Error(`Paint layer "${rawLayer.name}" is missing stroke data.`);
+      }
+      layer.strokes = rawLayer.strokes.map((st, sIdx) => {
+        if (!isRecord(st) || !Array.isArray(st.points)) {
+          throw new Error(`Stroke ${sIdx + 1} on layer "${rawLayer.name}" is damaged.`);
+        }
+        return {
+          id: typeof st.id === "string" && st.id ? st.id : photoUid("st"),
+          mode: st.mode === "eraser" ? "eraser" : "brush",
+          color: typeof st.color === "string" ? st.color : "#eef2f6",
+          size: clampNum(asFiniteNumber(st.size, 0.02), 0.001, 0.25),
+          hardness: clampNum(asFiniteNumber(st.hardness, 75), 0, 100),
+          opacity: clampNum(asFiniteNumber(st.opacity, 100), 0, 100),
+          points: st.points.map((pt) => {
+            if (!isRecord(pt) || typeof pt.x !== "number" || typeof pt.y !== "number") {
+              throw new Error(`Stroke point on layer "${rawLayer.name}" is damaged.`);
+            }
+            return { x: pt.x, y: pt.y };
+          }),
+        };
+      });
+    } else if (kind === "text") {
+      if (!isRecord(rawLayer.text) || typeof rawLayer.text.content !== "string") {
+        throw new Error(`Text layer "${rawLayer.name}" is missing text data.`);
+      }
+      const t = rawLayer.text;
+      const content = rawLayer.text.content;
+      layer.text = {
+        content,
+        fontFamily: typeof t.fontFamily === "string" ? t.fontFamily : '"Segoe UI Variable", "Segoe UI", system-ui, sans-serif',
+        fontSize: clampNum(asFiniteNumber(t.fontSize, 64), 8, 400),
+        fontWeight: t.fontWeight === "400" || t.fontWeight === "600" || t.fontWeight === "700" ? t.fontWeight : "700",
+        color: typeof t.color === "string" ? t.color : "#eef2f6",
+        align: t.align === "left" || t.align === "right" || t.align === "center" ? t.align : "center",
+        shadow: typeof t.shadow === "boolean" ? t.shadow : true,
+      };
+    } else if (kind === "shape") {
+      if (!isRecord(rawLayer.shape) || typeof rawLayer.shape.variant !== "string" || !validShapeVariants.has(rawLayer.shape.variant)) {
+        throw new Error(`Shape layer "${rawLayer.name}" is missing shape data.`);
+      }
+      const s = rawLayer.shape;
+      layer.shape = {
+        variant: s.variant as ShapeVariant,
+        width: clampNum(asFiniteNumber(s.width, 0.28), 0.01, 2),
+        height: clampNum(asFiniteNumber(s.height, 0.2), 0.005, 2),
+        fill: typeof s.fill === "string" ? s.fill : "#4f8cff",
+        fillEnabled: typeof s.fillEnabled === "boolean" ? s.fillEnabled : true,
+        stroke: typeof s.stroke === "string" ? s.stroke : "#eef2f6",
+        strokeWidth: clampNum(asFiniteNumber(s.strokeWidth, 4), 0, 100),
+        radius: clampNum(asFiniteNumber(s.radius, 18), 0, 200),
+      };
+    } else if (kind === "image") {
+      if (!isRecord(rawLayer.image) || typeof rawLayer.image.assetId !== "string" || !assets[rawLayer.image.assetId]) {
+        throw new Error(`Image layer "${rawLayer.name}" references a missing image asset.`);
+      }
+      layer.image = {
+        name: typeof rawLayer.image.name === "string" ? rawLayer.image.name : layer.name,
+        assetId: rawLayer.image.assetId,
+      };
+    }
+
+    return layer;
+  });
+
+  const activeLayerId =
+    typeof parsed.activeLayerId === "string" && layers.some((l) => l.id === parsed.activeLayerId)
+      ? parsed.activeLayerId
+      : layers[layers.length - 1].id;
+
+  return {
+    format: PHOTO_PROJECT_FORMAT,
+    formatVersion: PHOTO_PROJECT_VERSION,
+    name: parsed.name,
+    width,
+    height,
+    ...(baseImageAssetId ? { baseImageAssetId } : {}),
+    adjustments,
+    transform,
+    layers,
+    activeLayerId,
+    assets,
+  };
+}
+
+export async function hydratePhotoProject(
+  project: PhotoProjectFile,
+  decodeImage: (asset: PhotoImageSource) => Promise<HTMLImageElement>,
+): Promise<PhotoDocument> {
+  const decodedCache = new Map<string, Promise<HTMLImageElement>>();
+  const loadAsset = (assetId: string): { source: PhotoImageSource; promise: Promise<HTMLImageElement> } => {
+    const raw = project.assets[assetId];
+    if (!raw) {
+      throw new Error(`Missing embedded image asset "${assetId}".`);
+    }
+    const source: PhotoImageSource = { id: assetId, mimeType: raw.mimeType, base64: raw.base64 };
+    let promise = decodedCache.get(assetId);
+    if (!promise) {
+      promise = decodeImage(source);
+      decodedCache.set(assetId, promise);
+    }
+    return { source, promise };
+  };
+
+  let baseImage: HTMLImageElement | undefined;
+  let baseImageSource: PhotoImageSource | undefined;
+  if (project.baseImageAssetId) {
+    const loaded = loadAsset(project.baseImageAssetId);
+    baseImageSource = loaded.source;
+    baseImage = await loaded.promise;
+  }
+
+  const layers: PhotoLayer[] = await Promise.all(
+    project.layers.map(async (layer) => {
+      const { image: serializedImage, ...rest } = layer;
+      const hydrated: PhotoLayer = {
+        ...rest,
+        ...(layer.strokes ? { strokes: layer.strokes.map((s) => ({ ...s, points: s.points.map((pt) => ({ ...pt })) })) } : {}),
+        ...(layer.text ? { text: { ...layer.text } } : {}),
+        ...(layer.shape ? { shape: { ...layer.shape } } : {}),
+      };
+      if (layer.kind === "image" && serializedImage) {
+        const loaded = loadAsset(serializedImage.assetId);
+        hydrated.image = {
+          element: await loaded.promise,
+          name: serializedImage.name,
+          source: loaded.source,
+        };
+      }
+      return hydrated;
+    }),
+  );
+
+  return {
+    name: project.name,
+    width: project.width,
+    height: project.height,
+    ...(baseImage ? { baseImage } : {}),
+    ...(baseImageSource ? { baseImageSource } : {}),
+    adjustments: { ...project.adjustments },
+    transform: { ...project.transform },
+    layers,
+    activeLayerId: project.activeLayerId,
+  };
 }
