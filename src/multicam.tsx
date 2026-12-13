@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as io from "./desktop";
 import { clamp, createTrack, endOf, newClip, roundTime, sliceClip, timecode, uid, type Asset, type Clip, type Multicam, type Project, type Track } from "./model";
 import { Select } from "./select";
+import { sourceVoiceEnergy } from "./timeline-signal";
 
 export function timecodeSeconds(value: string, rate: number) {
   const match = /^(\d{2}):([0-5]\d):([0-5]\d)([:;])(\d{2,3})$/.exec(value);
@@ -62,6 +63,52 @@ export function switchMulticam(item: Clip, time: number, angle: number, fps: num
   const cuts = [...state.cuts.filter((cut) => Math.abs(cut.at - key) > .00001), { at: key, angle }]
     .sort((a, b) => a.at - b.at);
   return multicamCompound(item, { ...state, cuts });
+}
+
+export function activeSpeakerCuts(project: Project, item: Clip) {
+  const settings = item.multicam;
+  const duration = item.compound?.duration;
+  if (!settings || !duration || duration > 7200) return;
+  const byId = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const angles = settings.angles.flatMap(({ clip }, index) => {
+    const asset = byId.get(clip.assetId ?? "");
+    return asset?.audio && (asset.signal || asset.peaks?.length) ? [{ asset, clip, index }] : [];
+  });
+  if (new Set(angles.map((angle) => angle.asset.path)).size < 2) return;
+  const energy = angles.map(({ asset, clip, index }) => ({
+    index,
+    sample: (at: number) => [0, .1, .2].reduce((total, shift) =>
+      total + sourceVoiceEnergy(asset, clip.source + (at + shift) * clip.rate), 0) / 3,
+  }));
+  const cuts: Multicam["cuts"] = [{ at: 0, angle: settings.cuts[0]?.angle ?? angles[0].index }];
+  let candidate = -1;
+  let began = 0;
+  let last = -Infinity;
+  for (let step = 0; step / 5 < duration - .35; step++) {
+    const at = step / 5;
+    let strongest = -1, maximum = 0, second = 0;
+    for (const source of energy) {
+      const score = source.sample(at);
+      if (score > maximum) {
+        second = maximum;
+        maximum = score;
+        strongest = source.index;
+      } else second = Math.max(second, score);
+    }
+    if (maximum < .055 || maximum < second * 1.32) {
+      candidate = -1;
+      continue;
+    }
+    if (strongest !== candidate) {
+      candidate = strongest;
+      began = at;
+    }
+    if (at - began < .4 - .000001 || began - last < .9 || cuts.at(-1)?.angle === candidate) continue;
+    if (began < .2 && cuts.length === 1) cuts[0].angle = candidate;
+    else cuts.push({ at: roundTime(began, project.fps), angle: candidate });
+    last = began;
+  }
+  return cuts;
 }
 
 function activeAngleIndex(state: Multicam, at: number) {
@@ -142,6 +189,8 @@ export function MulticamMonitor({ item, project, time, playing, toggle, change }
 }) {
   const settings = item.multicam!;
   const [replace, setReplace] = useState(false);
+  const [speakerCuts, setSpeakerCuts] = useState<Multicam["cuts"]>();
+  const [speakerNotice, setSpeakerNotice] = useState("");
   const at = clamp(item.source + time - item.start, item.source, item.source + item.length - 1 / project.fps);
   const activeCut = activeAngleIndex(settings, at);
   const current = settings.cuts[activeCut]?.angle ?? 0;
@@ -163,6 +212,25 @@ export function MulticamMonitor({ item, project, time, playing, toggle, change }
         {settings.angles.map(({ name }, i) => <option key={i} value={i}>Lock audio to {name}</option>)}
       </Select>
     </div>
+    <div className="property-tools">
+      <button type="button" onClick={() => {
+        const proposed = activeSpeakerCuts(project, item);
+        setSpeakerCuts(proposed);
+        setSpeakerNotice(proposed ? `${proposed.length} camera shots suggested from recorded voice levels.`
+          : "Speaker switching needs separate microphone audio on at least two synchronized camera angles.");
+      }}>Suggest active-speaker cuts</button>
+      {speakerCuts && <button type="button" onClick={() => {
+        change(multicamCompound(item, { ...settings, cuts: speakerCuts }));
+        setSpeakerCuts(undefined);
+        setSpeakerNotice("");
+      }}>Replace cuts with speaker switches</button>}
+    </div>
+    {speakerNotice && <p role="status">{speakerNotice}</p>}
+    {speakerCuts && <ul>
+      {speakerCuts.slice(0, 30).map((cut) => <li key={cut.at}>
+        {timecode(cut.at, project.fps)} · {settings.angles[cut.angle]?.name}
+      </li>)}
+    </ul>}
     <div className="multicam-grid">
       {settings.angles.map(({ name, clip }, index) => <button type="button" aria-pressed={index === current}
         key={index} onClick={() => enter(index)}>

@@ -26,8 +26,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { mediaUrl } from "./desktop";
-import { AudioEnvelopeCurve } from "./audio-envelope";
-import type { AudioEnvelope, AudioPoint } from "./audio-mix";
+import { AudioEnvelopeCurve, VolumeKeyframes } from "./audio-envelope";
+import { clipWaveform, type AudioEnvelope, type AudioPoint } from "./audio-mix";
 import { trimClipEdge } from "./editor-tools";
 import {
   clamp,
@@ -71,6 +71,8 @@ type Gesture = {
   height: number;
   keepSelection: boolean;
 };
+export type TimelineAudioMode = AudioEnvelope | "draw-gain";
+
 type Props = {
   project: Project;
   current: number;
@@ -95,7 +97,7 @@ type Props = {
   selectedTransition: string | null;
   transitionDragging: boolean;
   selectKey: (clip: Clip, time: number) => void;
-  audioEnvelope?: AudioEnvelope;
+  audioEnvelope?: TimelineAudioMode;
 };
 const icons = { text: Type, effect: Sparkles, video: Film, audio: Music2 };
 
@@ -127,6 +129,7 @@ export function Timeline({
 }: Props) {
   const range = useMemo(() => editRange(project), [project]);
   const scroller = useRef<HTMLDivElement>(null);
+  const rulerHead = useRef<HTMLDivElement>(null);
   const marqueeDrag = useRef<{
     pointer: number;
     x: number;
@@ -154,26 +157,40 @@ export function Timeline({
 
   function drawMarquee(event: ReactPointerEvent<HTMLElement>, finish = false) {
     const initial = marqueeDrag.current;
-    if (!initial || initial.pointer !== event.pointerId) return;
+    const viewport = scroller.current;
+    if (!initial || initial.pointer !== event.pointerId || !viewport) return;
     const dist = Math.hypot(event.clientX - initial.x, event.clientY - initial.y);
     if (!initial.moved && dist >= 4) initial.moved = true;
+    const bounds = viewport.getBoundingClientRect();
+    const head = rulerHead.current?.getBoundingClientRect();
+    const left = bounds.left + viewport.clientLeft;
+    const top = bounds.top + viewport.clientTop;
+    const right = left + viewport.clientWidth;
+    const bottom = top + viewport.clientHeight;
+    const minX = Math.min(right, Math.max(left, head?.right ?? left));
+    const minY = Math.min(bottom, Math.max(top, head?.bottom ?? top));
+    const x0 = clamp(initial.x, minX, right), x1 = clamp(event.clientX, minX, right);
+    const y0 = clamp(initial.y, minY, bottom), y1 = clamp(event.clientY, minY, bottom);
     const box = {
-      left: Math.min(initial.x, event.clientX),
-      top: Math.min(initial.y, event.clientY),
-      width: Math.abs(initial.x - event.clientX),
-      height: Math.abs(initial.y - event.clientY),
+      left: Math.min(x0, x1),
+      top: Math.min(y0, y1),
+      width: Math.abs(x0 - x1),
+      height: Math.abs(y0 - y1),
     };
+    const hits = () => box.width > 0 && box.height > 0
+      ? marqueeHits(box, initial.extend, initial.baseSelection)
+      : initial.baseSelection;
     if (!finish) {
       if (initial.moved) {
-        setMarquee(box);
-        const nextIds = marqueeHits(box, initial.extend, initial.baseSelection);
+        setMarquee({ ...box, left: box.left - left + viewport.scrollLeft, top: box.top - top + viewport.scrollTop });
+        const nextIds = hits();
         const sameSelection = nextIds.length === selected.size && nextIds.every((id) => selected.has(id));
         if (!sameSelection) selectMany(nextIds);
       }
       return;
     }
     if (initial.moved) {
-      selectMany(marqueeHits(box, initial.extend, initial.baseSelection));
+      selectMany(hits());
     } else {
       if (!initial.extend) select(null);
       seekOn(event);
@@ -468,6 +485,11 @@ export function Timeline({
     );
     const tileWidth = clip.length * pps;
     const ICON = clip.compound ? Layers : icons[track.kind];
+    const selectedClip = selected.has(clip.id);
+    const canEditAudio = selectedClip && !track.locked;
+    const hasAudioGraph = asset?.audio && !floating && tileWidth >= 28;
+    const drawEnvelope = audioEnvelope === "draw-gain" ? "gain" : audioEnvelope === "pan" ? "pan" : undefined;
+    const wave = track.kind === "audio" ? clipWaveform(clip, asset, tileWidth) : undefined;
     return (
       <div
         className={`timeline-clip ${track.kind} ${selected.has(clip.id) ? "selected" : ""} ${floating ? "ghost" : ""} ${clip.compound ? "compound" : ""} ${!floating && ghost?.clip.id === clip.id ? "drag-source" : ""}`}
@@ -587,9 +609,13 @@ export function Timeline({
             </svg>
           );
         })()}
-        {track.kind === "audio" && <Wave peaks={asset?.peaks} />}
-        {audioEnvelope && (asset?.audio || track.kind === "audio") && !floating && !track.locked && (selected.has(clip.id) || clip.audioAutomation?.[audioEnvelope]?.length) && tileWidth >= 22 && (() => {
-          const isGainEnvelope = audioEnvelope === "gain";
+        {track.kind === "audio" && <Wave peaks={wave} />}
+        {hasAudioGraph && audioEnvelope === "gain" && (track.kind === "audio" || selectedClip) &&
+          <VolumeKeyframes points={clip.audioAutomation?.gain} length={clip.length} fps={project.fps}
+            editable={canEditAudio} seek={(at) => seek(clip.start + at)}
+            onChange={(gain) => change(clip, { ...clip, audioAutomation: { ...clip.audioAutomation, gain } })} />}
+        {drawEnvelope && (asset?.audio || track.kind === "audio") && !floating && !track.locked && (selectedClip || clip.audioAutomation?.[drawEnvelope]?.length) && tileWidth >= 22 && (() => {
+          const isGainEnvelope = drawEnvelope === "gain";
           const rawGainPoints = clip.audioAutomation?.gain ?? [];
           const baseVolume = clamp(clip.volume, 0, 200);
           const baseScalar = isGainEnvelope ? baseVolume / 100 : 1;
@@ -598,13 +624,13 @@ export function Timeline({
                 ...point,
                 value: Math.max(0, point.value * baseScalar),
               }))
-            : clip.audioAutomation?.[audioEnvelope];
+            : clip.audioAutomation?.[drawEnvelope];
           const displayBaseValue = isGainEnvelope ? baseVolume : 0;
           const displayMax = isGainEnvelope ? Math.max(200, Math.round(baseScalar * 200)) : undefined;
           return (
             <AudioEnvelopeCurve
-              key={audioEnvelope}
-              channel={audioEnvelope}
+              key={drawEnvelope}
+              channel={drawEnvelope}
               points={displayPoints}
               baseValue={displayBaseValue}
               displayMax={displayMax}
@@ -615,7 +641,7 @@ export function Timeline({
                 if (!isGainEnvelope) {
                   change(clip, {
                     ...clip,
-                    audioAutomation: { ...clip.audioAutomation, [audioEnvelope]: nextDisplayPoints },
+                    audioAutomation: { ...clip.audioAutomation, [drawEnvelope]: nextDisplayPoints },
                   });
                   return;
                 }
@@ -685,6 +711,13 @@ export function Timeline({
     <div
       className={`timeline-scroll ${libraryDragging || ghost?.movedLayer ? "show-layer-targets" : ""} ${transitionDragging ? "dropping-transition" : ""}`}
       ref={scroller}
+      onPointerMove={(event) => drawMarquee(event)}
+      onPointerUp={(event) => drawMarquee(event, true)}
+      onLostPointerCapture={(event) => {
+        if (event.target !== event.currentTarget || marqueeDrag.current?.pointer !== event.pointerId) return;
+        marqueeDrag.current = null;
+        setMarquee(undefined);
+      }}
       onScroll={(event) =>
         setScroll({
           left: event.currentTarget.scrollLeft,
@@ -702,7 +735,7 @@ export function Timeline({
         }
       >
         <div className="timeline-row ruler-row">
-          <div className="track-head ruler-head">Tracks</div>
+          <div className="track-head ruler-head" ref={rulerHead}>Tracks</div>
           <div
             className="ruler"
             role="group"
@@ -846,12 +879,13 @@ export function Timeline({
               <div
                 className={`track-lane ${track.kind} ${track.hidden ? "hidden-track" : ""} ${ghost?.movedLayer && !ghost.before && ghost.clip.trackId === track.id ? "clip-destination" : ""}`}
                 data-lane={track.id}
-                title="Alt-drag empty space to select multiple clips"
+                title="Drag empty space to select multiple clips"
                 style={track.height ? { height: "100%" } : undefined}
                 onPointerDown={(event) => {
                   if (
                     event.button === 0 &&
-                    event.target === event.currentTarget
+                    event.target === event.currentTarget &&
+                    !marqueeDrag.current
                   ) {
                     const extend = event.shiftKey || event.ctrlKey || event.metaKey;
                     marqueeDrag.current = {
@@ -862,12 +896,9 @@ export function Timeline({
                       moved: false,
                       baseSelection: extend ? [...selected] : [],
                     };
-                    event.currentTarget.setPointerCapture(event.pointerId);
+                    scroller.current?.setPointerCapture(event.pointerId);
                   }
                 }}
-                onPointerMove={(event) => drawMarquee(event)}
-                onPointerUp={(event) => drawMarquee(event, true)}
-                onLostPointerCapture={() => { marqueeDrag.current = null; setMarquee(undefined); }}
               >
                 {(clipsByTrack.get(track.id) ?? []).map((clip) =>
                   visualClip(clip, track),
@@ -921,8 +952,8 @@ export function Timeline({
         {snapAt !== null && (
           <div className="snap-guide" style={{ left: 168 + snapAt * pps }} />
         )}
+        {marquee && <div className="timeline-marquee" style={marquee} aria-hidden="true" />}
       </div>
-      {marquee && createPortal(<div className="timeline-marquee" style={marquee} aria-hidden="true" />, document.body)}
       {ghost?.movedLayer &&
         createPortal(
           <div className="clip-drag-overlay">

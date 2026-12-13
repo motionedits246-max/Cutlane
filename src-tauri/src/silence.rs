@@ -6,7 +6,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Serialize, Debug, PartialEq)]
+#[derive(Clone, Copy, Serialize, Debug, PartialEq)]
 pub struct SilenceRange { pub start: f64, pub end: f64 }
 
 #[derive(Clone, Serialize)]

@@ -1,4 +1,4 @@
-import { durationOf, endOf, type Clip, type Project } from "./model";
+import { createTrack, durationOf, endOf, newClip, roundTime, type Clip, type Project, type Track } from "./model";
 import type { Caption } from "./plugin-schema";
 
 export type SubtitleFormat = "srt" | "vtt";
@@ -32,6 +32,46 @@ export function parseSubtitles(value: string): Caption[] {
   }
   if (!captions.length) throw new Error("No timed SRT or WebVTT captions were found.");
   return captions.sort((a, b) => a.start - b.start);
+}
+
+export function addCaptionClips(project: Project, captions: Caption[], anchor: number, source?: Clip): Project {
+  const lanes: { track: Track; end: number }[] = [];
+  const clips: Clip[] = [];
+  const first = source?.start ?? anchor;
+  const rate = source?.rate ?? 1;
+  const portrait = project.width < project.height;
+  const cues = source ? captions.flatMap((caption) => speechPhrases(caption, portrait ? 26 : 36)) : captions.slice();
+  for (const caption of cues.sort((a, b) => a.start - b.start)) {
+    const start = first + caption.start / rate;
+    const clipStart = source ? start : roundTime(start, project.fps);
+    const cueEnd = first + caption.end / rate;
+    const end = Math.min(
+      source ? cueEnd : roundTime(cueEnd, project.fps),
+      source ? endOf(source) : Infinity,
+    );
+    if (end - clipStart < (source ? 1 / 120 : 1 / project.fps) - 1e-9) continue;
+    let lane = lanes.find(({ end }) => end <= clipStart + 0.00001);
+    if (!lane) {
+      lane = { track: { ...createTrack("text"), name: lanes.length ? `Captions ${lanes.length + 1}` : "Captions" }, end: 0 };
+      lanes.push(lane);
+    }
+    lane.end = end;
+    const laneIndex = Math.min(4, lanes.indexOf(lane));
+    clips.push({
+      ...newClip(lane.track, clipStart), label: caption.text.split("\n")[0].slice(0, 50),
+      text: caption.text, caption: true, length: end - clipStart,
+      fontSize: source ? (portrait ? 4.25 : 5.4) : 4.5,
+      y: source ? 34 - laneIndex * 12 : 37 - laneIndex * 8,
+      ...(source && { textBox: true, textVisual: { align: "center", boxColor: "#111318", autoFit: { width: 86, height: 19 } } }),
+      wordTiming: caption.words?.map((word) => ({
+        text: word.text, start: Math.max(0, first + word.start / rate - clipStart),
+        end: Math.min(end - clipStart, first + word.end / rate - clipStart),
+      })).filter((word) => word.end > word.start),
+      textOutline: true,
+    });
+  }
+  if (!clips.length) return project;
+  return { ...project, tracks: [...lanes.map(({ track }) => track), ...project.tracks], clips: [...project.clips, ...clips] };
 }
 
 export function captionClips(project: Project) {
@@ -102,6 +142,45 @@ export function checkCaptions(project: Project, reference: Caption[] = []): Capt
 
 const graphemeSegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : undefined;
 const graphemes = (text: string) => graphemeSegmenter ? Array.from(graphemeSegmenter.segment(text), ({ segment }) => segment) : Array.from(text);
+const wordSegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : undefined;
+const wordKey = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+
+function speechPhrases(caption: Caption, maxWidth: number): Caption[] {
+  const text = caption.text.trim().replace(/\s+/gu, " ");
+  if (!text || !Number.isFinite(caption.start) || !Number.isFinite(caption.end) || caption.start < 0 || caption.end <= caption.start) return [];
+  const words = caption.words ?? [];
+  const fallback = { ...caption, text: wrapCaption(text, maxWidth, true), words: undefined };
+  if (!words.length || words.some((word, i) => !Number.isFinite(word.start) || !Number.isFinite(word.end) ||
+    word.start < caption.start || word.end > caption.end || word.start >= word.end ||
+    (i > 0 && (word.start < words[i - 1].start || word.end < words[i - 1].end)))) return [fallback];
+
+  let spans = Array.from(text.matchAll(/\S+/gu), (match) => ({ index: match.index, key: wordKey(match[0]) }))
+    .filter(({ key }) => key);
+  const matchesWords = () => spans.length === words.length && spans.every(({ key }, i) => key === wordKey(words[i].text));
+  if (!matchesWords() && wordSegmenter) {
+    spans = Array.from(wordSegmenter.segment(text)).filter(({ isWordLike }) => isWordLike)
+      .map(({ index, segment }) => ({ index, key: wordKey(segment) }));
+  }
+  if (!matchesWords()) return [fallback];
+
+  const cues: Caption[] = [];
+  let first = 0;
+  for (let i = 1; i <= words.length; i++) {
+    const from = first === 0 ? 0 : spans[first].index;
+    const end = spans[i]?.index ?? text.length;
+    const phrase = text.slice(from, end).trim();
+    const next = words[i];
+    if (next && next.start - words[i - 1].end < .35 && i - first < 6 &&
+      next.end - words[first].start <= 2.4 &&
+      graphemes(text.slice(from, spans[i + 1]?.index ?? text.length).trim()).length <= maxWidth * 1.55) continue;
+    cues.push({
+      start: words[first].start, end: words[i - 1].end,
+      text: wrapCaption(phrase, maxWidth, true), words: words.slice(first, i),
+    });
+    first = i;
+  }
+  return cues;
+}
 
 export function wrapCaption(text: string, maxLength: number, keepTimedWords: boolean) {
   const lines: string[] = [];

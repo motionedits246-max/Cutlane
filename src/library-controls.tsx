@@ -4,10 +4,11 @@ import { binOptions, defaultLibraryFilter, mediaLabels, type LibraryFilter } fro
 import type { Asset, AssetOrganization, MediaBin } from "./model";
 import { Select } from "./select";
 
-export function LibraryControls({ filters, setFilters, bins, list, setList, manage }: {
+export function LibraryControls({ filters, setFilters, bins, smartTags, list, setList, manage }: {
   filters: LibraryFilter;
   setFilters: (next: LibraryFilter) => void;
   bins: MediaBin[];
+  smartTags: string[];
   list: boolean;
   setList: (list: boolean) => void;
   manage: (id?: string) => void;
@@ -32,6 +33,11 @@ export function LibraryControls({ filters, setFilters, bins, list, setList, mana
       </button>
     </div>
     {more && <div className="library-filters">
+      {smartTags.length > 0 && <label>Smart bin <Select aria-label="Smart bin" value={filters.smartTag ?? ""}
+        onChange={(smartTag) => update({ smartTag })}>
+        <option value="">All media tags</option>
+        {smartTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+      </Select></label>}
       <label>Rating <Select aria-label="Minimum rating" value={filters.rating} onChange={(rating) => update({ rating: +rating })}>
         <option value={0}>Any rating</option>
         {[1, 2, 3, 4, 5].map((rating) => <option key={rating} value={rating}>{rating}+ stars</option>)}
@@ -73,6 +79,7 @@ export function AssetOrganizationControls({ asset, bins, update }: {
       <option value="">No label</option>
       {mediaLabels.map((label) => <option key={label.id} value={label.id}>{label.name}</option>)}
     </Select>
+    {!!info?.smartTags?.length && <small className="minor-copy">{info.smartTags.join(" · ")}</small>}
     <button aria-label={info?.favorite ? "Remove favorite" : "Add favorite"} aria-pressed={!!info?.favorite}
       onClick={() => update({ favorite: !info?.favorite || undefined })}><Star size={14} /></button>
   </div>;

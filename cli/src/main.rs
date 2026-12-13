@@ -83,6 +83,10 @@ fn render(tools: &Ffmpeg, job: RenderJob, base: &Path) -> Result<()> {
         let index = project.sequences.iter().position(|item| item.id == timeline || item.name == timeline)
             .ok_or_else(|| format!("Timeline {timeline:?} was not found in {}.", source.display()))?;
         let item = project.sequences.swap_remove(index);
+        if let Some(canvas) = item.canvas {
+            project.width = canvas.width;
+            project.height = canvas.height;
+        }
         project.tracks = item.tracks;
         project.clips = item.clips;
         project.markers = item.markers;

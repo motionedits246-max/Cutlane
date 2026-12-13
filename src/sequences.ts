@@ -121,12 +121,12 @@ export function timelineView(
   root: Project,
   address: TimelineAddress,
 ): Project {
-  const section =
-    compoundAt(root, address)?.compound ??
-    root.sequences?.find(({ id }) => id === address.sequence) ??
-    root;
+  const sequence = root.sequences?.find(({ id }) => id === address.sequence);
+  const section = compoundAt(root, address)?.compound ?? sequence ?? root;
   return {
     ...root,
+    ...sequence?.canvas,
+    matchFirstClip: sequence?.canvas ? undefined : root.matchFirstClip,
     tracks: orderedTracks(section.tracks),
     clips: section.clips,
     markers: section.markers,
@@ -151,15 +151,16 @@ export function changeTimeline(
     rangeOut,
     tracks: orderedTracks(next.tracks),
   };
+  const sequence = root.sequences?.find(({ id }) => id === address.sequence);
+  const canvas = sequence?.canvas;
   const globals = {
     name: next.name,
-    width: next.width,
-    height: next.height,
+    width: canvas ? root.width : next.width,
+    height: canvas ? root.height : next.height,
     fps: next.fps,
-    matchFirstClip: next.matchFirstClip,
+    matchFirstClip: canvas ? root.matchFirstClip : next.matchFirstClip,
     assets: next.assets,
   };
-  const sequence = root.sequences?.find(({ id }) => id === address.sequence);
 
   function replace(
     section: Project | Sequence | Compound,
@@ -199,6 +200,7 @@ export function changeTimeline(
         section === sequence
           ? {
               ...section,
+              ...(canvas && { canvas: { width: next.width, height: next.height } }),
               ...(address.path.length
                 ? { clips: replace(section, 0) }
                 : content),

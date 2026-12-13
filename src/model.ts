@@ -34,9 +34,10 @@ export type Tab =
   | "Adjustment"
   | "Animations";
 
-export type SourceSubclip = { id: string; name: string; start: number; end: number };
+export type SourceSubclip = { id: string; name: string; start: number; end: number; people?: string[] };
 export type MediaBin = { id: string; name: string; parentId?: string };
-export type AssetOrganization = { binId?: string; favorite?: boolean; rating?: number; label?: string; addedAt?: number };
+export type VisualDescription = { at: number; text: string; vector: string };
+export type AssetOrganization = { binId?: string; favorite?: boolean; rating?: number; label?: string; addedAt?: number; smartTags?: string[]; visualDescriptions?: VisualDescription[]; people?: string[] };
 
 export type Asset = {
   id: string;
@@ -176,6 +177,7 @@ export type Clip = {
   fit: "contain" | "cover" | "stretch" | "blur";
   layoutCell?: LayoutCell;
   look: string;
+  basicLook?: string;
   letterbox?: Letterbox;
   effects: string[];
   frameInputs?: Record<string, FrameInput>;
@@ -202,6 +204,7 @@ export type Clip = {
   sourceCrop?: SourceCrop;
   text?: string;
   caption?: boolean;
+  captionSpeaker?: string;
   wordTiming?: CaptionWord[];
   textBox?: boolean;
   textOutline?: boolean;
@@ -224,7 +227,7 @@ export type Multicam = {
   cuts: { at: number; angle: number }[];
   audio: "follow" | number;
 };
-export type Sequence = TimelineContent & { id: string; name: string };
+export type Sequence = TimelineContent & { id: string; name: string; canvas?: { width: number; height: number } };
 
 export function requiredSourceDuration(clips: Clip[], id: string): number {
   return clips.reduce((duration, clip) => {
@@ -528,6 +531,32 @@ export const looks = [
   { id: "high", name: "High Key", css: "brightness(1.24) saturate(.82)" },
 ];
 
+export const neutralColorAdjustments = { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0 };
+type ColorAdjustments = typeof neutralColorAdjustments;
+
+const basicLooks = new Map<string, Partial<ColorAdjustments>>([
+  ["none", {}],
+  ["blue", { exposure: -8, contrast: 15, saturation: 22, temperature: -36 }],
+  ["frost", { exposure: 26, contrast: -11, saturation: -34, temperature: -34 }],
+  ["amber", { exposure: 6, contrast: 16, saturation: 20, temperature: 54 }],
+  ["soft", { exposure: 16, contrast: -19, saturation: -10 }],
+  ["nordic", { exposure: -8, contrast: 28, saturation: -28, temperature: -24 }],
+  ["cinema", { exposure: -18, contrast: 36, saturation: 32, temperature: -12, tint: 8 }],
+  ["warm", { exposure: 28, saturation: 28, temperature: 41 }],
+  ["vintage", { exposure: 4, contrast: -14, saturation: -21, temperature: 76 }],
+  ["matte", { contrast: -26, saturation: -14 }],
+  ["mono", { contrast: 29, saturation: -100 }],
+  ["high", { exposure: 48, saturation: -18 }],
+]);
+
+export function applyClipLook(clip: Clip, id: string): Partial<Clip> {
+  const values = basicLooks.get(id);
+  if (values) {
+    return { ...neutralColorAdjustments, ...values, look: "none", basicLook: id === "none" ? undefined : id };
+  }
+  return { ...(clip.basicLook && neutralColorAdjustments), look: id, basicLook: undefined };
+}
+
 export const effects = [
   { id: "glow", name: "Soft Glow", css: "brightness(1.08) saturate(1.16)" },
   { id: "blur", name: "Lens Blur", css: "blur(4px)" },
@@ -719,6 +748,13 @@ export function sliceClip(clip: Clip, from: number, length: number): Clip {
   ] : [];
   const keysByTime = new Map(keys.map((key) => [key.at, key]));
   const cutBands = clip.audioStrip?.fx?.spectralNotches;
+  const frameInputs = from && clip.frameInputs ? Object.fromEntries(Object.entries(clip.frameInputs).map(([id, input]) => {
+    if (input.track?.length && ["subject-isolation", "point-mask", "point-repair", "object-repair", "portrait-relight", "portrait-retouch"].includes(id))
+      return [id, { ...input, track: input.track.map((key) => ({ ...key, at: key.at - from })) }];
+    if (input.regions?.length && ["face-obscure", "screen-obscure", "plate-obscure", "eye-contact"].includes(id))
+      return [id, { ...input, regions: input.regions.map((track) => track.map(([at, ...values]) => [at - from, ...values])) }];
+    return [id, input];
+  })) : clip.frameInputs;
   for (const channel of animated) {
     let previous = 0;
     for (const key of clip.keys) {
@@ -753,6 +789,7 @@ export function sliceClip(clip: Clip, from: number, length: number): Clip {
     rotation: pose.rotation,
     opacity: pose.opacity,
     masks: clip.masks?.map((mask) => sliceMask(mask, from, length)),
+    frameInputs,
     audioAutomation: sliceAudioAutomation(clip.audioAutomation, from, length),
     audioStrip: clip.audioStrip && cutBands ? { ...clip.audioStrip, fx: { ...clip.audioStrip.fx,
       spectralNotches: cutBands.map((band) => ({ ...band, start: Math.max(0, band.start - from), end: Math.min(length, band.end - from) }))

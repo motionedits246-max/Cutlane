@@ -204,6 +204,26 @@ mod tests {
     }
 
     #[test]
+    fn sequence_canvas_round_trips_without_resizing_the_project() {
+        let work = tempfile::tempdir().unwrap();
+        let file = work.path().join("highlights.cutlane");
+        let mut current = project();
+        current.sequences = serde_json::from_value(json!([
+            { "id": "legacy", "name": "Legacy timeline", "tracks": [], "clips": [] },
+            { "id": "short", "name": "Short", "tracks": [], "clips": [],
+              "canvas": { "width": 1080, "height": 1920 } }
+        ])).unwrap();
+        write(&file, ProjectDocument { project: current, history: None }).unwrap();
+        let mut saved = read(&file).unwrap().project;
+        assert_eq!((saved.width, saved.height), (1920, 1080));
+        assert!(saved.sequences[0].canvas.is_none());
+        let canvas = saved.sequences[1].canvas.as_mut().unwrap();
+        assert_eq!((canvas.width, canvas.height), (1080, 1920));
+        canvas.width = 1081;
+        assert!(saved.validate().is_err());
+    }
+
+    #[test]
     fn stale_revision_cannot_overwrite_another_edit() {
         let work = tempfile::tempdir().unwrap();
         let file = work.path().join("shared.cutlane");

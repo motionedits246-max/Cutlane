@@ -15,6 +15,7 @@ export type LibraryFilter = {
   resolution: number;
   duration: string;
   addedAfter: string;
+  smartTag?: string;
 };
 export const defaultLibraryFilter: LibraryFilter = { bin: "", favorites: false, rating: 0, resolution: 0, duration: "", addedAfter: "" };
 
@@ -92,6 +93,7 @@ export function libraryMatches(assets: Asset[], bins: MediaBin[], filter: Librar
     if (filter.bin === "unfiled" && info?.binId) return false;
     if (inBin && (!info?.binId || !inBin.has(info.binId))) return false;
     if (filter.favorites && !info?.favorite) return false;
+    if (filter.smartTag && !info?.smartTags?.includes(filter.smartTag)) return false;
     if (filter.rating && (info?.rating ?? 0) < filter.rating) return false;
     if (filter.resolution && Math.min(asset.width, asset.height) < filter.resolution) return false;
     if (filter.duration === "under10" && asset.duration >= 10) return false;

@@ -51,6 +51,33 @@ export function matchColorLevels(source: ColorSample, reference: ColorSample): G
   return grade;
 }
 
+export const autoColorId = "auto-color";
+
+export function autoColorGrade(samples: ColorSample): Grade {
+  const grade = freshGrade(autoColorId);
+  const weights = [.2126, .7152, .0722];
+  const luma = (band: number) => samples.reduce((sum, channel, index) => sum + channel[band] * weights[index], 0);
+  const middle = luma(1);
+  const highlight = luma(2);
+  const spread = highlight - luma(0);
+  if (highlight < .035 || spread < .025) return grade;
+
+  grade.contrast = clamp(.66 / spread, .86, 1.22);
+  const correctedMid = Math.max(.015, (middle - .5) * grade.contrast + .5);
+  const correctedHigh = Math.max(.015, (highlight - .5) * grade.contrast + .5);
+  const baselineExposure = clamp(.44 / correctedMid, .72, 1.55);
+  grade.exposure = Math.log2(Math.min(baselineExposure, .94 / correctedHigh));
+
+  for (const [index, channel] of samples.entries()) {
+    // Use upper midtones for a restrained gray-world balance. Leave intentional saturated colors visible.
+    const mid = (channel[1] + channel[2]) / 2;
+    const gray = (middle + highlight) / 2;
+    const balance = gray / Math.max(.06, mid);
+    grade.gain[index] = clamp(1 + (balance - 1) * .65, .82, 1.18);
+  }
+  return grade;
+}
+
 export function readGradeGallery(): GradeReference[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");

@@ -23,8 +23,24 @@ export const mediaUrl = (path?: string) =>
       : desktop
         ? convertFileSrc(path)
         : undefined;
+export const localTranslationLanguages = (port: number) =>
+  invoke<import("./caption-translation").TranslationLanguage[]>("local_translation_languages", { port });
+export const translateCaptionBatch = (port: number, source: string, target: string, text: string[]) =>
+  invoke<string[]>("translate_caption_batch", { port, source, target, text });
+export const installedDubVoices = () => invoke<import("./caption-dub").DubVoice[]>("installed_dub_voices");
+export const renderCaptionDub = (voice: string, cues: import("./caption-dub").DubCue[]) =>
+  invoke<Asset[]>("render_caption_dub", { voice, cues });
+export const describePictureFrame = (image: string) => invoke<string>("describe_picture_frame", { image });
+export const tagPictureFrame = (image: string) => invoke<string>("tag_picture_frame", { image });
+export const embedPictureText = (text: string[]) => invoke<number[][]>("embed_picture_text", { text });
 export const systemFontFamilies = () => invoke<string[]>("system_font_families");
 export const downloadGoogleFont = (id: string) => invoke<ArrayBuffer>("google_font", { id });
+export const visionModel = (id: "faces" | "point-mask" | "screens") => invoke<ArrayBuffer>("vision_model", { id });
+export const onnxVisionModel = async (id: "identity" | "plates" | "repair") =>
+  convertFileSrc(await invoke<string>("onnx_vision_model", { id }));
+export const saveRepairPlate = (png: ArrayBuffer) => invoke<Asset>("save_repair_plate", png);
+export const whisperAvailable = () => invoke<boolean>("whisper_available");
+export const chooseWhisper = () => invoke<boolean>("choose_whisper");
 export const localMedia = () => invoke<Asset[]>("import_media");
 export const localMediaFolder = () => invoke<Asset[]>("import_media_folder");
 export const importOgraf = (options: {
@@ -41,6 +57,8 @@ export type SystemSample = { idle: number; kernel: number; user: number; memoryT
 export const systemSample = () => invoke<SystemSample>("system_sample");
 export const gpuSample = () => invoke<number | null>("gpu_sample");
 export const mediaCacheLocation = (action?: "choose" | "reset") => invoke<string>("media_cache_location", { action });
+export const scanVisibleText = (asset: Asset, start: number, seconds: number, language: string) =>
+  invoke<{ at: number; text: string }[]>("scan_visible_text", { asset, start, seconds, language });
 export const spectrogramAudio = (asset: Asset, start: number, seconds: number) =>
   invoke<ArrayBuffer>("spectrogram_audio", { asset, start, seconds });
 export const reduceRoomAudio = (asset: Asset, start: number, seconds: number, strength: number, decay: number) =>
@@ -161,12 +179,14 @@ export const watchCutouts = (fn: (asset: Asset) => void) =>
   listen<Asset>("cutlane-cutout-ready", ({ payload }) => fn(payload));
 
 export type SpeechIndexItem = { id: string; asset: string; cues: import("./model").CaptionWord[]; words: import("./model").CaptionWord[] };
-export const startSpeechIndex = (id: string, assets: Asset[]) => invoke<void>("start_speech_index", { id, assets });
+export const installedSpeechLanguages = () => invoke<{ code: string; name: string }[]>("installed_speech_languages");
+export const startSpeechIndex = (id: string, assets: Asset[], language?: string) =>
+  invoke<void>("start_speech_index", { id, assets, language });
 export const watchSpeechIndex = (fn: (item: SpeechIndexItem) => void) =>
   listen<SpeechIndexItem>("cutlane-speech-index", ({ payload }) => fn(payload));
 
-export const startCaptions = (id: string, asset: Asset, start: number, seconds: number, transcript = false) =>
-  invoke<void>("start_captions", { id, asset, start, seconds, transcript });
+export const startCaptions = (id: string, asset: Asset, start: number, seconds: number, transcript = false, language?: string) =>
+  invoke<void>("start_captions", { id, asset, start, seconds, transcript, language });
 export const watchCaptions = (fn: (event: { id: string; captions: import("./plugin-schema").Caption[] }) => void) =>
   listen<Parameters<typeof fn>[0]>("cutlane-captions-ready", ({ payload }) => fn(payload));
 

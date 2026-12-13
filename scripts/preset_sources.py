@@ -109,6 +109,9 @@ def fringe_filter(fringe, strength="1"):
 
 EDITOR_EFFECTS = frozenset({
     "recipe-grain", "luma-key", "difference-key", "track-matte", "secondary-grade", "input-lut", "output-lut",
+    "cutout-edge-refine", "portrait-retouch", "portrait-relight", "object-repair", "subject-isolation",
+    "point-mask", "point-repair", "eye-contact", "face-obscure", "screen-obscure", "plate-obscure",
+    "restore-detail", "video-denoise",
 })
 
 

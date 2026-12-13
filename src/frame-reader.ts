@@ -120,7 +120,9 @@ export function makeFrameReader(asset: Asset, assets: Asset[], width: number, he
     async paint(clip: Clip, time: number, prepareHistory = false, audio?:ProgramAudio, reduced=false, matte?: RenderClip) {
       const ids = clip.effects.filter(frameType);
       const mapEntries:[string,string|undefined][] = [
-        ...ids.map((id):[string,string|undefined]=>[id,id === "track-matte" ? matte?.clip.assetId : clip.frameInputs?.[id]?.asset]),
+        ...ids.map((id):[string,string|undefined]=>[id,id === "track-matte" ? matte?.clip.assetId
+          : id === "cutout-edge-refine" && Number(clip.frameInputs?.[id]?.options?.detail) > 0
+            ? asset.originalAssetId : clip.frameInputs?.[id]?.asset]),
         ...(clip.motions ?? []).map((motion):[string,string|undefined]=>[motion.id,motion.asset]),
       ];
       const activeAssets = new Set(mapEntries.map(([,asset])=>asset));
@@ -170,8 +172,10 @@ export function makeFrameReader(asset: Asset, assets: Asset[], width: number, he
           mapContext.drawImage(matteLayer, -map.width / 2, -map.height / 2);
           mapContext.restore();
         } else {
-          await input.seek(time);
-          draw(mapContext,input.source,"stretch");
+          const guide = id === "cutout-edge-refine";
+          await input.seek(guide ? clip.source + frameClock(ids, time, fps) * clip.rate : time);
+          const matchClip = guide || id === "object-repair" || id === "point-repair";
+          draw(mapContext, input.source, matchClip ? clip.fit : "stretch", matchClip ? clip.sourceCrop : undefined);
         }
         maps.set(id,mapContext.getImageData(0,0,map.width,map.height));
       }

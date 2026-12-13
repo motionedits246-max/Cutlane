@@ -87,7 +87,9 @@ export function stockWav(sound: Sound, duration = sound.duration): ArrayBuffer {
       }
     } else {
       const env = Math.pow(Math.sin(Math.PI * p), sound.genre === "Whoosh" ? 1.9 : .9);
-      if (sound.genre === "Whoosh") {
+      if (sound.id === "word-bleep") {
+        sample = .48 * wave(at * 1000);
+      } else if (sound.genre === "Whoosh") {
         const bright = sound.id === "air-sweep" ? .65 : .2;
         sample = env * (bright * (noise - low) + .9 * low + .11 * wave(80 * at + 480 * at * p));
       } else if (sound.genre === "Hit") {

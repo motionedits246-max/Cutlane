@@ -26,6 +26,14 @@ mod preset_assets;
 mod system_fonts;
 #[cfg(target_os = "windows")]
 mod speech;
+#[cfg(target_os = "windows")]
+mod whisper_speech;
+#[cfg(target_os = "windows")]
+mod caption_translation;
+#[cfg(target_os = "windows")]
+mod dubbing;
+#[cfg(target_os = "windows")]
+mod local_vision;
 
 #[cfg(target_os = "windows")]
 mod windows {
@@ -198,6 +206,13 @@ mod windows {
                 crate::editor::list_project_versions,
                 crate::editor::open_project_version,
                 crate::editor::save_subtitles,
+                crate::caption_translation::local_translation_languages,
+                crate::caption_translation::translate_caption_batch,
+                crate::dubbing::installed_dub_voices,
+                crate::editor::render_caption_dub,
+                crate::local_vision::describe_picture_frame,
+                crate::local_vision::tag_picture_frame,
+                crate::local_vision::embed_picture_text,
                 crate::editor::freeze_source_frame,
                 crate::editor::stabilize_clip_range,
                 crate::editor::export_hdr_source,
@@ -249,14 +264,21 @@ mod windows {
                 crate::editor::create_optimized_media,
                 crate::preset_assets::preset_asset,
                 crate::preset_assets::google_font,
+                crate::preset_assets::vision_model,
+                crate::preset_assets::onnx_vision_model,
+                crate::editor::save_repair_plate,
                 crate::system_fonts::system_font_families,
                 crate::editor::start_pause_scan,
                 crate::editor::start_visual_scan,
+                crate::editor::scan_visible_text,
                 crate::editor::align_audio,
                 crate::editor::measure_mix_loudness,
                 crate::editor::spectrogram_audio,
                 crate::editor::reduce_room_audio,
                 crate::editor::scan_audio_edges,
+                crate::speech::installed_speech_languages,
+                crate::whisper_speech::choose_whisper,
+                crate::whisper_speech::whisper_available,
                 crate::editor::start_speech_index,
                 crate::editor::start_captions
             ])

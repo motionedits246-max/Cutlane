@@ -35,6 +35,33 @@ import {
 import { ColorWorkspace, freshGrade } from "./grade";
 import { ColorLuts, updateLut } from "./color-luts";
 import { GradeGallery } from "./grade-gallery";
+import { autoColorGrade, autoColorId, captureGradeStill } from "./color-reference";
+import { TranscriptTitlePanel } from "./transcript-title-panel";
+import { AutoPunchPanel, BRollPanel } from "./transcript-visual-panel";
+import { insertBRoll, punchAtEmphasis } from "./transcript-visual-edits";
+import { applyWordRedaction, muteWordRanges, redactionRanges, type WordMatch } from "./speech-redaction";
+import { SpeechRedactionPanel } from "./speech-redaction-panel";
+import { CaptionDictionaryPanel } from "./caption-dictionary-panel";
+import { captionCorrections, readSpeechPreferences } from "./caption-dictionary";
+import { CaptionTranslationPanel } from "./caption-translation-panel";
+import { CaptionDubPanel } from "./caption-dub-panel";
+import { addCaptionDub, type DubCue, type DubVoice } from "./caption-dub";
+import { faceRows, speakerKeys } from "./face-motion";
+import { type FrameInput as AssistedFrameInput } from "./frame-effects";
+import { applyCaptionTranslations, translationCaptions } from "./caption-translation";
+import { PodcastPanel } from "./podcast-panel";
+import { addSpeakerLabels, buildPodcastVideo } from "./podcast-video";
+import { applySmartTags } from "./smart-bins";
+import { setPersonTags } from "./person-tags";
+import { PersonTagsPanel } from "./person-tags-panel";
+import { FaceMatchPanel } from "./face-match-panel";
+import { VisualDescriptionPanel } from "./visual-description-panel";
+import { applyDescriptionIndex } from "./visual-description-search";
+import { SmartBinsPanel } from "./smart-bins-panel";
+import { VisualInsightsPanel } from "./visual-insights-panel";
+import { OcrSearch } from "./ocr-search";
+import { refineMatteId } from "./matte-refinement";
+import { cutoutBalanceId, cutoutLinkId, removeCutoutBackdrop, replaceCutoutBackdrop, type BackgroundChoice, type BackgroundPlacement } from "./background-replacement";
 import { EditorRecovery } from "./recovery";
 import { VersionsPanel } from "./project-versions";
 import { exportFormats, exportResolutions, exportVariants, readExportProfiles, storeExportProfiles, resolveExportSize, estimatedExportBytes, approximateVideoBitrate, type DeliveryExtras, type ExportFormat, type ExportResolution, type ExportVariant } from "./export-variants";
@@ -108,7 +135,7 @@ import {
   type WorkspaceMode,
 } from "./workspace-layout";
 import { StockAudioPanel } from "./stock-audio-panel";
-import { stockSounds, type Sound } from "./stock-sounds";
+import { stockSounds, stockWav, type Sound } from "./stock-sounds";
 import { VoiceOver, type CaptureKind, type CapturePlacement } from "./voice-over";
 import { loadFavorites, loadPresetUsage, presetKey, recordPresetUse, type PresetReference } from "./preset-favorites";
 import { ExportProfiles, ReviewExport, plainDelivery } from "./export-options";
@@ -120,7 +147,11 @@ import { splitDetectedShots, VisualAnalysis, type ScanMode, type VisualDraft } f
 import { fillTemplateSlot } from "./project-templates";
 import { AudioMixer, StripControls } from "./audio-controls";
 import { BatchSilence } from "./batch-silence";
-import { dbToGainPercent, gainPercentToDb, previewPeaks, readEnvelope, resumePreviewAudio, roleTools, suggestedAudioRole, type AudioEnvelope, type AudioMix, type AudioStrip, type LoudnessReport } from "./audio-mix";
+import {
+  dbToGainPercent, editGainKey, gainKeyAt, gainKeyTime, gainPercentToDb, previewPeaks,
+  readEnvelope, resumePreviewAudio, roleTools, suggestedAudioRole, type AudioMix,
+  type AudioStrip, type LoudnessReport,
+} from "./audio-mix";
 import { applyClipPreset, loadClipPresets, storeClipPresets, type ClipPreset, type Macro, type StyleKind } from "./clip-presets";
 import { KeyframeCleanup } from "./keyframe-cleanup";
 import { KeyframeGraph } from "./keyframe-graph";
@@ -156,17 +187,20 @@ import {
 import { addSourceWordTimes, SpeechSearch } from "./speech-search";
 import { TranscriptAssemblyPanel } from "./transcript-assembly-panel";
 import { buildTranscriptSequence, type TranscriptEdit } from "./transcript-assembly";
+import { TranscriptHighlightsPanel } from "./transcript-highlights-panel";
+import { buildHighlightTimelines } from "./transcript-highlights";
 import { SpeechPanel, type SpeechScan } from "./speech-panel";
 import { reorderSpeech, tightenTalkingHead, trimSpeech } from "./speech-edit";
 import { advancedTrim, attributeGroups, deleteClips, fourPointEdit, styleSelectedCuts, timelineGaps, transferKeyframes, type BatchCutStyle, chaptersFromMarkers, editMarkedRange, matchCanvas, mediaMetadata, pasteClipAttributes,
   batchClipSpeed, retimedLength, cutTime, dissolveCuts, linkedSelection, setClipLinks, sourcePatchClips, nudgeClips, placeSourceOnTrack, selectedExport, sourceReplace, splitAt, tidyTimeline, type AttributeGroup, type NudgeMode } from "./editor-tools";
-import { captionClips, parseSubtitles, subtitleImportLimit, writeSubtitles, type SubtitleFormat } from "./subtitles";
+import { addCaptionClips, captionClips, parseSubtitles, subtitleImportLimit, writeSubtitles, type SubtitleFormat } from "./subtitles";
 import { linkTitleStyle, SharedTextStyles, updateSharedTextStyle, type SharedTextStyle } from "./shared-text-styles";
 import { TitleAppearance } from "./title-appearance";
 import { TitleMotionControls } from "./title-motion-controls";
 import { titleAnimation } from "./title-motion";
 import { followCornerPin, trackMaskPlane, trackPoint } from "./point-tracking";
 import { reframeClip, reframeSourcePoint } from "./reframe";
+import { trackCutoutForReframe } from "./reframe-matte";
 import { hasWhoosh, isEditorialCut, cutScene, cutEdit, cutVisual } from "./preset-cut-preview";
 import { TransitionMatteControls } from "./transition-matte-controls";
 import { applyCutPreset, applyCutPresets } from "./cut-application";
@@ -268,6 +302,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import * as io from "./desktop";
 import {
+  applyClipLook,
   clamp,
   createTrack,
   durationOf,
@@ -281,6 +316,7 @@ import {
   emptyProject,
   endOf,
   looks,
+  neutralColorAdjustments,
   newClip,
   poseAt,
   renderClips,
@@ -309,7 +345,7 @@ import {
 import { useLibraryDrag, type Payload, type DropTarget } from "./drag";
 import { Presets, PresetPreview, transitionNames } from "./presets";
 import { CanvasMenu } from "./canvas-menu";
-import { Timeline, Wave } from "./timeline";
+import { Timeline, Wave, type TimelineAudioMode } from "./timeline";
 import { MaskPanel } from "./mask-panel";
 import {
   createMask,
@@ -409,7 +445,21 @@ type Dialog =
   | "clip-presets"
   | "visual-analysis"
   | "speech-search"
+  | "transcript-titles"
+  | "auto-punch"
+  | "auto-b-roll"
+  | "speech-redaction"
+  | "podcast-video"
+  | "caption-dictionary"
+  | "caption-translation"
+  | "caption-dub"
+  | "speaker-labels"
+  | "source-quality"
+  | "similar-shots"
+  | "ocr-search"
   | "transcript-assembly"
+  | "long-to-shorts"
+  | "transcript-recap"
   | "beat-assembly"
   | "speech"
   | "edit-log"
@@ -418,6 +468,10 @@ type Dialog =
   | "project-fonts"
   | "camera-lut"
   | "media-bins"
+  | "smart-bins"
+  | "person-tags"
+  | "face-matches"
+  | "visual-description-search"
   | "versions"
   | "batch-transitions"
   | "trim-tools"
@@ -466,6 +520,10 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "title-workflows": "Title and caption tools",
   "thumbnail-maker": "Thumbnail maker",
   "caption-format": "Format captions",
+  "smart-bins": "Scan media for smart bins",
+  "person-tags": "Tag and find people",
+  "face-matches": "Find similar faces",
+  "visual-description-search": "Find footage by description",
   "review-comments": "Review comments",
   "review-share": "Review links",
   "social-publish": "Publish video",
@@ -477,10 +535,24 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "clip-presets": "My clip presets",
   "visual-analysis": "Analyze footage",
   "grade-gallery": "Grade gallery",
+  "transcript-titles": "Title media from transcripts",
+  "auto-punch": "Auto punch-in from speech",
+  "auto-b-roll": "Suggest B-roll from transcripts",
+  "speech-redaction": "Bleep and mute words",
+  "podcast-video": "Podcast to video",
+  "speaker-labels": "Add speaker labels",
+  "caption-translation": "Translate captions",
+  "caption-dub": "Dub captions",
+  "caption-dictionary": "Speech language and caption dictionary",
+  "source-quality": "Check source quality",
+  "similar-shots": "Find similar shots",
+  "ocr-search": "Search visible text",
   "audio-mixer": "Audio mixer",
   "batch-silence": "Batch trim silent edges",
   "speech-search": "Search source speech",
   "transcript-assembly": "Transcript assembly",
+  "long-to-shorts": "Long video to shorts",
+  "transcript-recap": "Recap and trailer builder",
   "beat-assembly": "Assemble to music",
   speech: "Speech editing",
   "edit-log": "Edit log",
@@ -582,38 +654,6 @@ type PluginJob = {
   worker?: Worker;
 };
 
-function addCaptionClips(project: Project, captions: Caption[], anchor: number, source?: Clip): Project {
-  const lanes: { track: Track; end: number }[] = [];
-  const clips: Clip[] = [];
-  const first = source?.start ?? anchor;
-  const rate = source?.rate ?? 1;
-  for (const caption of captions.slice().sort((a, b) => a.start - b.start)) {
-    const start = roundTime(first + caption.start / rate, project.fps);
-    const end = Math.min(
-      roundTime(first + caption.end / rate, project.fps),
-      source ? endOf(source) : Infinity,
-    );
-    if (end - start < 1 / project.fps - 0.00001) continue;
-    let lane = lanes.find(({ end }) => end <= start + 0.00001);
-    if (!lane) {
-      lane = { track: { ...createTrack("text"), name: lanes.length ? `Captions ${lanes.length + 1}` : "Captions" }, end: 0 };
-      lanes.push(lane);
-    }
-    lane.end = end;
-    clips.push({
-      ...newClip(lane.track, start), label: caption.text.split("\n")[0].slice(0, 50),
-      text: caption.text, caption: true, length: end - start, fontSize: 4.5, y: 37 - Math.min(4, lanes.indexOf(lane))*8,
-      wordTiming: caption.words?.map((word) => ({
-        text: word.text, start: Math.max(0, first + word.start / rate - start),
-        end: Math.min(end - start, first + word.end / rate - start),
-      })).filter((word) => word.end > word.start),
-      textOutline: true,
-    });
-  }
-  if (!clips.length) return project;
-  return { ...project, tracks: [...lanes.map(({ track }) => track), ...project.tracks], clips: [...project.clips, ...clips] };
-}
-
 type PluginCaptionInsert =
   | { status: "added"; root: Project; added: number }
   | { status: "empty"; root: Project; added: 0 }
@@ -698,6 +738,7 @@ function Inspector({
   patch,
   time,
   toggleKey,
+  toggleVolumeKey,
   openKeyframeGraph,
   openMotionRecipes,
   openTransformTools,
@@ -705,7 +746,6 @@ function Inspector({
   openRetimeCurve,
   maskTools,
   cutoutTools,
-  filterReady,
   textValue,
   onTextDraft,
   onTextCommit,
@@ -725,6 +765,7 @@ function Inspector({
   patch: (delta: Partial<Clip>) => void;
   time: number;
   toggleKey: (channel?: KeyChannel) => void;
+  toggleVolumeKey: () => void;
   openKeyframeGraph?: () => void;
   openMotionRecipes?: () => void;
   openTransformTools?: () => void;
@@ -732,7 +773,6 @@ function Inspector({
   openRetimeCurve?: () => void;
   maskTools?: ReactNode;
   cutoutTools?: ReactNode;
-  filterReady: (id: string) => boolean;
   textValue?: string;
   onTextDraft: (value: string) => void;
   onTextCommit: (value: string) => void;
@@ -1061,19 +1101,19 @@ function Inspector({
         {locked ? <span className="clip-locked-pill">Locked</span> : null}
       </div>
       <div className="inspector-scroll">
-      <fieldset disabled={locked} className="inspector-fields" key={clip.id}>
+      <fieldset disabled={locked} className={`inspector-fields${clip.caption ? " caption-inspector" : ""}`} key={clip.id}>
         {tab === "Mask" && maskTools}
         {tab === "Cutout" && cutoutTools}
         {tab === "Video" && (
           <>
             <div className="section-label property-heading">
-              Transform
+              {clip.caption ? "Caption properties" : "Transform"}
               <IconButton
                 label="Reset transform"
                 onClick={() =>
                   patch({
                     x: 0,
-                    y: 0,
+                    y: clip.caption ? 34 : 0,
                     scale: 100,
                     rotation: 0,
                     opacity: 100,
@@ -1089,8 +1129,14 @@ function Inspector({
             </div>
             {clip.textVisual?.svg ? null : isText ? (
               <>
+                {clip.caption && (
+                  <div className="caption-inspector-timing" aria-label="Caption timing">
+                    <div><small>In</small><time>{clip.start.toFixed(3)} s</time></div>
+                    <div><small>Out</small><time>{endOf(clip).toFixed(3)} s</time></div>
+                  </div>
+                )}
                 <label className="field title-field">
-                  <span>Text</span>
+                  <span>{clip.caption ? "Caption text" : "Text"}</span>
                   <textarea
                     value={textValue ?? clip.text ?? ""}
                     placeholder="Enter text"
@@ -1103,6 +1149,7 @@ function Inspector({
                     }
                   />
                 </label>
+                {clip.caption && <div className="section-label">Caption style</div>}
                 {sliderRow("Font size", "fontSize", 1, 30, 0.5)}
                 <TitleAppearance clip={clip} change={patch} projectFonts={project.fonts ?? []} />
                 <label className="field">
@@ -1260,13 +1307,7 @@ function Inspector({
               <IconButton
                 label="Reset adjustments"
                 onClick={() =>
-                  patch({
-                    exposure: 0,
-                    contrast: 0,
-                    saturation: 0,
-                    temperature: 0,
-                    tint: 0,
-                  })
+                  patch({ ...neutralColorAdjustments, basicLook: undefined })
                 }
               >
                 <RotateCcw />
@@ -1275,14 +1316,18 @@ function Inspector({
             <label className="field">
               <span>Look</span>
               <Select
-                value={clip.look}
-                onChange={(value) => patch({ look: value })}
+                aria-label="Look"
+                value={clip.basicLook ?? clip.look}
+                onChange={(value) => patch(applyClipLook(clip, value))}
               >
-                {looks.filter((look) => look.id === "none" || look.id === clip.look || filterReady(look.id)).map((look) => (
+                {looks.map((look) => (
                   <option value={look.id} key={look.id}>
                     {look.name}
                   </option>
                 ))}
+                {!looks.some((look) => look.id === (clip.basicLook ?? clip.look)) && (
+                  <option value={clip.basicLook ?? clip.look}>Applied library filter</option>
+                )}
               </Select>
             </label>
             {sliderRow("Brightness", "exposure", -100, 100)}
@@ -1639,6 +1684,49 @@ function Inspector({
                 <Volume2 size={14} /> {standard.name}
               </button>
             )}
+            <div className="field">
+              <span>Gain (dB)</span>
+              <input
+                type="number"
+                aria-label="Gain (dB)"
+                min={-60}
+                max={0}
+                step={0.5}
+                key={clip.volume}
+                defaultValue={
+                  clip.volume === 0
+                    ? -60
+                    : Number((20 * Math.log10(clip.volume / 100)).toFixed(2))
+                }
+                onBlur={(event) => {
+                  const db = +event.currentTarget.value;
+                  if (Number.isFinite(db) && event.currentTarget.value) {
+                    const volume =
+                      db <= -60
+                        ? 0
+                        : Math.min(
+                            100,
+                            Math.round(1000 * Math.pow(10, db / 20)) / 10,
+                          );
+                    if (Math.abs(volume - clip.volume) > 0.1)
+                      patch({ volume });
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+              />
+            </div>
+            {asset?.audio && (() => {
+              const at = gainKeyTime(time - clip.start, clip.length, project.fps);
+              const hasKey = !!gainKeyAt(clip.audioAutomation?.gain ?? [], at);
+              return <button type="button" className="wide inspector-action"
+                disabled={locked || time < clip.start || time > endOf(clip)}
+                onClick={toggleVolumeKey}>
+                <Diamond size={15} fill={hasKey ? "currentColor" : "none"} />
+                {hasKey ? "Remove volume keyframe at playhead" : "Add volume keyframe at playhead"}
+              </button>;
+            })()}
             <details className="inspector-accordion">
               <summary>Loudness, samples &amp; processing</summary>
               <div className="inspector-accordion-body">
@@ -1768,6 +1856,8 @@ function App() {
   const [mediaSelected, setMediaSelected] = useState<string | null>(null);
   const [source, setSource] = useState<{ asset: string; jump?: { time: number }; clip?: string }>();
   const [viewerMode, setViewerMode] = useState<"program" | "source">("program");
+  const [splitViewers, setSplitViewers] = useState(false);
+  const sourceResize = useRef<{ startX: number; width: number; split: number }>(null);
   const sourceEdit = useRef<SourceEdit>(null);
   const sourcePlaybackRef = useRef<SourcePlaybackControl>(null);
   const sourceSessionsRef = useRef<Record<string, SourceSession>>({});
@@ -1848,6 +1938,17 @@ function App() {
   const [viewerColor, setViewerColor] = useState("#383838");
   const [nudgeMode, setNudgeMode] = useState<NudgeMode>("move");
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [captionLanguage, setCaptionLanguage] = useState(() => readSpeechPreferences("whisper-auto").language);
+  const [captionWhisper, setCaptionWhisper] = useState<boolean>();
+  useEffect(() => {
+    if (!io.desktop || tab !== "Captions") return;
+    let current = true;
+    void io.whisperAvailable().then(
+      (available) => { if (current) setCaptionWhisper(available); },
+      () => { if (current) setCaptionWhisper(false); },
+    );
+    return () => { current = false; };
+  }, [tab, dialog]);
   const modal = useRef<HTMLElement>(null);
   const focusBeforeDialog = useRef<HTMLElement | null>(null);
   const dialogWasOpen = useRef(false);
@@ -1894,18 +1995,20 @@ function App() {
   const [visualDraft, setVisualDraft] = useState<VisualDraft>();
   const speechJobs = useRef(new Set<string>());
   const talkingHeadJobs = useRef(new Map<string, { root: Project; address: TimelineAddress; clip: Clip; epoch: number }>());
-  const transcriptJobs = useRef(new Map<string, { epoch: number; asset: Asset; start: number; length: number }>());
-  const speechIndex = useRef<{ id: string; epoch: number; paths: Map<string, string>; results: Map<string, io.SpeechIndexItem> }>(undefined);
+  const transcriptJobs = useRef(new Map<string, { epoch: number; asset: Asset; start: number; length: number; dictionary: string }>());
+  const speechIndex = useRef<{ id: string; epoch: number; paths: Map<string, string>; results: Map<string, io.SpeechIndexItem>; dictionary: string }>(undefined);
   const [speechIndexId, setSpeechIndexId] = useState<string>();
   const [indexNotice, setIndexNotice] = useState("");
 
 
   const [colorPickClip, setColorPickClip] = useState<string | null>(null);
-  const [reframePick, setReframePick] = useState<{ clip: string; ratio: "portrait" | "square" }>();
+  const [reframePick, setReframePick] = useState<{ clip: string; ratio: "portrait" | "square" | "subject-mask" | "point-mask" | "point-repair" }>();
+  const [faceReference, setFaceReference] = useState<{ asset: Asset; at: number }>();
+  const faceScan = useRef<AbortController>(undefined);
   const latestProject = useRef(rootProject);
   latestProject.current = rootProject;
   const [cutoutForClip, setCutoutForClip] = useState<Record<string, string>>({});
-  const cutoutRequests = useRef(new Map<string, { clip: string; asset: string; address: TimelineAddress; epoch: number }>());
+  const cutoutRequests = useRef(new Map<string, { clip: string; asset: string; address: TimelineAddress; epoch: number; replacement?: BackgroundPlacement }>());
   const projectEpoch = useRef(0);
   const [localOnly, setLocalOnly] = useState(localOnlyEnabled);
   const [socialExport, setSocialExport] = useState("");
@@ -1959,7 +2062,7 @@ function App() {
   const [exportExtras, setExportExtras] = useState(plainDelivery);
   const [loudness, setLoudness] = useState<{ project: Project; range?: EditRange; report?: LoudnessReport; error?: string }>();
   const [measuringLoudness, setMeasuringLoudness] = useState(false);
-  const [audioEnvelope, setAudioEnvelope] = useState<AudioEnvelope>();
+  const [audioEnvelope, setAudioEnvelope] = useState<TimelineAudioMode | "off">("gain");
   const [exportQuality, setExportQuality] = useState("balanced");
   const [exportScale, setExportScale] = useState(1);
   const [exportMode, setExportMode] = useState("single");
@@ -2187,6 +2290,7 @@ function App() {
   const meterLayers = useMemo(() => renderClips(project), [project]);
   const sourceAsset = project.assets.find(({ id }) => id === source?.asset);
   const showingSource = viewerMode === "source" && !!sourceAsset;
+  const showingBothViewers = splitViewers && !!sourceAsset;
   useEffect(() => {
     if (playing || home || mode === "Photo" || showingSource) audioPreviewHub.pause();
   }, [playing, home, mode, showingSource]);
@@ -3019,7 +3123,9 @@ function App() {
       }
       if (job.state === "canceled" || job.state === "failed") {
         cutoutRequests.current.delete(job.id);
-        pluginJobs.current.delete(job.id);
+        if (pluginJobs.current.delete(job.id) && job.state === "failed") {
+          setNotice(job.detail ?? "Caption generation failed.");
+        }
         transcriptJobs.current.delete(job.id);
         if (talkingHeadJobs.current.delete(job.id) && job.state === "failed") setNotice(job.detail ?? "Talking-head analysis failed.");
         if (speechJobs.current.delete(job.id)) setSpeech((draft) => draft?.id === job.id
@@ -3070,10 +3176,18 @@ function App() {
     });
     const indexing = io.watchSpeechIndex((item) => {
       const batch = speechIndex.current;
-      if (batch?.id === item.id && batch.epoch === projectEpoch.current) batch.results.set(item.asset, item);
+      if (batch?.id === item.id && batch.epoch === projectEpoch.current) {
+        const corrections = captionCorrections(batch.dictionary);
+        batch.results.set(item.asset, { ...item,
+          cues: item.cues.map((cue) => ({ ...cue, text: corrections.text(cue.text) })), words: corrections.words(item.words),
+        });
+      }
     });
-    const captions = io.watchCaptions(({ id, captions }) => {
+    const captions = io.watchCaptions(({ id, captions: recognized }) => {
       const scan = transcriptJobs.current.get(id);
+      const correct = captionCorrections(scan?.dictionary ?? "");
+      const captions = recognized.map((cue) => ({ ...cue, text: correct.text(cue.text),
+        words: cue.words && correct.words(cue.words) }));
       transcriptJobs.current.delete(id);
       if (scan?.epoch === projectEpoch.current) {
         commitRoot((root) => {
@@ -3096,15 +3210,16 @@ function App() {
       commitRoot((root) => changeTimeline(root, request.address, (p) => {
         const requested = p.clips.find((item) => item.id === request.clip && item.assetId === request.asset);
         const locked = p.tracks.find((item) => item.id === requested?.trackId)?.locked;
-        return {
-          ...p,
-          assets: [...p.assets, asset],
-          clips: requested && !locked
-            ? p.clips.map((item) => item === requested ? { ...item, assetId: asset.id } : item)
-            : p.clips,
-        };
+        const updated = requested && !locked ? { ...requested, assetId: asset.id } : undefined;
+        const next = { ...p, assets: [...p.assets, asset],
+          clips: updated ? p.clips.map((item) => item === requested ? updated : item) : p.clips };
+        const original = p.assets.find((item) => item.id === request.asset);
+        if (!request.replacement || !updated || !original) return next;
+        try { return replaceCutoutBackdrop(next, updated, original, request.replacement); }
+        catch { return next; }
       }));
-      setNotice(`Background removed from ${asset.name.replace(/ · Cutout$/, "")}.`);
+      setNotice(request.replacement ? "Cutout processed. Check the timeline for the replacement lane."
+        : `Background removed from ${asset.name.replace(/ · Cutout$/, "")}.`);
     });
     const drops = io.watchFileDrops((paths) => {
       if (!paths.length) return;
@@ -4256,7 +4371,11 @@ function App() {
         undefined, "title caption font style link");
       if (duration) {
         for (const size of refitFormats) action(`refit/${size.label}`, `Smart refit project to ${size.label}`,
-          () => commitRoot((root) => refitLayout(root, size.width, size.height)), undefined, "canvas template aspect rearrange");
+          () => {
+            const ownCanvas = rootProject.sequences?.find(({ id }) => id === activeAddress.sequence)?.canvas;
+            if (ownCanvas) commit((timeline) => refitLayout(timeline, size.width, size.height));
+            else commitRoot((root) => refitLayout(root, size.width, size.height));
+          }, undefined, "canvas template aspect rearrange");
         for (const aspect of ["2.39", "1.85"] as const) action(`letterbox/${aspect}`, `Add animated ${aspect}:1 cinematic bars`, () => {
           const at = clamp(roundTime(position.current, project.fps), 0, Math.max(0, duration - 1 / project.fps));
           placeOverlay("effect", at, { label: `${aspect}:1 cinematic bars`, effects: [],
@@ -4285,12 +4404,66 @@ function App() {
       if (priorPreset) action("compare-preset", previewingBeforePreset ? "Show applied preset" : "Show before preset", togglePresetPreview);
       action("clip-presets", "My clip presets", () => setDialog("clip-presets"), undefined, "save animation effect stack recipe import export");
       action("grade-gallery", "Open grade gallery", openGradeGallery, undefined, "still reference shot match compare wipe");
+      if (clip && !isLocked && !clip.compound && pluginAsset && pluginAsset.kind !== "audio") {
+        action("auto-color-clip", "Auto Color selected clip", () => gradeAutomatically(clip.id), undefined, "exposure contrast white balance");
+      }
+      if (project.clips.some((item) => item.assetId)) {
+        action("auto-color-sequence", "Auto Color this timeline", () => gradeAutomatically(), undefined, "batch exposure contrast white balance");
+      }
       if (duration) action("timeline-grade", "Add full-timeline grade", addTimelineGrade, undefined, "color adjustment layer");
       action("audio-mixer", "Open audio mixer", () => setDialog("audio-mixer"), undefined, "sound volume pan fader dialogue music loudness ducking");
       if (io.desktop) action("batch-silence", "Batch trim silent edges", () => setDialog("batch-silence"), undefined, "dead air pause audio silence");
+      if (io.desktop && rootProject.assets.some((asset) => asset.kind !== "audio" && !missingMedia.has(asset.path))) {
+        action("ocr-search", "Search visible text", () => {
+          setPlaying(false);
+          setDialog("ocr-search");
+        }, undefined, "OCR slides captions screen signs frame");
+      }
+      const inspectedAsset = pluginAsset ?? selectedAsset;
+      if (inspectedAsset && !missingMedia.has(inspectedAsset.path)) {
+        action("source-quality", "Check source quality", () => {
+          setPlaying(false);
+          setDialog("source-quality");
+        }, undefined, "blur shaky darkness clipped audio scan");
+        if (inspectedAsset.kind !== "audio") action("similar-shots", "Find similar shots", () => {
+          setPlaying(false);
+          setDialog("similar-shots");
+        }, undefined, "more like this visual search match picture");
+      }
       if (canScanVideo) {
         action("find-shots", "Detect scene cuts", () => openVisualScan("shots"), undefined, "scene shots split video");
         action("crop-borders", "Detect black borders", () => openVisualScan("borders"), undefined, "letterbox pillarbox crop bars");
+      }
+      if (clip && !isLocked && pluginAsset && pluginAsset.kind !== "audio" &&
+          project.tracks.some((track) => track.id === clip.trackId && track.kind === "video")) {
+        for (const [id, label] of [["portrait-retouch", "Retouch a face"], ["portrait-relight", "Relight a portrait"],
+            ["object-repair", "Repair a small object region"]] as const) {
+          if (!clip.effects.includes(id)) action(id, label, () => {
+            patchClip(clip.id, { effects: [...clip.effects, id] }, false);
+            setMode("Edit");
+            setInspectorPanel("Color");
+          }, undefined, "local masked cleanup light skin");
+        }
+      }
+      if (clip && !isLocked && pluginAsset?.kind === "video" &&
+          project.tracks.some((track) => track.id === clip.trackId && track.kind === "video")) {
+        const enabled = clip.effects.includes("video-denoise");
+        action("video-denoise", enabled ? "Remove video denoise" : "Denoise selected video", () => {
+          patchClip(clip.id, { effects: enabled ? clip.effects.filter((id) => id !== "video-denoise") : [...clip.effects, "video-denoise"] }, false);
+          setMode("Edit");
+          setInspectorPanel("Color");
+        }, undefined, "low light cleanup sensor noise effect strength");
+        if (io.desktop) action("upscale-restore", "Restore detail and export at 4K", () => {
+          if (!clip.effects.includes("restore-detail")) {
+            patchClip(clip.id, { effects: [...clip.effects, "restore-detail"] }, false);
+          }
+          setExportMode("single");
+          setExportFormat("h264");
+          setExportSize("uhd");
+          setExportQuality("high");
+          setExportScope("selected");
+          openExportDialog();
+        }, undefined, "upscale sharpen deblur 720p 2160p restoration");
       }
       if (io.desktop && selectedAsset?.kind === "video" && !selectedAsset.proxy)
         action("create-proxy", "Create a preview proxy", proxy, undefined, "low resolution editing copy");
@@ -4389,6 +4562,8 @@ function App() {
       action("titles", "Select all text clips", () => selectMatching((item) => item.text !== undefined));
       action("short", "Select clips shorter than one second", () => selectMatching((item) => item.length < 1));
       if (clip) action("copy-attributes", "Copy clip attributes", () => copyAttributes(clip));
+      if (clip && pluginAsset?.audio && !isLocked)
+        action("volume-keyframe", "Toggle volume keyframe at playhead", toggleVolumeKey, undefined, "audio gain envelope automation");
       if (attributeSource && attributeTargets().length)
         action("paste-attributes", "Paste clip attributes", () => setDialog("paste-attributes"));
       if (clip?.assetId) {
@@ -4406,17 +4581,107 @@ function App() {
       if (canReframe) {
         action("reframe-portrait", "Track subject and reframe to 9:16", () => beginReframe("portrait"));
         action("reframe-square", "Track subject and reframe to 1:1", () => beginReframe("square"));
+        if (clip && (reframeAsset?.alphaVideo || clip.chromaKey) && !clip.retimeCurve) {
+          action("reframe-cutout-portrait", "Auto-reframe cutout to 9:16", () => autoReframeCutout("portrait"));
+          action("reframe-cutout-square", "Auto-reframe cutout to 1:1", () => autoReframeCutout("square"));
+          if (!clip.sourceCrop && clip.fit !== "blur") action("subject-mask", "Pick and track a cutout subject",
+            () => beginReframe("subject-mask"), undefined, "isolate mask clicked foreground");
+        }
+      }
+      if (io.desktop && canReframe && clip && !clip.retimeCurve && !clip.sourceCrop && clip.fit !== "blur") {
+        action("point-mask", "Click to mask and track a subject", () => beginReframe("point-mask"),
+          undefined, "segment isolate unmasked footage");
+        action("point-repair", "Inpaint an object or person", () => beginReframe("point-repair"),
+          undefined, "remove object large region generate clean plate LaMa");
+      }
+      if (io.desktop && clip && !isLocked && pluginAsset && pluginAsset.kind !== "audio" && !clip.retimeCurve &&
+          !clip.chromaKey && !clip.motions?.length && project.tracks.some(({ id, hidden, kind }) => id === clip.trackId && !hidden && kind === "video")) {
+        action("eye-contact", "Correct eye contact", () => analyzeClipFaces("eye-contact"), undefined, "gaze iris talking head");
+        action("face-obscure", "Automatically blur faces", () => analyzeClipFaces("face-obscure"), undefined, "pixelate anonymize faces");
+        action("screen-obscure", "Automatically blur screens", () => analyzeClipFaces("screen-obscure"), undefined, "hide screens phones laptop tv");
+        action("plate-obscure", "Automatically blur license plates", () => analyzeClipFaces("plate-obscure"), undefined, "hide plate registration");
+        if (canReframe && pluginAsset.audio && !clip.sourceCrop) {
+          action("speaker-portrait", "Follow the speaker in 9:16", () => analyzeClipFaces("portrait"), undefined, "speaker reframe portrait");
+          action("speaker-square", "Follow the speaker in 1:1", () => analyzeClipFaces("square"), undefined, "speaker reframe square");
+        }
       }
       if (rootProject.assets.some((asset) => asset.audio)) action("speech-search", "Search source speech", () => {
         setPlaying(false); setDialog("speech-search");
       }, undefined, "index transcribe all media spoken words");
+      if (rootProject.assets.some((asset) => asset.transcript?.length || asset.transcriptWords?.length)) {
+        action("transcript-titles", "Title media from transcripts", () => setDialog("transcript-titles"), undefined, "auto clip title rename bin");
+      }
+      if (clip && !isLocked && pluginAsset?.transcript?.length && !clip.retimeCurve) {
+        action("auto-b-roll", "Suggest B-roll from transcripts", () => {
+          setPlaying(false);
+          setDialog("auto-b-roll");
+        }, undefined, "keywords picture inserts local media");
+        if (pluginAsset.kind === "video") action("auto-punch", "Auto punch-in from speech", () => {
+          setPlaying(false);
+          setDialog("auto-punch");
+        }, undefined, "automatic zoom emphasis words");
+      }
+      if (rootProject.assets.some((asset) => asset.kind !== "audio" && !missingMedia.has(asset.path))) {
+        action("smart-bins", "Scan media for smart bins", () => { setPlaying(false); setDialog("smart-bins"); },
+          undefined, "automatic tags scenes motion portrait landscape picture library");
+        action("person-tags", "Tag and find people", () => { setPlaying(false); setDialog("person-tags"); },
+          undefined, "named appearances people tags person source shots");
+        if (io.desktop && selectedAsset?.kind !== "audio" && selectedAsset?.width && selectedAsset.height) {
+          action("face-matches", "Find similar faces from this frame", () => {
+            const at = clip?.assetId === selectedAsset.id
+              ? clip.source + Math.max(0, Math.min(clip.length - 1 / project.fps, time - clip.start)) * clip.rate
+              : selectedAsset.initialRange?.start ?? (selectedAsset.kind === "image" ? 0 : selectedAsset.duration / 2);
+            setPlaying(false);
+            setFaceReference({ asset: selectedAsset, at });
+            setDialog("face-matches");
+          }, undefined, "match person across sources face recognition");
+        }
+        if (io.desktop) action("visual-description-search", "Find footage by description",
+          () => { setPlaying(false); setDialog("visual-description-search"); }, undefined, "visual semantic search Ollama objects pictures");
+      }
       if (rootProject.assets.some((asset) => asset.audio)) action("transcript-assembly", "Transcript assembly", () => {
         setPlaying(false); setDialog("transcript-assembly");
       }, undefined, "paper edit retake finder script rough cut word edits across sources");
+      if (rootProject.assets.some((asset) => asset.kind === "video" && asset.audio && !missingMedia.has(asset.path))) {
+        action("long-to-shorts", "Long video to shorts", () => {
+          setPlaying(false); audioPreviewHub.pause(); setDialog("long-to-shorts");
+        }, undefined, "highlights vertical portrait shorts captions 9:16");
+        action("transcript-recap", "Recap and trailer builder", () => {
+          setPlaying(false); audioPreviewHub.pause(); setDialog("transcript-recap");
+        }, undefined, "highlights montage summary important moments");
+      }
+      if (rootProject.assets.some((asset) => asset.kind === "audio" && asset.peaks?.length && asset.transcript?.length && !missingMedia.has(asset.path))) {
+        action("podcast-video", "Podcast to video", () => {
+          setPlaying(false);
+          setDialog("podcast-video");
+        }, undefined, "waveform audiogram speaker labels captions chapter cards audio highlights");
+      }
+      if (io.desktop) action("caption-dictionary", "Speech language and caption dictionary", () => setDialog("caption-dictionary"),
+        undefined, "speech corrections custom vocabulary spelling brands names");
+      if (io.desktop && translationCaptions(project, selectedIds).length) {
+        action("caption-translation", "Translate captions", () => setDialog("caption-translation"),
+          undefined, "local LibreTranslate language bilingual subtitles");
+        action("caption-dub", "Dub captions", () => {
+          setPlaying(false);
+          audioPreviewHub.pause();
+          setNotice("");
+          setDialog("caption-dub");
+        }, undefined, "auto dubbing translated captions speech synthesis voiceover text to speech");
+      }
+      if (timelineCaptions.some((caption) => selectedIds.has(caption.id))) {
+        action("speaker-labels", "Add speaker labels to selected captions", () => setDialog("speaker-labels"), undefined, "speaker nameplates dialogue");
+      }
       if (rootProject.assets.some((asset) => asset.kind === "audio")) action("beat-assembly", "Assemble to music", () => {
         setPlaying(false); setDialog("beat-assembly");
       }, undefined, "cut b-roll on beats music montage soundtrack rhythm");
       if (canTranscribe) action("speech", "Speech editing", openSpeech, undefined, "silence pauses transcript filler words");
+      if (clip && !clip.retimeCurve && clip.volume > 0 && !isLocked && pluginAsset?.audio && pluginAsset.transcriptWords?.length) {
+        action("speech-redaction", "Bleep and mute words", () => {
+          setPlaying(false);
+          setNotice("");
+          setDialog("speech-redaction");
+        }, undefined, "censor profanity sensitive words transcript");
+      }
       if (canTranscribe && pluginAsset?.kind === "video") action("talking-head-tightener", "Tighten talking head", tightenSelectedTalkingHead,
         undefined, "remove silent pauses add subtle punch-ins jump cuts rhythm");
       if (io.desktop && clip && !isLocked && pluginAsset?.kind === "video")
@@ -4719,6 +4984,48 @@ function App() {
   function openGradeGallery() {
     setPlaying(false);
     setDialog("grade-gallery");
+  }
+
+  function gradeAutomatically(only?: string) {
+    if (busy) return;
+    const snapshot = rootProject;
+    const editable = new Set(project.tracks.filter((track) => track.kind === "video" && !track.locked).map((track) => track.id));
+    const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+    const inputs = project.clips.flatMap((item) => {
+      const asset = item.assetId ? assets.get(item.assetId) : undefined;
+      return (!only || only === item.id) && !item.compound && editable.has(item.trackId) &&
+        asset && asset.kind !== "audio" && !missingMedia.has(asset.path) ? [{ item, asset }] : [];
+    });
+    if (!inputs.length) {
+      setNotice("Choose an unlocked clip with available picture media.");
+      return;
+    }
+    const at = position.current;
+    setPlaying(false);
+    void withBusy("Analyzing color", async () => {
+      const updates = new Map<string, NonNullable<Clip["grades"]>>();
+      for (const { item, asset } of inputs) {
+        if (latestProject.current !== snapshot) throw new Error("The project changed during color analysis. Run Auto Color again.");
+        const sampleAt = only && at >= item.start && at < endOf(item) ? at : item.start + item.length / 2;
+        const grades = (item.grades ?? []).filter((grade) => grade.id !== autoColorId);
+        const { levels } = await captureGradeStill({ ...item, grades }, asset, project.fps, sampleAt);
+        updates.set(item.id, [...grades, autoColorGrade(levels)]);
+      }
+      if (latestProject.current !== snapshot) throw new Error("The project changed during color analysis. Run Auto Color again.");
+      const event = { id: uid(), action: "Applied Auto Color", clip: `${updates.size} clips` };
+      commitRoot((root) => {
+        if (root !== snapshot) return root;
+        const next = changeTimeline(root, activeAddress, (timeline) => ({
+          ...timeline,
+          clips: timeline.clips.map((item) => {
+            const grades = updates.get(item.id);
+            return grades ? { ...item, grades } : item;
+          }),
+        }));
+        return { ...next, automationEdits: [...(next.automationEdits ?? []), event] };
+      });
+      setNotice(`Auto Color applied to ${updates.size} clip${updates.size === 1 ? "" : "s"}.`);
+    });
   }
 
   function addTimelineGrade() {
@@ -5032,9 +5339,11 @@ function App() {
   }
 
   async function followEffectPoint(id: string) {
-    const trackedBlur = frameType(id) === "maskblur" || frameType(id) === "hslgrade";
+    const kind = frameType(id);
+    const trackedBlur = kind === "maskblur" || kind === "hslgrade";
+    const trackedRestoration = kind === "relight" || kind === "portrait-retouch" || kind === "object-repair";
     if (!clip || isLocked || busy || !clip.effects.includes(id) ||
-        (!trackedBlur && frameType(id) !== "reticle" && !effectStyle(id)?.track)) return;
+        (!trackedBlur && !trackedRestoration && kind !== "reticle" && !effectStyle(id)?.track)) return;
     const owner = clip;
     const footage = project.assets.find(({id})=>id===owner.assetId);
     const url = footage?.kind === "video" && io.mediaUrl(compatibilityPreview(footage, compatibilitySources.has(footage.path)) ?? footage.path);
@@ -5047,7 +5356,7 @@ function App() {
     const epoch = projectEpoch.current;
     setPlaying(false);
     seek(owner.start);
-    await withBusy(trackedBlur ? "Tracking the effect window" : "Tracking reticle", async ()=>{
+    await withBusy(trackedBlur || trackedRestoration ? "Tracking the effect window" : "Tracking reticle", async ()=>{
       const result=await trackPoint(url,target,plate,project.width,project.height,project.fps);
       if (projectEpoch.current !== epoch) return;
       const tracked = mask ? { mask: { ...mask, keys: result.keys.map(({ at, x, y }) =>
@@ -5557,7 +5866,7 @@ function App() {
         !targets.has(c.id)
           ? c
           : look
-            ? { ...c, look: id }
+            ? { ...c, ...applyClipLook(c, id) }
             : c.effects.includes(id)
               ? c
               : { ...c, effects: [...c.effects, id] },
@@ -5911,6 +6220,21 @@ function App() {
       recipe.operation as CutTransition["kind"] | "remove", recipe.duration);
   }
 
+  function toggleVolumeKey() {
+    if (!clip || isLocked || !pluginAsset?.audio) return;
+    if (time < clip.start || time > endOf(clip)) {
+      setNotice("Move the playhead inside the selected audio clip.");
+      return;
+    }
+    const points = clip.audioAutomation?.gain ?? [];
+    const at = gainKeyTime(time - clip.start, clip.length, project.fps);
+    const existing = gainKeyAt(points, at);
+    const gain = existing ? points.filter((point) => point !== existing) :
+      editGainKey(points, at, readEnvelope(points, at, 100), clip.length, project.fps);
+    if (gain !== points) patchClip(clip.id, { audioAutomation: { ...clip.audioAutomation, gain } }, false);
+    setAudioEnvelope("gain");
+  }
+
   function toggleKey(channel?: KeyChannel) {
     if (!clip || isLocked) return;
     const exactTime = roundTime(time - clip.start, project.fps);
@@ -6148,19 +6472,22 @@ function App() {
     setColorPickClip(null);
   }
 
-  function beginReframe(ratio: "portrait" | "square") {
+  function beginReframe(ratio: "portrait" | "square" | "subject-mask" | "point-mask" | "point-repair") {
     if (!canReframe || !clip || busy) return;
     setColorPickClip(null);
     seek(clip.start);
     setReframePick({ clip: clip.id, ratio });
+    if (ratio === "point-mask") setNotice("Click a distinct detail inside the subject in the Player.");
+    if (ratio === "point-repair") setNotice("Click the object to remove. First use downloads the 199 MB local repair model.");
   }
 
   function sampleReframe(x: number, y: number) {
     if (!clip || !reframeAsset || !reframePick) return;
-    const url = io.mediaUrl(reframeAsset.proxy ?? reframeAsset.path);
+    const ratio = reframePick.ratio;
+    const url = io.mediaUrl(ratio === "subject-mask" && reframeAsset.alphaVideo ? reframeAsset.path :
+      reframeAsset.proxy ?? reframeAsset.path);
     if (!url) { setNotice("The selected video is unavailable."); return; }
     const item = clip, original = rootProject;
-    const ratio = reframePick.ratio;
     let point: { x: number; y: number };
     try {
       point = reframeSourcePoint(item, reframeAsset, project.width, project.height, x, y);
@@ -6170,26 +6497,167 @@ function App() {
       flipX: false, flipY: false, zoomIn: undefined, zoomOut: undefined, keys: [] };
     const tracker = { ...source, ...point };
     void withBusy("Following the subject", async () => {
-      const tracked = await trackPoint(url, tracker, source, reframeAsset.width, reframeAsset.height, project.fps);
-      if (latestProject.current !== original) {
-        setNotice("Project changed. Select the subject again to reframe.");
+      if (ratio === "point-mask" || ratio === "point-repair") {
+        const { segmentPoint } = await import("./point-segmentation");
+        const control = new AbortController();
+        faceScan.current = control;
+        try {
+          setBusy("Finding the subject with the local model");
+          const { brush, columns, rows } = await segmentPoint(reframeAsset, item, project.fps, point, control.signal);
+          if (ratio === "point-repair") {
+            setBusy("Generating a clean plate with local LaMa");
+            const { createPictureSession, repairPicture } = await import("./onnx-picture-models");
+            const { readModelFrames } = await import("./local-picture-models");
+            const model = await createPictureSession("repair");
+            let plate: Blob | undefined;
+            try {
+              await readModelFrames(reframeAsset, item, project.fps, [0], control.signal, async (frame) => {
+                const image = await repairPicture(model, frame, brush, columns, rows);
+                plate = await new Promise<Blob | undefined>((resolve) => image.toBlob((file) => resolve(file ?? undefined), "image/png"));
+              }, 768);
+            } finally {
+              await model.release();
+            }
+            control.signal.throwIfAborted();
+            if (!plate) throw new Error("The model did not produce a usable clean plate.");
+            setBusy("Tracking the repair region");
+            const tracked = await trackPoint(url, tracker, source, reframeAsset.width, reframeAsset.height, project.fps)
+              .catch(() => ({ keys: [{ at: 0, ...point }], covered: false }));
+            control.signal.throwIfAborted();
+            const asset = await io.saveRepairPlate(await plate.arrayBuffer());
+            control.signal.throwIfAborted();
+            applyAssistedEffect(original, item, "point-repair", { asset: asset.id, brush, track: tracked.keys,
+              x: .5 + point.x / 100, y: .5 + point.y / 100,
+              options: { aspect: reframeAsset.width / reframeAsset.height, fit: item.fit, columns, rows },
+            }, asset);
+            setNotice(tracked.covered ? "The generated clean plate follows the selected object. Review the shot for camera movement."
+              : "The clean plate holds after the last tracked frame. Review the rest of the shot.");
+            return;
+          }
+          setBusy("Tracking the selected subject");
+          const tracked = await trackPoint(url, tracker, source, reframeAsset.width, reframeAsset.height, project.fps)
+            .catch(() => ({ keys: [{ at: 0, ...point }], covered: false }));
+          control.signal.throwIfAborted();
+          applyAssistedEffect(original, item, "point-mask", {
+            x: .5 + point.x / 100, y: .5 + point.y / 100, brush, track: tracked.keys,
+            options: { aspect: reframeAsset.width / reframeAsset.height, fit: item.fit, columns, rows },
+          });
+          setNotice(tracked.covered ? "The selected subject is masked and tracked." :
+            "The mask holds after the last tracked frame. Check the rest of the shot before exporting.");
+        } catch (error) {
+          if (!control.signal.aborted) throw error;
+          setNotice("Subject analysis canceled.");
+        } finally {
+          if (faceScan.current === control) faceScan.current = undefined;
+        }
         return;
       }
-      const { width, height } = exportVariants[ratio];
-      const framed = reframeClip(item, reframeAsset, tracked.keys, width, height);
-      const entry = { id: uid(), action: `Reframed shot to ${ratio === "portrait" ? "9:16" : "1:1"}`, clip: item.label };
-      commitRoot((root) => {
-        if (root !== original) return root;
-        return {
-          ...changeTimeline(root, activeAddress, (timeline) => ({
-            ...timeline, width, height, matchFirstClip: undefined,
-            clips: timeline.clips.map((candidate) => candidate === item ? framed : candidate),
-          })),
-          automationEdits: [...(root.automationEdits ?? []), entry],
-        };
-      });
-      setNotice(tracked.covered ? entry.action : "The framing holds after the last tracked frame.");
+      const tracked = await trackPoint(url, tracker, source, reframeAsset.width, reframeAsset.height, project.fps);
+      if (ratio === "subject-mask") {
+        if (latestProject.current !== original) {
+          setNotice("Project changed. Pick a new point to isolate a subject.");
+          return;
+        }
+        const id = "subject-isolation";
+        commitRoot((root) => root !== original ? root : changeTimeline(root, activeAddress, (timeline) => ({
+          ...timeline, clips: timeline.clips.map((candidate) => candidate !== item ? candidate : {
+            ...candidate, effects: [id, ...candidate.effects.filter((effect) => effect !== id)],
+            frameInputs: { ...candidate.frameInputs, [id]: {
+              track: tracked.keys, options: { aspect: reframeAsset.width / reframeAsset.height, fit: item.fit },
+            } },
+          }),
+        })));
+        setNotice(tracked.covered ? "Tracked the selected cutout subject." : "The mask holds its position after the last tracked frame.");
+        return;
+      }
+      applyReframe(original, activeAddress, item, reframeAsset, tracked.keys, ratio, tracked.covered);
     });
+  }
+
+  function applyAssistedEffect(original: Project, item: Clip, id: string, input: AssistedFrameInput, asset?: Asset) {
+    if (latestProject.current !== original) throw new Error("The project changed during analysis. Select the clip again.");
+    commitRoot((root) => root !== original ? root : changeTimeline(root, activeAddress, (timeline) => ({
+      ...timeline, assets: asset ? [...timeline.assets, asset] : timeline.assets,
+      clips: timeline.clips.map((candidate) => candidate !== item ? candidate : {
+        ...candidate, effects: [...candidate.effects.filter((effect) => effect !== id), id],
+        frameInputs: { ...candidate.frameInputs, [id]: input },
+      }),
+    })));
+    setInspectorPanel("Color");
+  }
+
+  function analyzeClipFaces(effect: "eye-contact" | "face-obscure" | "screen-obscure" | "plate-obscure" | "portrait" | "square") {
+    if (!clip || !pluginAsset || isLocked || busy || !pluginAsset.width || !pluginAsset.height) return;
+    const item = clip, asset = pluginAsset, original = latestProject.current;
+    setPlaying(false);
+    audioPreviewHub.pause();
+    const control = new AbortController();
+    faceScan.current = control;
+    void withBusy("Preparing the local face model", async () => {
+      try {
+        const privacy = effect === "screen-obscure" ? "screens" : effect === "plate-obscure" ? "plates" : undefined;
+        const { tracks, interval } = privacy
+          ? await (await import("./privacy-scan")).scanPrivacy(asset, item, project.fps, privacy, control.signal, setBusy)
+          : await (await import("./scan-faces")).scanFaces(asset, item, project.fps, control.signal, setBusy, effect === "face-obscure");
+        control.signal.throwIfAborted();
+        if (!tracks.length) throw new Error(`No trackable ${privacy ?? "faces"} were found in this clip.`);
+        if (effect === "portrait" || effect === "square") {
+          const keys = speakerKeys(tracks);
+          if (!keys.length) throw new Error("Could not find a speaker to follow.");
+          applyReframe(original, activeAddress, item, asset, keys, effect, keys.at(-1)!.at + interval >= item.length);
+          return;
+        }
+        const eyes = effect === "eye-contact";
+        const regions = tracks.map((track) => faceRows(track, eyes));
+        if (eyes && !regions.some((track) => track.some((row) => row.length > 1)))
+          throw new Error("No unobstructed eyes were found for correction.");
+        applyAssistedEffect(original, item, effect, {
+          amount: eyes ? .7 : .85, regions, options: {
+            gap: interval * 2.2, aspect: asset.width / asset.height, fit: item.fit, still: asset.kind === "image",
+            cropX: item.sourceCrop?.horizontal ?? 0, cropY: item.sourceCrop?.vertical ?? 0,
+          },
+        });
+        setNotice(eyes ? "Eye contact corrected. Adjust the strength in Color." :
+          `Blur added. Review the whole clip for ${privacy ?? "faces"} the scan missed.`);
+      } catch (error) {
+        if (!control.signal.aborted) throw error;
+        setNotice("Face analysis canceled.");
+      } finally {
+        if (faceScan.current === control) faceScan.current = undefined;
+      }
+    });
+  }
+
+  function autoReframeCutout(ratio: "portrait" | "square") {
+    if (!canReframe || !clip || !reframeAsset || clip.retimeCurve || busy ||
+        (!reframeAsset.alphaVideo && !clip.chromaKey)) return;
+    const item = clip, original = rootProject, asset = reframeAsset;
+    setPlaying(false);
+    setColorPickClip(null);
+    setReframePick(undefined);
+    void withBusy("Following the cutout", async () => {
+      const tracked = await trackCutoutForReframe(asset, item, project.fps);
+      applyReframe(original, activeAddress, item, asset, tracked.keys, ratio, tracked.covered);
+    });
+  }
+
+  function applyReframe(original: Project, address: TimelineAddress, item: Clip, asset: Asset, keys: Key[],
+      ratio: "portrait" | "square", covered: boolean) {
+    if (latestProject.current !== original) {
+      setNotice("Project changed. Select the subject again to reframe.");
+      return;
+    }
+    const { width, height } = exportVariants[ratio];
+    const framed = reframeClip(item, asset, keys, width, height);
+    const entry = { id: uid(), action: `Reframed shot to ${ratio === "portrait" ? "9:16" : "1:1"}`, clip: item.label };
+    commitRoot((root) => root !== original ? root : ({
+      ...changeTimeline(root, address, (timeline) => ({
+        ...timeline, width, height, matchFirstClip: undefined,
+        clips: timeline.clips.map((candidate) => candidate === item ? framed : candidate),
+      })),
+      automationEdits: [...(root.automationEdits ?? []), entry],
+    }));
+    setNotice(covered ? entry.action : "The framing holds outside the tracked range.");
   }
 
   function openVisualScan(mode: ScanMode) {
@@ -6255,13 +6723,14 @@ function App() {
   function indexSourceSpeech(assets: Asset[]) {
     if (!io.desktop || speechIndex.current || !assets.length) return;
     const id = uid();
-    speechIndex.current = { id, epoch: projectEpoch.current, paths: new Map(assets.map((asset) => [asset.id, asset.path])), results: new Map() };
+    const preferences = readSpeechPreferences();
+    speechIndex.current = { id, epoch: projectEpoch.current, paths: new Map(assets.map((asset) => [asset.id, asset.path])), results: new Map(), dictionary: preferences.dictionary };
     setIndexNotice("");
     setSpeechIndexId(id);
     setExportQueue((items) => [...items, { id, name: `Index speech in ${assets.length} media files`, epoch: projectEpoch.current,
       run: () => io.startSpeechIndex(id, assets.map((asset) => ({
         ...asset, transcript: undefined, transcriptWords: undefined, peaks: undefined, beats: undefined, signal: undefined,
-      }))), cleanup: (error) => {
+      })), preferences.language || undefined), cleanup: (error) => {
         if (speechIndex.current?.id !== id) return;
         speechIndex.current = undefined;
         setSpeechIndexId(undefined);
@@ -6270,16 +6739,63 @@ function App() {
     }]);
   }
 
-  function addAssembledTimeline(sequence: Sequence, action: string) {
-    const entry = { id: uid(), action, clip: sequence.name };
-    commitRoot((root) => ({ ...root, sequences: [...(root.sequences ?? []), sequence],
-      automationEdits: [...(root.automationEdits ?? []), entry] }));
-    switchTimeline({ sequence: sequence.id, path: [] });
-    setNotice(`${action}. Use Undo to remove the new timeline.`);
+  function redactSpeech(item: Clip, matches: WordMatch[], bleep: boolean) {
+    if (busy || !matches.length) return;
+    const snapshot = rootProject;
+    const ranges = redactionRanges(matches);
+    void withBusy("Preparing speech redaction", async () => {
+      muteWordRanges(item, ranges);
+      let tone: Asset | undefined;
+      if (bleep && io.desktop) {
+        const duration = Math.ceil(Math.max(1, ...ranges.map(({ start, end }) => end - start)));
+        if (duration > 60) throw new Error("Select shorter phrases for one bleep.");
+        const key = `word-bleep/${duration}`;
+        tone = rootProject.assets.find((asset) => asset.stockSound === key && !missingMedia.has(asset.path));
+        tone ??= await io.saveStockAudio(stockWav({
+          id: "word-bleep", name: "Speech bleep", duration, kind: "effect", mood: "Clean", genre: "UI", seed: 1,
+        }), "Speech bleep", key);
+      }
+      if (latestProject.current !== snapshot) throw new Error("The project changed. Select the words again.");
+      const entry = { id: uid(), action: `${bleep ? "Bleeped" : "Muted"} ${matches.length} speech matches`, clip: item.label };
+      commitRoot((root) => {
+        if (root !== snapshot) return root;
+        const next = changeTimeline(root, activeAddress, (timeline) => applyWordRedaction(timeline, item.id, ranges, tone));
+        return next === root ? root : { ...next, automationEdits: [...(next.automationEdits ?? []), entry] };
+      });
+      setDialog(null);
+    });
+  }
+
+  function dubCaptions(captions: Clip[], voice: DubVoice, cues: DubCue[], signal: AbortSignal) {
+    if (busy) return;
+    const snapshot = latestProject.current;
+    const epoch = projectEpoch.current;
+    void withBusy("Generating caption dub", async () => {
+      const assets = await io.renderCaptionDub(voice.name, cues).catch((error: unknown) => {
+        if (signal.aborted) return;
+        throw error;
+      });
+      if (signal.aborted || !assets) return;
+      if (projectEpoch.current !== epoch || latestProject.current !== snapshot) {
+        throw new Error("The project changed. Select the captions and generate again.");
+      }
+      const next = changeTimeline(snapshot, activeAddress, (timeline) => addCaptionDub(timeline, captions, assets, voice));
+      commitRoot((root) => root === snapshot ? next : root);
+      setDialog(null);
+      setNotice(`Added a dub track with ${assets.length} ${assets.length === 1 ? "cue" : "cues"}.`);
+    });
+  }
+
+  function addAssembledTimelines(sequences: Sequence[], action: string) {
+    const entries = sequences.map((sequence) => ({ id: uid(), action, clip: sequence.name }));
+    commitRoot((root) => ({ ...root, sequences: [...(root.sequences ?? []), ...sequences],
+      automationEdits: [...(root.automationEdits ?? []), ...entries] }));
+    switchTimeline({ sequence: sequences[0].id, path: [] });
+    setNotice(`${action}. Use Undo to remove ${sequences.length === 1 ? "the new timeline" : "the new timelines"}.`);
   }
 
   function createTranscriptRoughCut(edits: TranscriptEdit[], name: string) {
-    addAssembledTimeline(buildTranscriptSequence(rootProject, edits, name), "Assembled a transcript rough cut");
+    addAssembledTimelines([buildTranscriptSequence(rootProject, edits, name)], "Assembled a transcript rough cut");
   }
 
   function findSpeechTarget(): { targetClip: Clip; targetAsset: Asset } | undefined {
@@ -6321,7 +6837,12 @@ function App() {
 
   function generateAutoCaptions() {
     if (!io.desktop) {
-      setNotice("Auto captions require the Windows desktop app (Speech Recognition). Import an SRT/VTT file or use Cutlane desktop.");
+      setNotice("Open Cutlane desktop to generate auto captions, or import an SRT/VTT file here.");
+      return;
+    }
+    const preferences = readSpeechPreferences("whisper-auto");
+    if (preferences.language.startsWith("whisper-") && !captionWhisper) {
+      setDialog("caption-dictionary");
       return;
     }
     const found = findSpeechTarget();
@@ -6349,12 +6870,13 @@ function App() {
       asset: targetAsset,
       start: targetClip.source,
       length,
+      dictionary: preferences.dictionary,
     });
     pluginJobs.current.set(id, job);
     const uiJob: Job = { id, name: `Auto captions · ${targetClip.label}`, state: "running", progress: 0 };
     setJobs((items) => [uiJob, ...items].slice(0, 15));
     setNotice(`Generating auto captions for ${targetClip.label}…`);
-    void io.startCaptions(id, targetAsset, targetClip.source, length).catch((error) => {
+    void io.startCaptions(id, targetAsset, targetClip.source, length, false, preferences.language || undefined).catch((error) => {
       transcriptJobs.current.delete(id);
       pluginJobs.current.delete(id);
       setPluginJob(id, { state: "failed", detail: errorMessage(error) });
@@ -6381,15 +6903,16 @@ function App() {
     const id = uid();
     const seconds = Math.min(speech.clip.length * speech.clip.rate, pluginAsset.duration - speech.clip.source);
     const total = mode === "pauses" ? minimum * speech.clip.rate : minimum;
+    const preferences = readSpeechPreferences();
     speechJobs.current.add(id);
     if (mode === "transcript")
-      transcriptJobs.current.set(id, { epoch: projectEpoch.current, asset: pluginAsset, start: speech.clip.source, length: seconds });
+      transcriptJobs.current.set(id, { epoch: projectEpoch.current, asset: pluginAsset, start: speech.clip.source, length: seconds, dictionary: preferences.dictionary });
     setSpeech({ ...speech, id, running: mode, error: undefined,
       pauses: mode === "pauses" ? undefined : speech.pauses, captions: mode === "transcript" ? undefined : speech.captions });
     setExportQueue((items) => [...items, { id, name: `${mode === "pauses" ? "Scan pauses in" : "Transcribe"} ${pluginAsset.name}`,
       epoch: projectEpoch.current,
       run: () => mode === "pauses" ? io.startPauseScan(id, pluginAsset, speech.clip.source, seconds, threshold, total)
-        : io.startCaptions(id, pluginAsset, speech.clip.source, seconds, true),
+        : io.startCaptions(id, pluginAsset, speech.clip.source, seconds, true, preferences.language || undefined),
       cleanup: (error) => {
         speechJobs.current.delete(id);
         transcriptJobs.current.delete(id);
@@ -6427,11 +6950,46 @@ function App() {
     }
   }
 
-  function startBackgroundRemoval(item: Clip, asset: Asset) {
+  function replaceBackground(item: Clip, asset: Asset, choice: BackgroundChoice, matchLight: boolean) {
+    if (busy || isLocked || activeJob) return;
+    const original = project.assets.find(({ id }) => id === asset.originalAssetId) ?? asset;
+    const snapshot = rootProject;
+    void withBusy("Preparing replacement background", async () => {
+      let balance: ReturnType<typeof freshGrade> | undefined;
+      const picture = choice.kind === "media" ? project.assets.find(({ id }) => id === choice.assetId) : undefined;
+      if (choice.kind === "media" && (!picture || missingMedia.has(picture.path))) throw new Error("Choose available replacement media.");
+      if (choice.kind === "media" && picture?.kind === "video") {
+        const seconds = picture.initialRange ? picture.initialRange.end - picture.initialRange.start : picture.duration;
+        if (seconds < 1 / project.fps || item.length / seconds > 250) throw new Error("Choose a longer background video for this clip.");
+      }
+      if (matchLight && choice.kind !== "blur") {
+        const time = item.start + item.length * .5;
+        const shot = await captureGradeStill({ ...item, grades: (item.grades ?? []).filter(({ id }) => id !== cutoutBalanceId) }, asset, project.fps, time);
+        let target: number[];
+        if (choice.kind === "color") {
+          target = [1, 3, 5].map((offset) => parseInt(choice.color.slice(offset, offset + 2), 16) / 255);
+        } else {
+          const reference = newClip(createTrack("video"), 0, picture);
+          target = (await captureGradeStill(reference, picture!, project.fps, reference.length * .5)).levels.map((band) => band[1]);
+        }
+        balance = freshGrade(cutoutBalanceId);
+        balance.lift = target.map((value, channel) => clamp((value - shot.levels[channel][1]) * .13, -.075, .075)) as typeof balance.lift;
+      }
+      if (latestProject.current !== snapshot) throw new Error("The project changed during background preparation. Try again.");
+      const replacement = { choice, balance };
+      if (!asset.originalAssetId && !asset.alphaVideo && !item.chromaKey) {
+        startBackgroundRemoval(item, asset, replacement);
+        return;
+      }
+      commit((timeline) => replaceCutoutBackdrop(timeline, item, original, replacement));
+    });
+  }
+
+  function startBackgroundRemoval(item: Clip, asset: Asset, replacement?: BackgroundPlacement) {
     if (!io.desktop || activeJob || isLocked) return;
     const id = uid();
     cutoutRequests.current.set(id, {
-      clip: item.id, asset: asset.id, address: activeAddress, epoch: projectEpoch.current,
+      clip: item.id, asset: asset.id, address: activeAddress, epoch: projectEpoch.current, replacement,
     });
     const name = `Remove background · ${asset.name}`;
     setCutoutForClip((current) => ({ ...current, [item.id]: id }));
@@ -6555,8 +7113,9 @@ function App() {
       if (!canTranscribe || !clip || !pluginAsset) return;
       job.clip = clip;
       const length = Math.min(clip.length * clip.rate, pluginAsset.duration - clip.source);
-      transcriptJobs.current.set(id, { epoch: projectEpoch.current, asset: pluginAsset, start: clip.source, length });
-      void io.startCaptions(id, pluginAsset, clip.source, length).catch((error) => { transcriptJobs.current.delete(id); fail(error); });
+      const preferences = readSpeechPreferences();
+      transcriptJobs.current.set(id, { epoch: projectEpoch.current, asset: pluginAsset, start: clip.source, length, dictionary: preferences.dictionary });
+      void io.startCaptions(id, pluginAsset, clip.source, length, false, preferences.language || undefined).catch((error) => { transcriptJobs.current.delete(id); fail(error); });
     } else {
       if (!input) return;
       let worker: Worker;
@@ -6634,7 +7193,7 @@ function App() {
       }
     } else if (item && layer?.kind === "video") {
       const id = recipe.operation;
-      if (entry.kind === "filter" && id) change = { look: id };
+      if (entry.kind === "filter" && id) change = applyClipLook(item, id);
       if (entry.kind === "effect" && id && !item.effects.includes(id)) change = { effects: [...item.effects, id] };
       if (entry.kind === "animation") {
         const profile = clipMotionProfile(id);
@@ -7148,7 +7707,10 @@ function App() {
   const bins = rootProject.bins ?? [];
   const visibleLibraryFilter = libraryFilter.bin !== "unfiled" && !bins.some(({ id }) => libraryFilter.bin === id)
     ? { ...libraryFilter, bin: "" } : libraryFilter;
-  const filteredAssets = libraryMatches(project.assets, bins, visibleLibraryFilter).filter(
+  const smartTags = [...new Set(project.assets.flatMap((asset) => asset.organization?.smartTags ?? []))].sort();
+  const libraryScope = visibleLibraryFilter.smartTag && !smartTags.includes(visibleLibraryFilter.smartTag)
+    ? { ...visibleLibraryFilter, smartTag: undefined } : visibleLibraryFilter;
+  const filteredAssets = libraryMatches(project.assets, bins, libraryScope).filter(
     (asset) =>
       (tab === "Audio"
         ? asset.kind === "audio"
@@ -7410,7 +7972,7 @@ function App() {
                     setMode("Audio");
                     setPanel("Audio");
                     setTab("Audio");
-                    setAudioEnvelope((cur) => cur ?? "gain");
+                    setAudioEnvelope((current) => current === "off" ? "gain" : current);
                     setQuery("");
                   }}
                 >
@@ -7632,10 +8194,10 @@ function App() {
                       <progress value={importProgress.percent} max={100} />
                     </div>
                   )}
-                  <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}`}>
+                  <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}${tab === "Captions" || tab === "Adjustment" ? " resource-form-content" : ""}`}>
                     {tab === "Media" || tab === "Audio" ? (
                       <>
-                        <LibraryControls filters={visibleLibraryFilter} setFilters={setLibraryFilter} bins={bins}
+                        <LibraryControls filters={libraryScope} setFilters={setLibraryFilter} bins={bins} smartTags={smartTags}
                           list={mediaList} setList={setMediaList} manage={(id) => { setEditBinId(id); setDialog("media-bins"); }} />
                         {tab === "Media" && visibleLibraryFilter.bin && visibleLibraryFilter.bin !== "unfiled" && (
                           <div className="media-folder-bar">
@@ -7685,7 +8247,7 @@ function App() {
                               visibleLibraryFilter.rating ||
                               visibleLibraryFilter.resolution ||
                               visibleLibraryFilter.duration ||
-                              visibleLibraryFilter.addedAfter,
+                              visibleLibraryFilter.addedAfter || libraryScope.smartTag,
                           );
                           const subFolders =
                             tab === "Media" && !hasSubFilters
@@ -7914,24 +8476,35 @@ function App() {
                             <p className="quiet">Generate timed captions from speech or import SRT/VTT files.</p>
                           </div>
                         </div>
+                        {io.desktop && (
+                          <div className="caption-language">
+                            <span>{captionLanguage === "whisper-mixed" ? "Language: Detect after pauses" :
+                              captionLanguage === "whisper-auto" ? "Language: Automatic detection" :
+                              captionLanguage ? `Language: ${captionLanguage}` : "Language: Windows default"}</span>
+                            <button type="button" className="subtle" onClick={() => setDialog("caption-dictionary")}>Speech settings</button>
+                          </div>
+                        )}
                         <div className="capcut-card-actions">
-                          <button type="button" className="primary wide" onClick={generateAutoCaptions}>
-                            <Sparkles size={14} /> Auto captions
+                          <button type="button" className="primary wide" onClick={generateAutoCaptions}
+                            disabled={!!activeJob || (io.desktop && captionLanguage.startsWith("whisper-") && captionWhisper === undefined)}>
+                            <Sparkles size={14} />
+                            <span>{io.desktop && captionLanguage.startsWith("whisper-") && captionWhisper === false
+                              ? "Set up automatic captions" : "Generate auto captions"}</span>
                           </button>
                           {canTranscribe && (
                             <button type="button" className="subtle wide" onClick={() => { setNotice(""); openSpeech("transcript"); }}>
-                              <AudioLines size={14} /> Speech &amp; pause editing
+                              <AudioLines size={14} /> <span>Speech &amp; pause editing</span>
                             </button>
                           )}
                           <button type="button" className="subtle wide" onClick={() => { setNotice(""); setDialog("subtitle-editor"); }}>
-                            <Type size={14} /> Subtitle track editor
+                            <Type size={14} /> <span>Subtitle track editor</span>
                           </button>
                           <button type="button" className="subtle wide" onClick={() => { setNotice(""); setDialog("captions"); }}>
-                            <FolderOpen size={14} /> Import / export SRT &amp; CSV
+                            <FolderOpen size={14} /> <span>Import / export captions</span>
                           </button>
                           {timelineCaptions.length > 0 && (
                             <button type="button" className="subtle wide" onClick={() => { setNotice(""); setDialog("caption-format"); }}>
-                              <SlidersHorizontal size={14} /> Caption style &amp; templates
+                              <SlidersHorizontal size={14} /> <span>Caption style &amp; templates</span>
                             </button>
                           )}
                         </div>
@@ -7948,7 +8521,7 @@ function App() {
                                   seek(item.start);
                                 }}
                               >
-                                <time>{timecode(item.start, project.fps)}</time>
+                                <time title={`${item.start.toFixed(3)} s – ${endOf(item).toFixed(3)} s`}>{timecode(item.start, project.fps)}</time>
                                 <span>{item.text}</span>
                               </button>
                             ))}
@@ -8129,10 +8702,16 @@ function App() {
                       </div>
                     )}
                     <div>
-                  {priorPreset && !showingSource && <button type="button" aria-pressed={previewingBeforePreset} onClick={togglePresetPreview}>
+                  {sourceAsset && (
+                    <IconButton label="Side-by-side viewers" active={showingBothViewers}
+                      onClick={() => setSplitViewers((current) => !current)}>
+                      <Columns3 size={14} />
+                    </IconButton>
+                  )}
+                  {priorPreset && (!showingSource || showingBothViewers) && <button type="button" aria-pressed={previewingBeforePreset} onClick={togglePresetPreview}>
                     {previewingBeforePreset ? "Show applied preset" : "Show before preset"}
                   </button>}
-                  {!showingSource && (
+                  {(!showingSource || showingBothViewers) && (
                     <>
                       <Select aria-label="Viewer guides" value={viewerGuide} onChange={(value) => setViewerGuide(value as ViewerGuide)}>
                         <option value="off">Guides off</option>
@@ -8178,7 +8757,12 @@ function App() {
                   {renderPaneControls("viewer")}
                 </div>
               </div>
-              {showingSource && sourceAsset ? (
+              <div className={`viewer-pair${showingBothViewers ? " with-source" : ""}`}
+                style={{ "--source-split": `${workspaceLayout.sourceSplit ?? 42}%` } as React.CSSProperties}>
+              {(showingSource || showingBothViewers) && sourceAsset && (
+                <div className="viewer-monitor" role="region" aria-label="Source viewer"
+                  onFocusCapture={() => setViewerMode("source")}
+                  onPointerDownCapture={() => setViewerMode("source")}>
                 <SourceViewer
                   key={`${sourceAsset.id}:${compatibilityPreview(sourceAsset, compatibilitySources.has(sourceAsset.path)) || sourceAsset.optimized || sourceAsset.path}`}
                   previewPath={compatibilityPreview(sourceAsset, compatibilitySources.has(sourceAsset.path)) || sourceAsset.optimized || sourceAsset.path}
@@ -8237,8 +8821,38 @@ function App() {
                     })}
                   ignoreClick={drag.preventDragClick}
                 />
-              ) : (
-              <>
+                </div>
+              )}
+              {showingBothViewers && (
+                <div role="separator" className="source-resize" tabIndex={0}
+                  aria-label="Resize source and timeline viewers" aria-orientation="vertical"
+                  aria-valuemin={22} aria-valuemax={74} aria-valuenow={workspaceLayout.sourceSplit ?? 42}
+                  onKeyDown={(event) => {
+                    const offsets = { ArrowLeft: -2, ArrowRight: 2 };
+                    const delta = offsets[event.key as keyof typeof offsets];
+                    if (delta === undefined) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setWorkspaceLayout((layout) => ({ ...layout, sourceSplit: clamp((layout.sourceSplit ?? 42) + delta, 22, 74) }));
+                  }}
+                  onDoubleClick={() => setWorkspaceLayout((layout) => ({ ...layout, sourceSplit: 42 }))}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    sourceResize.current = { startX: event.clientX, width: event.currentTarget.parentElement!.clientWidth,
+                      split: workspaceLayout.sourceSplit ?? 42 };
+                  }}
+                  onPointerMove={(event) => {
+                    if (!sourceResize.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                    const { startX, width, split } = sourceResize.current;
+                    const sourceSplit = clamp(Math.round(split + (event.clientX - startX) / Math.max(1, width) * 100), 22, 74);
+                    setWorkspaceLayout((layout) => ({ ...layout, sourceSplit }));
+                  }}
+                  onLostPointerCapture={() => { sourceResize.current = null; }}
+                />
+              )}
+              {(!showingSource || showingBothViewers) && (
+              <div className="viewer-monitor" role="region" aria-label="Timeline viewer">
               <div className="viewer-body">
                 {showCachedProgram?.url ? <RenderCachePreview key={showCachedProgram.id} url={showCachedProgram.url}
                   time={time - showCachedProgram.range.start} fps={project.fps} rate={shuttleRate} failed={() =>
@@ -8325,7 +8939,7 @@ function App() {
                             .catch((error) => setNotice(errorMessage(error)));
                         else
                           void document
-                            .querySelector(".viewer-body")
+                            .querySelector('[aria-label="Timeline viewer"] .viewer-body')
                             ?.requestFullscreen()
                             .catch((error) => setNotice(errorMessage(error)));
                       }}
@@ -8386,8 +9000,9 @@ function App() {
                   </div>
                 </div>
               </div>
-              </>
+              </div>
               )}
+              </div>
             </section>
               ),
               inspector: (
@@ -8421,7 +9036,7 @@ function App() {
                     }}
                     applyLook={(lookId) => {
                       if (clip && !isLocked) {
-                        patchClip(clip.id, { look: lookId }, false);
+                        patchClip(clip.id, applyClipLook(clip, lookId), false);
                         setPanel("Color");
                       }
                     }}
@@ -8554,7 +9169,6 @@ function App() {
                   onTextCommit={(value) => clip && commitText(clip.id, value)}
                   onTrackPoint={() => { void followTitlePoint(); }}
                   onTrackEffect={(id) => { void followEffectPoint(id); }}
-                  filterReady={(id) => presets.state("filter", id) === "ready"}
                   cutoutTools={clip && (() => {
                     const asset = project.assets.find((item) => item.id === clip.assetId);
                     if (!asset || asset.kind === "audio") return null;
@@ -8566,9 +9180,17 @@ function App() {
                       toggleColorPicker={togglePreviewColorPicker}
                       start={() => startBackgroundRemoval(clip, asset)}
                       restore={() => {
-                        if (project.assets.some((item) => item.id === asset.originalAssetId))
-                          patchSelected({ assetId: asset.originalAssetId });
+                        if (!project.assets.some((item) => item.id === asset.originalAssetId)) return;
+                        commit((timeline) => {
+                          const remaining = removeCutoutBackdrop(timeline, clip);
+                          return { ...remaining, clips: remaining.clips.map((item) => item.id === clip.id
+                            ? { ...item, assetId: asset.originalAssetId, effects: item.effects.filter((id) => id !== refineMatteId),
+                              linkId: item.linkId === cutoutLinkId(item.id) ? undefined : item.linkId, grades: item.grades?.filter(({ id }) => id !== cutoutBalanceId) } : item) };
+                        });
                       }}
+                      backgrounds={project.assets.filter((item) => item.kind !== "audio" && item.id !== asset.id &&
+                        item.id !== asset.originalAssetId && !missingMedia.has(item.path))}
+                      replace={(choice, balance) => replaceBackground(clip, asset, choice, balance)}
                       patch={patchSelected} jobs={() => setDialog("jobs")} />;
                   })()}
                   maskTools={
@@ -8612,6 +9234,7 @@ function App() {
                   }
                   openSettings={() => setDialog("settings")}
                   openMixer={() => setDialog("audio-mixer")}
+                  toggleVolumeKey={toggleVolumeKey}
                   reversePlayback={clip && !isLocked && io.desktop && pluginAsset && pluginAsset.kind !== "image"
                     ? () => void reverseClipPlayback(clip) : undefined}
                   editAudioSamples={(first, last, split) => {
@@ -9004,13 +9627,14 @@ function App() {
               </Select>
               <Select
                 aria-label="Audio automation"
-                title={audioEnvelope === "gain" ? "Volume envelope" : audioEnvelope === "pan" ? "Pan envelope" : "Audio automation"}
+                title={audioEnvelope === "gain" ? "Volume keyframes" : audioEnvelope === "draw-gain" ? "Draw volume envelope" : audioEnvelope === "pan" ? "Draw pan envelope" : "Audio automation off"}
                 compactLabel={<SlidersHorizontal size={14} />}
-                value={audioEnvelope ?? ""}
-                onChange={(value) => setAudioEnvelope(value ? value as AudioEnvelope : undefined)}
+                value={audioEnvelope}
+                onChange={(value) => setAudioEnvelope(value as TimelineAudioMode | "off")}
               >
-                <option value="">Audio automation off</option>
-                <option value="gain">Draw volume envelope</option>
+                <option value="off">Audio automation off</option>
+                <option value="gain">Volume keyframes</option>
+                <option value="draw-gain">Draw volume envelope</option>
                 <option value="pan">Draw pan envelope</option>
               </Select>
               {io.desktop && <IconButton label="Record voice-over" disabled={!!busy} onClick={() => openRecorder("microphone")}><Mic size={16} /></IconButton>}
@@ -9142,7 +9766,7 @@ function App() {
               current={time}
               selected={selectedIds}
               selectedGaps={selectedIds.size ? [] : selectedGaps}
-              audioEnvelope={audioEnvelope}
+              audioEnvelope={audioEnvelope === "off" ? undefined : audioEnvelope}
               context={showContext}
               transitionDragging={drag.preview?.item.kind === "transition"}
               pps={pps}
@@ -9340,6 +9964,7 @@ function App() {
                 <X size={13} />
               </button>
             )}
+            {faceScan.current && !!busy && <button type="button" onClick={() => faceScan.current?.abort()}>Cancel analysis</button>}
             <i />
             {currentJob && <button type="button" className="status-job" onClick={() => setDialog("jobs")}
               title={currentJob.detail ?? currentJob.name}>{currentJob.name} · {Math.round(currentJob.progress * 100)}%</button>}
@@ -10610,13 +11235,158 @@ function App() {
                     showSource(asset, undefined, at);
                     setDialog(null);
                   }} />
+              ) : dialog === "ocr-search" ? (
+                <OcrSearch assets={rootProject.assets.filter((asset) => asset.kind !== "audio" && !missingMedia.has(asset.path))}
+                  selected={pluginAsset?.id ?? mediaSelected} fps={project.fps}
+                  open={(asset, at) => { showSource(asset, undefined, at); setDialog(null); }} />
+              ) : (dialog === "source-quality" || dialog === "similar-shots") && (pluginAsset || selectedAsset) ? (
+                (() => {
+                  const asset = (pluginAsset ?? selectedAsset)!;
+                  const range = clip && pluginAsset ? { start: clip.source, end: Math.min(asset.duration, clip.source + clip.length * clip.rate) }
+                    : asset.initialRange ?? { start: 0, end: asset.duration };
+                  const frame = clip && pluginAsset ? clamp(clip.source + (time - clip.start) * clip.rate, range.start, Math.max(range.start, range.end - 1 / project.fps))
+                    : (range.start + range.end) / 2;
+                  return <VisualInsightsPanel key={`${dialog}/${asset.id}`} mode={dialog === "source-quality" ? "quality" : "similar"}
+                    asset={asset} range={range} frame={frame} fps={project.fps}
+                    assets={rootProject.assets.filter((item) => !missingMedia.has(item.path))}
+                    addMarker={clip && pluginAsset === asset ? (flags) => {
+                      const at = roundTime(clip.start + (frame - clip.source) / clip.rate, project.fps);
+                      commit((timeline) => ({ ...timeline, markers: [...(timeline.markers ?? []), {
+                        id: uid(), at, name: "Source quality", comment: flags.join(", "), color: "#e7aa62",
+                      }] }));
+                      setDialog(null);
+                    } : undefined}
+                    reveal={(item, at) => { showSource(item, undefined, at); setDialog(null); }} />;
+                })()
+              ) : dialog === "podcast-video" ? (
+                <PodcastPanel assets={rootProject.assets.filter((asset) => asset.kind === "audio" && asset.peaks?.length &&
+                  asset.transcript?.length && !missingMedia.has(asset.path))} fps={project.fps}
+                  create={(asset, ranges, speaker, portrait) => {
+                    try {
+                      const videos = ranges.map((range, index) => {
+                        const sequence = buildPodcastVideo(project, asset, range, speaker, portrait);
+                        return ranges.length === 1 ? sequence : { ...sequence, name: `${sequence.name} · ${index + 1}` };
+                      });
+                      addAssembledTimelines(videos, "Created captioned podcast video");
+                      setDialog(null);
+                    } catch (error) { setNotice(errorMessage(error)); }
+                  }} />
+              ) : dialog === "visual-description-search" ? (
+                <VisualDescriptionPanel assets={rootProject.assets.filter((asset) => asset.kind !== "audio" &&
+                  asset.duration > 0 && !missingMedia.has(asset.path))} fps={project.fps}
+                  index={(entries) => commitRoot((root) => applyDescriptionIndex(root, entries))}
+                  reveal={(asset, at) => { showSource(asset, undefined, at); setDialog(null); }} />
+              ) : dialog === "smart-bins" ? (
+                <SmartBinsPanel assets={rootProject.assets.filter((asset) => asset.kind !== "audio" && asset.duration > 0 &&
+                  !missingMedia.has(asset.path))} apply={(results) => {
+                    commitRoot((root) => applySmartTags(root, results));
+                    setNotice("Media tags saved. Open the media filters to view smart bins.");
+                    setDialog(null);
+                  }} />
+              ) : dialog === "person-tags" ? (
+                <PersonTagsPanel assets={rootProject.assets.filter((asset) => asset.kind !== "audio" && !missingMedia.has(asset.path))}
+                  selected={selectedAsset?.id}
+                  save={(assetId, shotId, people) => commitRoot((root) => setPersonTags(root, assetId, shotId, people))}
+                  open={(asset, shot) => {
+                    showSource(asset, undefined, shot?.start);
+                    setDialog(null);
+                  }} />
+              ) : dialog === "face-matches" && faceReference ? (
+                <FaceMatchPanel reference={faceReference.asset} at={faceReference.at} fps={project.fps}
+                  assets={rootProject.assets.filter((asset) => asset.kind !== "audio" && asset.width && asset.height && !missingMedia.has(asset.path))}
+                  apply={(match, name) => { void import("./face-matches").then(({addReviewedFaceTag}) =>
+                    commitRoot((root) => addReviewedFaceTag(root, match, name))); }}
+                  reveal={(match) => { showSource(match.asset, undefined, match.at); setDialog(null); }} />
+              ) : dialog === "caption-dictionary" ? (
+                <CaptionDictionaryPanel saved={() => {
+                  setCaptionLanguage(readSpeechPreferences("whisper-auto").language);
+                  setNotice("Speech settings saved.");
+                  setDialog(null);
+                }} />
+              ) : dialog === "caption-translation" ? (
+                <CaptionTranslationPanel key={`translation-${timelineKey(activeAddress)}`}
+                  captions={translationCaptions(project, selectedIds)} apply={(translations) => {
+                    if (applyCaptionTranslations(project, translations) === project) {
+                      setNotice("No caption changes were applied.");
+                    } else {
+                      commit((timeline) => applyCaptionTranslations(timeline, translations));
+                      setNotice(`Translated ${translations.length} captions.`);
+                    }
+                    setDialog(null);
+                  }} />
+              ) : dialog === "caption-dub" ? (
+                <CaptionDubPanel key={timelineKey(activeAddress)} captions={translationCaptions(project, selectedIds)}
+                  busy={!!busy} error={notice}
+                  generate={(voice, cues, signal) => dubCaptions(translationCaptions(project, selectedIds), voice, cues, signal)} />
+              ) : dialog === "speaker-labels" ? (
+                <form className="editor-form" onSubmit={(event) => {
+                  event.preventDefault();
+                  const value = new FormData(event.currentTarget).get("speaker");
+                  if (typeof value !== "string" || !value.trim()) return;
+                  const captions = timelineCaptions.filter((caption) => selectedIds.has(caption.id));
+                  commit((timeline) => addSpeakerLabels(timeline, captions, value));
+                  setDialog(null);
+                }}>
+                  <label className="field"><span>Speaker name</span><input name="speaker" maxLength={52} required /></label>
+                  <button type="submit" className="primary">Add speaker labels</button>
+                </form>
+              ) : dialog === "speech-redaction" && clip && pluginAsset && !isLocked ? (
+                <SpeechRedactionPanel key={clip.id} asset={pluginAsset} clip={clip} fps={project.fps}
+                  busy={!!busy} notice={notice} canBleep={io.desktop} apply={(matches, bleep) => redactSpeech(clip, matches, bleep)} />
+              ) : dialog === "auto-punch" && clip && pluginAsset && !isLocked ? (
+                <AutoPunchPanel key={clip.id} asset={pluginAsset} clip={clip} fps={project.fps}
+                  apply={(points, strength) => {
+                    const change = punchAtEmphasis(clip, points, project.fps, strength);
+                    const entry = { id: uid(), action: `Applied ${points.length} emphasis punch-ins`, clip: clip.label };
+                    commitRoot((root) => ({
+                      ...changeTimeline(root, activeAddress, (timeline) => ({
+                        ...timeline, clips: timeline.clips.map((item) => item.id === clip.id ? change : item),
+                      })),
+                      automationEdits: [...(root.automationEdits ?? []), entry],
+                    }));
+                    setPanel("Motion");
+                    setDialog(null);
+                  }} />
+              ) : dialog === "auto-b-roll" && clip && pluginAsset && !isLocked ? (
+                <BRollPanel key={clip.id} project={project} clip={clip} speech={pluginAsset}
+                  sources={rootProject.assets.filter((asset) => !missingMedia.has(asset.path))}
+                  apply={(suggestions) => {
+                    const entry = { id: uid(), action: `Added ${suggestions.length} transcript B-roll shots`, clip: clip.label };
+                    commitRoot((root) => ({
+                      ...changeTimeline(root, activeAddress, (timeline) => insertBRoll(timeline, suggestions)),
+                      automationEdits: [...(root.automationEdits ?? []), entry],
+                    }));
+                    setDialog(null);
+                  }} />
+              ) : dialog === "transcript-titles" ? (
+                <TranscriptTitlePanel assets={rootProject.assets} selected={mediaSelected} apply={(names) => {
+                  const event = { id: uid(), action: "Titled media from transcripts", clip: `${names.size} media files` };
+                  commitRoot((root) => ({
+                    ...root,
+                    assets: root.assets.map((asset) => {
+                      const name = names.get(asset.id);
+                      return name ? { ...asset, name } : asset;
+                    }),
+                    automationEdits: [...(root.automationEdits ?? []), event],
+                  }));
+                  setDialog(null);
+                }} />
               ) : dialog === "transcript-assembly" ? (
                 <TranscriptAssemblyPanel assets={rootProject.assets.filter((asset) => asset.audio && !missingMedia.has(asset.path))}
                   fps={project.fps} notice={indexNotice} scanning={!!speechIndexId} index={io.desktop ? indexSourceSpeech : undefined}
                   cancel={() => speechIndexId && stopJob(speechIndexId)} create={createTranscriptRoughCut} />
+              ) : dialog === "long-to-shorts" || dialog === "transcript-recap" ? (
+                <TranscriptHighlightsPanel key={dialog} mode={dialog === "long-to-shorts" ? "shorts" : "recap"}
+                  assets={rootProject.assets.filter((asset) => asset.kind === "video" && asset.audio && !missingMedia.has(asset.path))}
+                  fps={project.fps} notice={indexNotice} indexing={!!speechIndexId} index={io.desktop ? indexSourceSpeech : undefined}
+                  cancel={() => speechIndexId && stopJob(speechIndexId)} create={(asset, highlights) => {
+                    const mode = dialog === "long-to-shorts" ? "shorts" : "recap";
+                    const timelines = buildHighlightTimelines(rootProject, asset, highlights, mode);
+                    addAssembledTimelines(timelines, mode === "shorts" ? "Created captioned vertical shorts" : "Assembled a transcript recap");
+                  }} />
               ) : dialog === "beat-assembly" ? (
                 <BeatAssembly assets={rootProject.assets.filter((asset) => !missingMedia.has(asset.path))} fps={project.fps}
-                  create={(sequence) => addAssembledTimeline(sequence, "Assembled B-roll to music beats")} />
+                  create={(sequence) => addAssembledTimelines([sequence], "Assembled B-roll to music beats")} />
               ) : dialog === "speech" ? (() => {
                 const fallbackTarget = findSpeechTarget();
                 const speechClip = speech?.clip && project.clips.some((c) => c === speech.clip)

@@ -3,6 +3,7 @@ import { EffectStyleControls } from "./effect-style-controls";
 import { useState, type PointerEvent } from "react";
 import { frameMap, frameType, readCube, type FrameInput } from "./frame-effects";
 import { createMask } from "./mask";
+import { restorationRadius } from "./regional-restoration";
 import { Select } from "./select";
 import type { Asset, Clip } from "./model";
 
@@ -14,7 +15,7 @@ export function FrameControls({id,clip,assets,clips,change,trackPoint}: {
   const input = clip.frameInputs?.[id] ?? {};
   const [error,setError] = useState("");
   const [brushCursor, setBrushCursor] = useState({ x: 50, y: 50 });
-  if (!kind) return null;
+  if (!kind || ["matte-refine", "subject-isolation", "point-mask"].includes(kind)) return null;
   if (effectStyle(id)) return <EffectStyleControls id={id} clip={clip} assets={assets} change={change} trackPoint={trackPoint} />;
   const update = (patch: Partial<FrameInput>)=>change({...input,...patch});
   const unit=(value:number)=>Math.max(0,Math.min(1,value));
@@ -23,6 +24,11 @@ export function FrameControls({id,clip,assets,clips,change,trackPoint}: {
     return [unit((event.clientX-bounds.left)/bounds.width),unit((event.clientY-bounds.top)/bounds.height)];
   };
   const map=frameMap(id);
+  const region = kind === "relight" || kind === "portrait-retouch" || kind === "object-repair";
+  const repairMode = input.mode === "blemish" || kind === "object-repair" ? "inpaint" :
+    kind === "relight" ? "relight" : input.mode === "teeth" ? "teeth" : "skin";
+  const defaultStrength = kind === "portrait-retouch" ? .26 : region ? .65 : .7;
+
   const key = kind === "lumakey" || kind === "differencekey";
   const touch = (event: PointerEvent<HTMLDivElement>, reset: boolean) => {
     if (event.target !== event.currentTarget) return;
@@ -33,9 +39,46 @@ export function FrameControls({id,clip,assets,clips,change,trackPoint}: {
   return <div className="frame-controls">
     {!["stutter","drop","premul","unpremul","trackmatte"].includes(kind) && <label className="field">
       <span>{key ? "Threshold" : kind === "lut" ? "Blend" : "Strength"}</span>
-      <input type="range" min={0} max={100} value={Math.round((input.amount ?? (key ? .16 : .7))*100)}
+      <input type="range" min={0} max={100} value={Math.round((input.amount ?? (key ? .16 : defaultStrength))*100)}
         onChange={(event)=>update({amount:Number(event.currentTarget.value)/100})} />
     </label>}
+    {kind === "portrait-retouch" && <label className="field"><span>Retouch mode</span>
+      <Select aria-label="Retouch mode" value={input.mode ?? "skin"} onChange={(mode) => update({ mode, radius: undefined })}>
+        <option value="skin">Skin smoothing</option>
+        <option value="blemish">Blemish removal</option>
+        <option value="teeth">Teeth brightening</option>
+      </Select>
+    </label>}
+    {kind === "object-repair" && <label className="field"><span>Clean plate</span>
+      <Select value={input.asset ?? ""} onChange={(asset) => update({ asset: asset || undefined,
+        radius: !asset && (input.radius ?? 0) > .45 ? .45 : input.radius })}>
+        <option value="">Fill from surrounding pixels</option>
+        {assets.filter((item) => item.kind === "image" && item.id !== clip.assetId)
+          .map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </Select>
+    </label>}
+    {region && <>
+      {([["x", "Horizontal position"], ["y", "Vertical position"]] as const).map(([axis, label]) => <label key={axis} className="field">
+        <span>{label}</span>
+        <input type="range" aria-label={label} min={0} max={100} value={(input[axis] ?? .5) * 100}
+          onChange={(event) => update({ [axis]: event.currentTarget.valueAsNumber / 100, track: undefined })} />
+      </label>)}
+      <label className="field"><span>Region radius</span>
+        <input type="range" aria-label="Region radius" min={1} max={kind === "object-repair" && input.asset ? 75 : 45} step={.5}
+          value={(input.radius ?? restorationRadius(repairMode)) * 100}
+          onChange={(event) => update({ radius: event.currentTarget.valueAsNumber / 100 })} />
+      </label>
+      <label className="field"><span>Edge feather</span>
+        <input type="range" aria-label="Region edge feather" min={5} max={90} value={Number(input.options?.feather ?? .36) * 100}
+          onChange={(event) => update({ options: { ...input.options, feather: event.currentTarget.valueAsNumber / 100 } })} />
+      </label>
+      {kind === "relight" && <label className="field"><span>Light warmth</span>
+        <input type="range" aria-label="Light warmth" min={-100} max={100} value={Number(input.options?.warmth ?? .08) * 100}
+          onChange={(event) => update({ options: { ...input.options, warmth: event.currentTarget.valueAsNumber / 100 } })} />
+      </label>}
+      {assets.some((asset) => asset.id === clip.assetId && asset.kind === "video") &&
+        <button type="button" onClick={() => trackPoint(id)}>Track restoration region from first frame</button>}
+    </>}
     {map && <label className="field">
       <span>{kind === "differencekey" ? "Clean plate" : map === "depth" ? "Depth map" : "Source"}</span>
       <Select value={input.asset ?? ""} onChange={(asset)=>update({asset:asset || undefined})}>

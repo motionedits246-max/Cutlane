@@ -22,6 +22,22 @@ function unpack(asset: Asset) {
   return decoded;
 }
 
+export function sourceVoiceEnergy(asset: Asset, time: number) {
+  if (time < 0 || time >= asset.duration) return 0;
+  const data = unpack(asset);
+  const step = asset.signal?.step;
+  if (data && step && step > 0) {
+    const offset = Math.floor(time / step) * frameBytes;
+    if (offset + frameBytes <= data.length) {
+      const energy = data[offset + 36] / 255;
+      const vocal = (data[offset + 5] + data[offset + 6] + data[offset + 7] + data[offset + 8]) / (4 * 255);
+      return energy * (.4 + .6 * vocal);
+    }
+  }
+  const peaks = asset.peaks ?? [];
+  return (peaks[Math.min(peaks.length - 1, Math.floor(time / asset.duration * peaks.length))] ?? 0) * .8;
+}
+
 export function previewDucking(project: Project, layers: RenderClip[], time: number): number {
   const depth = Math.min(30, Math.max(0, project.audioMix?.duckDepthDb ?? 0));
   if (!depth) return 1;

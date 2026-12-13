@@ -71,6 +71,19 @@ pub struct AssetOrganization {
     pub rating: Option<u8>,
     pub label: Option<String>,
     pub added_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smart_tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visual_descriptions: Vec<VisualDescription>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct VisualDescription {
+    pub at: f64,
+    pub text: String,
+    pub vector: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -84,6 +97,8 @@ pub struct MediaBin {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct SourceSubclip {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<String>,
     pub id: String,
     pub name: String,
     pub start: f64,
@@ -400,6 +415,8 @@ pub struct Clip {
     pub layout_cell: Option<LayoutCell>,
     pub look: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basic_look: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub letterbox: Option<Letterbox>,
     pub effects: Vec<String>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -436,6 +453,8 @@ pub struct Clip {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub caption: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_speaker: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word_timing: Option<Vec<CaptionWord>>,
     pub text_box: Option<bool>,
@@ -474,12 +493,24 @@ pub struct Compound {
 pub struct Sequence {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<CanvasSize>,
     pub tracks: Vec<Track>,
     pub clips: Vec<Clip>,
     #[serde(default)]
     pub markers: Vec<Marker>,
     pub range_in: Option<f64>,
     pub range_out: Option<f64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct CanvasSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+fn supported_canvas(width: u32, height: u32) -> bool {
+    [width, height].into_iter().all(|size| (240..=3840).contains(&size) && size % 2 == 0)
 }
 
 #[derive(Clone, Copy)]
@@ -747,16 +778,16 @@ impl Project {
 
     pub fn validate(&self) -> Result<()> {
         if self.version != 1
-            || !(240..=3840).contains(&self.width)
-            || !(240..=3840).contains(&self.height)
-            || self.width % 2 != 0
-            || self.height % 2 != 0
+            || !supported_canvas(self.width, self.height)
             || !(15..=60).contains(&self.fps)
         {
             return Err("Unsupported Cutlane project settings.".into());
         }
         validate_clips(&self.clips, &self.tracks)?;
         for sequence in &self.sequences {
+            if sequence.canvas.as_ref().is_some_and(|size| !supported_canvas(size.width, size.height)) {
+                return Err("Unsupported Cutlane timeline canvas.".into());
+            }
             validate_clips(&sequence.clips, &sequence.tracks)?;
         }
         Ok(())
@@ -1314,6 +1345,25 @@ fn grade(brightness: f64, contrast: f64, saturation: f64) -> String {
     let luma = format!("(val-{center})*{contrast}+{center}+{brightness}*(maxval-minval)");
     let chroma = format!("(val-{center})*{saturation}+{center}");
     format!("lutyuv=y='{luma}':u='{chroma}':v='{chroma}'")
+}
+
+fn basic_adjustment_filters(clip: &Clip) -> Vec<String> {
+    let exposure = clip.exposure.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.0025;
+    let contrast = 1.0 + clip.contrast.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.008;
+    let saturation = 1.0 + clip.saturation.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.01;
+    let temperature = clip.temperature.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.0015;
+    let tint = clip.tint.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.002;
+    let mut filters = Vec::new();
+    if exposure != 0.0 || contrast != 1.0 || saturation != 1.0 {
+        filters.push(grade(exposure, contrast, saturation));
+    }
+    if temperature != 0.0 {
+        filters.push(format!("colorbalance=rs={temperature}:bs={}", -temperature));
+    }
+    if tint != 0.0 {
+        filters.push(format!("lutrgb=g='val*{:.6}'", 1.0 - tint));
+    }
+    filters
 }
 
 #[derive(Deserialize)]
@@ -2686,7 +2736,8 @@ impl Graph {
                 continue;
             }
             if format.picture() && track.kind == "effect" && !hidden {
-                if hdr && (!clip.grades.is_empty() || clip.look != "none" || !clip.effects.is_empty()) {
+                let basic_filters = basic_adjustment_filters(clip);
+                if hdr && (!clip.grades.is_empty() || clip.look != "none" || !clip.effects.is_empty() || !basic_filters.is_empty()) {
                     return Err(format!("HDR export cannot preserve the adjustment effects on ‘{}’.", clip.label));
                 }
                 if let Some(spec) = clip.letterbox.as_ref() {
@@ -2716,6 +2767,11 @@ impl Graph {
                 }
                 let clock = VisualClock { sources:&active_audio,start:from,span:to-from,zero:0.0 };
                 previous = render_effects(&mut graph, previous, &format!("effect{i}"), &clip.look, &clip.effects, Some(&enable), &clock);
+                if !basic_filters.is_empty() {
+                    let filters: Vec<_> = basic_filters.into_iter().map(|filter| format!("{filter}:enable='{enable}'")).collect();
+                    graph.push(format!("[{previous}]{}[adjustment{i}]", filters.join(",")));
+                    previous = format!("adjustment{i}");
+                }
                 overlay_program(&mut graph, &mut inputs, &mut previous, i, fps, program, range, title_frames, hdr)?;
                 continue;
             }
@@ -2886,25 +2942,13 @@ impl Graph {
                     edits.extend(visual_filters(&clip.look, &clip.effects,&clock));
                 }
                 edits.extend(grading::filters(&clip.grades));
-                let exposure = clip.exposure.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.0025;
-                let contrast = 1.0 + clip.contrast.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.008;
-                let saturation = 1.0 + clip.saturation.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.01;
-                let temperature = clip.temperature.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.0015;
-                if exposure != 0.0 || contrast != 1.0 || saturation != 1.0 {
-                    edits.push(grade(exposure, contrast, saturation));
-                }
-                if temperature != 0.0 {
-                    edits.push(format!("colorbalance=rs={temperature}:bs={}", -temperature));
-                }
-                let tint = clip.tint.unwrap_or(0.0).clamp(-100.0, 100.0) * 0.002;
-                if tint != 0.0 {
-                    edits.push(format!("lutrgb=g='val*{:.6}'", 1.0 - tint));
-                }
+                edits.extend(basic_adjustment_filters(clip));
                 if hdr {
                     // Staged canvas and still assets carry sRGB, independent of the source file metadata.
                     let srgb = raster || image || asset.alpha_video || !source_hdr &&
                         (blurred || clip.chroma_key.is_some() || !clip.effects.is_empty() || !clip.grades.is_empty()
-                            || clip.look != "none" || temperature != 0.0 || tint != 0.0 || clip.plane.is_some() || !clip.corner_pin.is_empty());
+                            || clip.look != "none" || clip.temperature.unwrap_or(0.0) != 0.0 || clip.tint.unwrap_or(0.0) != 0.0
+                            || clip.plane.is_some() || !clip.corner_pin.is_empty());
                     edits.push(hdr_timeline::clip_signal(asset.input_color.as_ref(), srgb)?);
                 } else {
                     edits.push("format=rgba".into());

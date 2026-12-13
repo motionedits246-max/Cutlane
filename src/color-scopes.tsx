@@ -202,7 +202,7 @@ export function ColorScopesPanel({
   const saturation = selectedClip?.saturation ?? 0;
   const temperature = selectedClip?.temperature ?? 0;
   const tint = selectedClip?.tint ?? 0;
-  const activeLook = selectedClip?.look ?? "none";
+  const activeLook = selectedClip?.basicLook ?? selectedClip?.look ?? "none";
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -322,6 +322,7 @@ export function ColorScopesPanel({
               type="button"
               disabled={!selectedClip}
               className={activeLook === item.id ? "is-active" : ""}
+              aria-pressed={activeLook === item.id}
               onClick={() => applyLook(item.id)}
             >
               {item.name}
