@@ -28,6 +28,17 @@ Do the steps in order, one pull request each. Don't merge and don't change the v
 
 **Note:** `PhotoDocument` holds `HTMLImageElement` objects and the object URL is revoked after loading. Keep the original file bytes when an image is loaded, so the project can embed them without re-encoding.
 
+**File format:**
+- Extension `.clphoto`, JSON with `"format": "cutlane-photo"` and `"formatVersion": 1`.
+- Embed each image's original bytes once (base64 plus MIME type). Layers refer to it by id.
+- Save the current document only, not the undo history.
+
+**Shortcut and close behaviour (from `main.tsx`):**
+- The global key handler already returns early in Photo mode, so handle `Ctrl+S` in `photo-editor.tsx`, before its `if (mod || event.altKey) return`, and call `preventDefault`.
+- Today, closing the window outside Home cancels the close and goes Home, which drops the layers. In Photo mode, ask first: confirm goes Home, cancel stays in the editor.
+
+**Order:** the format, engine changes and tests can start now. Desktop wiring (`desktop.ts`, `main.rs`, `main.tsx`) waits until the updater work is merged. Keep its install-in-progress guard first in the close handler.
+
 **Accept when:**
 1. Open an image, add text, shape, paint and image layers, change blend mode, opacity, adjustments, crop and rotation. Save, go Home, open the file: everything matches.
 2. `Ctrl+S` saves the photo project. It does not save the video project.
@@ -53,4 +64,4 @@ Image import, layer edits, undo/redo, before/after comparison and full-resolutio
 
 ## Dependency
 
-Codex's Color workspace and updater are not pushed yet. They may touch `desktop.ts`, `main.rs`, `editor.rs` or the window close path. Codex should list the files it changed before Gemini starts Step 2.
+ChatGPT (Codex) listed its local changes on PR #7. They overlap Step 2 in `desktop.ts`, `main.rs` and the close flow in `main.tsx`. It reports no edits to `editor.rs`.
