@@ -7,7 +7,7 @@ Written by Claude for Gemini.
 ## Rules
 
 - Build every unchecked item, in number order unless a dependency says otherwise.
-- Start a new branch from `gemini/photo-studio-step2-native`, or from `main` once that work is merged. Do not add to PRs #8 to #12.
+- **Don't start until the current code is merged into `main`** (owner's instruction). Then start a new branch from `main`. Do not add to PRs #8 to #12.
 - One pull request per group of up to 5 features. Don't merge and don't change the version.
 - Tick a box only after the feature works, `npm run build` and `node scripts/check-photo-editor.mjs` pass, and you have tried it. Add the commit after the item, like `(abc1234)`.
 - Each new feature needs undo/redo, must survive save and reopen if it changes the document, and needs a test where the engine can check it.
