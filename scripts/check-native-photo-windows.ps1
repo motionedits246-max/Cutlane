@@ -4,6 +4,15 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName WindowsBase
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class PhotoTestWindow {
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindowAsync(IntPtr window, int command);
+}
+'@
 $automation = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]::Descendants
 $trueCondition = [System.Windows.Automation.Condition]::TrueCondition
@@ -84,6 +93,10 @@ function Native-Action([string] $Action, [string] $Path = '') {
 }
 
 try {
+    Wait-For 'the Cutlane main window' { Get-Window } | Out-Null
+    [PhotoTestWindow]::ShowWindowAsync($editor.MainWindowHandle, 3) | Out-Null
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    Write-Host "Windows work area is $($screen.Width) x $($screen.Height)."
     Click-Button '^Photo editor$'
     Click-Button '^New (blank )?canvas$'
     Click-Control (Wait-Control '^Layers\s*\(1\)$')
@@ -152,9 +165,9 @@ try {
     if ($window) {
         Write-Host 'Visible controls when the test stopped:'
         $window.FindAll($scope, $trueCondition) |
-            Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } |
-            Select-Object -First 65 |
-            ForEach-Object { Write-Host "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
+            Where-Object { $_.Current.Name } |
+            Select-Object -First 100 |
+            ForEach-Object { Write-Host "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name) [offscreen: $($_.Current.IsOffscreen)]" }
     }
     throw
 } finally {
