@@ -9,21 +9,30 @@ const vite = await createServer({
 
 try {
   const {
+    base64ToBytes,
     blendModeLabels,
     createBlankDocument,
+    createDocumentFromImage,
     createHistory,
+    createImageLayer,
+    createImageSource,
     createPaintLayer,
     createShapeLayer,
     createTextLayer,
     duplicateLayer,
+    hydratePhotoProject,
     jumpHistory,
     neutralAdjustments,
+    parsePhotoProject,
+    PHOTO_PROJECT_FORMAT,
+    PHOTO_PROJECT_VERSION,
     photoDimensions,
     photoPresets,
     pushHistory,
     redoHistory,
     removeLayer,
     reorderLayer,
+    serializePhotoProject,
     undoHistory,
     updateLayer,
   } = await vite.ssrLoadModule("/src/photo-engine.ts");
@@ -84,7 +93,142 @@ try {
   assert.equal(hist.index, 0);
   assert.equal(hist.entries[hist.index].doc.adjustments.vibrance, 0);
 
-  console.log("Photo editor engine, layers, presets, crop/transform, and history checks passed.");
+  // 4. .clphoto project round-trip with every layer kind (background, text, shape, paint, image)
+  const bgBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+  const overlayBytes = new Uint8Array([255, 216, 255, 224, 0, 16, 74, 70, 73, 70]);
+  const bgSource = createImageSource(bgBytes, "image/png", "asset-bg");
+  const overlaySource = createImageSource(overlayBytes, "image/jpeg", "asset-overlay");
+  const fakeBgImg = { naturalWidth: 1920, naturalHeight: 1080 };
+  const fakeOverlayImg = { naturalWidth: 640, naturalHeight: 480 };
+
+  let projectDoc = createDocumentFromImage(fakeBgImg, "hero.png", bgSource);
+  const rtText = {
+    ...createTextLayer("Launch Day", 0.05, -0.2, "#f5b041", 84),
+    blendMode: "screen",
+    opacity: 88,
+    rotation: -12,
+    scale: 1.25,
+  };
+  const rtShape = {
+    ...createShapeLayer("rounded", -0.15, 0.2, "#2ec4b6", "#eef2f6"),
+    blendMode: "multiply",
+    opacity: 72,
+    rotation: 15,
+  };
+  const rtPaint = {
+    ...createPaintLayer("Brushwork"),
+    blendMode: "overlay",
+    opacity: 80,
+    strokes: [
+      {
+        id: "st-1",
+        mode: "brush",
+        color: "#4f8cff",
+        size: 0.03,
+        hardness: 70,
+        opacity: 90,
+        points: [
+          { x: 0.1, y: 0.2 },
+          { x: 0.4, y: 0.5 },
+        ],
+      },
+      {
+        id: "st-2",
+        mode: "eraser",
+        color: "#000000",
+        size: 0.02,
+        hardness: 50,
+        opacity: 100,
+        points: [{ x: 0.25, y: 0.35 }],
+      },
+    ],
+  };
+  const rtImage = {
+    ...createImageLayer(fakeOverlayImg, "badge.jpg", overlaySource),
+    blendMode: "soft-light",
+    opacity: 95,
+    x: 0.2,
+    y: -0.1,
+    scale: 0.5,
+    rotation: 8,
+  };
+  projectDoc = {
+    ...projectDoc,
+    adjustments: {
+      ...neutralAdjustments,
+      exposure: 14,
+      contrast: 22,
+      warmth: -12,
+      vibrance: 28,
+      grain: 15,
+      grayscale: false,
+      invert: true,
+    },
+    transform: {
+      turns: 1,
+      straighten: 6,
+      flipX: true,
+      flipY: false,
+      ratio: 16 / 9,
+    },
+    layers: [...projectDoc.layers, rtText, rtShape, rtPaint, rtImage],
+    activeLayerId: rtImage.id,
+  };
+  // Duplicate image layer to verify shared image bytes are embedded only once
+  projectDoc = duplicateLayer(projectDoc, rtImage.id);
+
+  const serialized = serializePhotoProject(projectDoc);
+  const rawObj = JSON.parse(serialized);
+  assert.equal(rawObj.format, PHOTO_PROJECT_FORMAT);
+  assert.equal(rawObj.formatVersion, PHOTO_PROJECT_VERSION);
+  assert.equal("history" in rawObj, false);
+  assert.equal(Object.keys(rawObj.assets).length, 2, "Duplicate image layers should embed original bytes once");
+
+  const parsed = parsePhotoProject(serialized);
+  let decodeCalls = 0;
+  const hydrated = await hydratePhotoProject(parsed, async (asset) => {
+    decodeCalls += 1;
+    return {
+      naturalWidth: asset.id === "asset-bg" ? 1920 : 640,
+      naturalHeight: asset.id === "asset-bg" ? 1080 : 480,
+      assetId: asset.id,
+    };
+  });
+
+  assert.equal(decodeCalls, 2, "Each embedded image asset should be decoded once");
+  assert.equal(hydrated.name, "hero.png");
+  assert.equal(hydrated.width, 1920);
+  assert.equal(hydrated.height, 1080);
+  assert.deepEqual(hydrated.adjustments, projectDoc.adjustments);
+  assert.deepEqual(hydrated.transform, projectDoc.transform);
+  assert.equal(hydrated.activeLayerId, projectDoc.activeLayerId);
+  assert.equal(hydrated.layers.length, 6);
+  assert.deepEqual(Array.from(base64ToBytes(hydrated.baseImageSource.base64)), Array.from(bgBytes));
+
+  const hydratedKinds = hydrated.layers.map((l) => l.kind);
+  assert.deepEqual(hydratedKinds, ["background", "text", "shape", "paint", "image", "image"]);
+  assert.deepEqual(hydrated.layers[1].text, rtText.text);
+  assert.equal(hydrated.layers[1].blendMode, "screen");
+  assert.equal(hydrated.layers[1].opacity, 88);
+  assert.deepEqual(hydrated.layers[2].shape, rtShape.shape);
+  assert.equal(hydrated.layers[2].blendMode, "multiply");
+  assert.deepEqual(hydrated.layers[3].strokes, rtPaint.strokes);
+  assert.equal(hydrated.layers[4].image.name, "badge.jpg");
+  assert.equal(hydrated.layers[4].image.source.id, "asset-overlay");
+  assert.equal(hydrated.layers[5].image.source.id, "asset-overlay");
+  assert.deepEqual(Array.from(base64ToBytes(hydrated.layers[4].image.source.base64)), Array.from(overlayBytes));
+
+  // 5. Error handling: damaged JSON, wrong format, newer formatVersion, missing asset
+  assert.throws(() => parsePhotoProject("{not-valid-json"), /damaged|JSON/i);
+  assert.throws(() => parsePhotoProject(JSON.stringify({ format: "other", formatVersion: 1 })), /Cutlane photo project/i);
+  assert.throws(
+    () => parsePhotoProject(JSON.stringify({ ...rawObj, formatVersion: PHOTO_PROJECT_VERSION + 1 })),
+    /newer than this version of Cutlane supports/i,
+  );
+  const brokenAssets = { ...rawObj, assets: { "asset-bg": rawObj.assets["asset-bg"] } };
+  assert.throws(() => parsePhotoProject(JSON.stringify(brokenAssets)), /missing image asset/i);
+
+  console.log("Photo editor engine, layers, presets, crop/transform, history, and .clphoto round-trip checks passed.");
 } finally {
   await vite.close();
 }
