@@ -7,12 +7,17 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class NativePhotoTest {
     [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
 }
 '@
 
@@ -39,34 +44,34 @@ $conditions = [System.Windows.Automation.AndCondition]::new(
     [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, '#32770')
 )
 $children = [System.Windows.Automation.TreeScope]::Children
-$descendants = [System.Windows.Automation.TreeScope]::Descendants
 $timeout = [DateTime]::UtcNow.AddSeconds(20)
 do {
     $dialog = $root.FindFirst($children, $conditions)
-    if ($dialog) {
-        $cancel = $dialog.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, '2'))
-        if ($cancel) { break }
-    }
+    if ($dialog -and $dialog.Current.NativeWindowHandle) { break }
     Start-Sleep -Milliseconds 150
 } while ([DateTime]::UtcNow -lt $timeout)
-if (-not $cancel) { throw "Did not find Cutlane's Windows file dialog for $Action." }
+if (-not ($dialog -and $dialog.Current.NativeWindowHandle)) {
+    throw "Did not find Cutlane's Windows file dialog for $Action."
+}
 
+$window = [IntPtr]$dialog.Current.NativeWindowHandle
 if ($Action -eq 'Cancel') {
-    $cancel.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    if (-not [NativePhotoTest]::PostMessage($window, 0x111, [IntPtr]2, [IntPtr]::Zero)) {
+        throw 'Could not send the file dialog Cancel command.'
+    }
     return
 }
 
-$filename = $dialog.FindFirst($descendants, [System.Windows.Automation.AndCondition]::new(
-    [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit),
-    [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, '1001')
-))
-if (-not $filename) {
-    $filename = $dialog.FindFirst($descendants, [System.Windows.Automation.AndCondition]::new(
-        [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit),
-        [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'File name:')
-    ))
+$shell = New-Object -ComObject WScript.Shell
+if ([NativePhotoTest]::GetForegroundWindow() -ne $window) {
+    $shell.AppActivate($EditorId) | Out-Null
+    [NativePhotoTest]::SetForegroundWindow($window) | Out-Null
+    Start-Sleep -Milliseconds 150
 }
-$ok = $dialog.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, '1'))
-if (-not ($filename -and $ok)) { throw "The $Action dialog is missing a filename field or confirmation button." }
-$filename.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($FilePath)
-$ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+if ([NativePhotoTest]::GetForegroundWindow() -ne $window) { throw "Could not activate the Windows $Action dialog." }
+[System.Windows.Forms.Clipboard]::SetText($FilePath)
+$shell.SendKeys('%n')
+Start-Sleep -Milliseconds 180
+$shell.SendKeys('^a^v')
+Start-Sleep -Milliseconds 250
+$shell.SendKeys('{ENTER}')

@@ -10,6 +10,9 @@ on:
   pull_request:
     paths-ignore:
       - '**/*.md'
+      - '.github/workflows/validate-native-photo.yml'
+      - 'scripts/check-native-photo-windows.ps1'
+      - 'scripts/native-photo-windows.ps1'
   workflow_dispatch:
 
 permissions:
@@ -216,13 +219,6 @@ jobs:
           path: windows-setup/*-setup.exe
           if-no-files-found: error
           retention-days: 14
-
-      - name: Smoke-test native Photo Studio and updater
-        if: github.event_name == 'pull_request' && github.head_ref == 'gemini/photo-studio-step2-native'
-        shell: powershell
-        run: |
-          $env:CUTLANE_FFMPEG_DIR = (Resolve-Path 'media-tools').Path
-          ./scripts/check-native-photo-windows.ps1 -Executable 'src-tauri/target/x86_64-pc-windows-msvc/release/cutlane.exe'
 
   publish-presets:
     needs: [check-presets, build-windows]
