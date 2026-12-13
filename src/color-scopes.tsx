@@ -1,10 +1,10 @@
-import { Film, FolderOpen, Layers, Palette, Sparkles } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Film, FolderOpen, Layers } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { mediaUrl } from "./desktop";
+import { filmLookEffects } from "./grade";
 import { looks, type Asset, type Clip, type Project } from "./model";
 import { listCompounds, type TimelineAddress } from "./sequences";
 
-type ScopeView = "waveform" | "parade" | "vectorscope";
 type ColorBrowserFilter = "clips" | "compound" | "media";
 
 /** Left-hand Color Grading selector for timeline clips, compound clips, and imported media assets. */
@@ -174,191 +174,39 @@ export function ColorClipsPanel({
   );
 }
 
-/** Right-hand Color Grading sidebar with live RGB waveform/parade/vectorscope and quick looks. */
-export function ColorScopesPanel({
-  project,
-  selectedClip,
-  selectClip,
-  applyLook,
-  switchToEdit,
-  showClipList = true,
-}: {
-  project: Project;
-  selectedClip?: Clip;
-  selectClip: (clip: Clip) => void;
-  applyLook: (lookId: string) => void;
-  switchToEdit: () => void;
-  showClipList?: boolean;
+export function ColorLooksPanel({ clip, locked, applyLook, toggleFilmEffect, luts }: {
+  clip?: Clip;
+  locked: boolean;
+  applyLook: (id: string) => void;
+  toggleFilmEffect?: (id: keyof typeof filmLookEffects) => void;
+  luts?: ReactNode;
 }) {
-  const [scope, setScope] = useState<ScopeView>("parade");
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const assetsById = new Map(project.assets.map((a) => [a.id, a]));
-  const visualClips = project.clips.filter((item) =>
-    project.tracks.some((track) => track.id === item.trackId && (track.kind === "video" || track.kind === "effect" && !!item.grades)),
-  );
-
-  const exposure = selectedClip?.exposure ?? 0;
-  const contrast = selectedClip?.contrast ?? 0;
-  const saturation = selectedClip?.saturation ?? 0;
-  const temperature = selectedClip?.temperature ?? 0;
-  const tint = selectedClip?.tint ?? 0;
-  const activeLook = selectedClip?.basicLook ?? selectedClip?.look ?? "none";
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#0b0d11";
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle graticule lines
-    ctx.strokeStyle = "rgba(255,255,255,0.08)";
-    ctx.lineWidth = 1;
-    for (let i = 1; i < 4; i++) {
-      const y = (h * i) / 4;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-
-    const rBias = 1 + temperature / 180 + tint / 320;
-    const gBias = 1 - tint / 200;
-    const bBias = 1 - temperature / 180 + tint / 320;
-    const cScale = 1 + contrast / 140;
-    const expShift = exposure / 140;
-    const satScale = 1 + saturation / 140;
-
-    if (scope === "vectorscope") {
-      const cx = w / 2;
-      const cy = h / 2;
-      const radius = Math.min(w, h) * 0.4;
-      ctx.strokeStyle = "rgba(0, 210, 211, 0.22)";
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.5, 0, Math.PI * 2);
-      ctx.stroke();
-
-      const samples = 420;
-      for (let i = 0; i < samples; i++) {
-        const ang = (i / samples) * Math.PI * 2;
-        const mag = radius * (0.28 + 0.25 * Math.sin(i * 0.7)) * Math.max(0.15, satScale);
-        const px = cx + Math.cos(ang) * mag + (temperature / 100) * 24;
-        const py = cy + Math.sin(ang) * mag - (tint / 100) * 24;
-        ctx.fillStyle = `hsla(${(i * 360) / samples}, 80%, 62%, 0.42)`;
-        ctx.fillRect(px, py, 2, 2);
-      }
-      return;
-    }
-
-    const bands = scope === "parade"
-      ? [
-          { color: "rgba(255, 92, 92, 0.78)", bias: rBias, offset: 0, width: w / 3 },
-          { color: "rgba(74, 222, 128, 0.78)", bias: gBias, offset: w / 3, width: w / 3 },
-          { color: "rgba(96, 165, 250, 0.82)", bias: bBias, offset: (w * 2) / 3, width: w / 3 },
-        ]
-      : [{ color: "rgba(0, 210, 211, 0.82)", bias: (rBias + gBias + bBias) / 3, offset: 0, width: w }];
-
-    for (const band of bands) {
-      ctx.strokeStyle = band.color;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      const cols = Math.max(24, Math.floor(band.width / 2));
-      for (let i = 0; i <= cols; i++) {
-        const t = i / cols;
-        const raw = 0.5 + 0.26 * Math.sin(t * Math.PI * 3.2) + 0.14 * Math.cos(t * Math.PI * 7.5);
-        const shaped = Math.max(0.04, Math.min(0.96, ((raw - 0.5) * cScale + 0.5 + expShift) * band.bias));
-        const px = band.offset + t * band.width;
-        const py = h - shaped * (h - 12) - 6;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    }
-  }, [scope, exposure, contrast, saturation, temperature, tint, selectedClip?.id]);
-
+  if (!clip) return <p className="color-empty">Select a visual clip to apply a look.</p>;
+  const active = clip.basicLook ?? clip.look;
   return (
-    <div className="color-sidebar">
-      <div className="color-sidebar-head">
-        <span className="section-label"><Palette size={13} /> Color Scopes</span>
-        <div className="scope-mode-tabs" role="tablist" aria-label="Scope mode">
-          {(["parade", "waveform", "vectorscope"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              role="tab"
-              aria-selected={scope === item}
-              className={scope === item ? "is-active" : ""}
-              onClick={() => setScope(item)}
-            >
-              {item === "parade" ? "RGB" : item === "waveform" ? "Luma" : "Vector"}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="color-scope-card">
-        <canvas ref={canvasRef} width={280} height={132} className="color-scope-canvas" />
-        <div className="color-scope-stats">
-          <span>Exp {exposure >= 0 ? `+${exposure}` : exposure}</span>
-          <span>Con {contrast >= 0 ? `+${contrast}` : contrast}</span>
-          <span>Temp {temperature >= 0 ? `+${temperature}` : temperature}</span>
-          <span>Tint {tint >= 0 ? `+${tint}` : tint}</span>
-        </div>
-      </div>
-
-      <div className="color-sidebar-section">
-        <span className="section-label"><Sparkles size={13} /> Quick Looks</span>
+    <div className="color-looks">
+      <section aria-label="Quick looks">
+        <div className="color-section-heading"><h3>Quick looks</h3></div>
         <div className="color-quick-looks">
-          {looks.slice(0, 8).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              disabled={!selectedClip}
-              className={activeLook === item.id ? "is-active" : ""}
-              aria-pressed={activeLook === item.id}
-              onClick={() => applyLook(item.id)}
-            >
-              {item.name}
+          {looks.map(({ id, name }) => (
+            <button key={id} type="button" disabled={locked} aria-pressed={active === id} onClick={() => applyLook(id)}>
+              {name}
             </button>
           ))}
         </div>
-      </div>
-
-      {showClipList && (
-      <div className="color-sidebar-section">
-        <span className="section-label">Timeline clips ({visualClips.length})</span>
-        {!visualClips.length ? (
-          <button type="button" className="subtle wide" onClick={switchToEdit}>
-            <Film size={14} /> Add footage in Edit
-          </button>
-        ) : (
-          <div className="color-clip-list" aria-label="Color targets">
-            {visualClips.map((item) => {
-              const asset: Asset | undefined = item.assetId ? assetsById.get(item.assetId) : undefined;
-              const poster = asset?.poster ? mediaUrl(asset.poster) : undefined;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={item.id === selectedClip?.id}
-                  onClick={() => selectClip(item)}
-                >
-                  {poster ? <img src={poster} alt="" /> : <Film size={14} />}
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+      </section>
+      {toggleFilmEffect && (
+        <section aria-label="Film effects">
+          <div className="color-section-heading"><h3>Film effects</h3></div>
+          <div className="color-quick-looks">
+            {Object.entries(filmLookEffects).map(([id, label]) => (
+              <button key={id} type="button" disabled={locked} aria-pressed={clip.effects.includes(id)}
+                onClick={() => toggleFilmEffect(id as keyof typeof filmLookEffects)}>{label}</button>
+            ))}
           </div>
-        )}
-      </div>
+        </section>
       )}
+      {luts}
     </div>
   );
 }

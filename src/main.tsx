@@ -32,7 +32,7 @@ import {
   type HomeTool,
   type Recent,
 } from "./dashboard";
-import { ColorWorkspace, freshGrade } from "./grade";
+import { ColorScopes, ColorScroll, ColorWorkspace, freshGrade } from "./grade";
 import { ColorLuts, updateLut } from "./color-luts";
 import { GradeGallery } from "./grade-gallery";
 import { autoColorGrade, autoColorId, captureGradeStill } from "./color-reference";
@@ -365,7 +365,7 @@ import type { Caption, PluginAction } from "./plugin-schema";
 import { usePresetDownloads, type Preset, type PresetKind, type PresetLibrary } from "./preset-downloads";
 import { callToAction, callToActionTitles, emphasizeCaptions, readTitleCsv, tutorialProject } from "./title-workflows";
 import { WindowCaptionControls } from "./window-chrome";
-import { ColorClipsPanel, ColorScopesPanel } from "./color-scopes";
+import { ColorClipsPanel, ColorLooksPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
 import { MissingMediaOpenDialog, type PendingProjectOpen } from "./missing-media-dialog";
@@ -7760,9 +7760,35 @@ function App() {
   const gradedClip = project.tracks.some(
     (t) => t.id === clip?.trackId && (t.kind === "video" || (t.kind === "effect" && !!clip.grades)),
   ) ? clip : undefined;
+  const colorLooks = (
+    <ColorLooksPanel
+      clip={gradedClip}
+      locked={isLocked}
+      applyLook={(id) => {
+        if (gradedClip && !isLocked) patchClip(gradedClip.id, applyClipLook(gradedClip, id), false);
+      }}
+      toggleFilmEffect={gradedClip?.assetId ? (id) => patchClip(gradedClip.id, {
+        effects: gradedClip.effects.includes(id)
+          ? gradedClip.effects.filter((effect) => effect !== id)
+          : [...gradedClip.effects, id],
+      }, false) : undefined}
+      luts={gradedClip && pluginAsset && pluginAsset.kind !== "audio" && (
+        <ColorLuts
+          clip={gradedClip}
+          asset={pluginAsset}
+          time={time}
+          fps={project.fps}
+          locked={isLocked}
+          preview={(change) => setHoveredLook(change ? { id: gradedClip.id, change, baseline: project } : undefined)}
+          apply={(change, isPreset) => isPreset
+            ? comparePresetEdit(() => patchClip(gradedClip.id, change, false))
+            : patchClip(gradedClip.id, change, false)}
+        />
+      )}
+    />
+  );
   const colorWorkspaceNode = (
     <ColorWorkspace
-      key={selected ?? "empty"}
       clip={gradedClip}
       time={time}
       locked={isLocked}
@@ -7771,9 +7797,8 @@ function App() {
       compare={() => setBypassGrade(!bypassGrade)}
       gallery={openGradeGallery}
       addTimelineGrade={duration ? addTimelineGrade : undefined}
-      toggleFilmEffect={clip?.assetId ? (id) => patchClip(clip.id, {
-        effects: clip.effects.includes(id) ? clip.effects.filter((effect) => effect !== id) : [...clip.effects, id],
-      }, false) : undefined}
+      looks={colorLooks}
+      docked={timelineCollapsed}
     />
   );
 
@@ -9009,7 +9034,7 @@ function App() {
                 <aside
                   key="inspector"
                   className={`inspector pane${dragTargetPanel === "inspector" ? " pane-drop-target" : ""}`}
-                  aria-label={t("Clip inspector")}
+                  aria-label={t(mode === "Color" ? "Color inspector" : "Clip inspector")}
                   tabIndex={-1}
                   data-editor-pane
                   {...paneDropProps("inspector")}
@@ -9025,32 +9050,11 @@ function App() {
                     {renderPaneControls("inspector")}
                   </div>
               {pluginPanel?.panel.slot === "inspector" ? renderPlugin("inspector") : mode === "Color" ? (
-                <>
-                  <ColorScopesPanel
-                    project={project}
-                    selectedClip={clip}
-                    showClipList={false}
-                    selectClip={(item) => {
-                      setClipSelection(item.id);
-                      seek(item.start);
-                    }}
-                    applyLook={(lookId) => {
-                      if (clip && !isLocked) {
-                        patchClip(clip.id, applyClipLook(clip, lookId), false);
-                        setPanel("Color");
-                      }
-                    }}
-                    switchToEdit={() => {
-                      setMode("Edit");
-                      setPanel("Video");
-                    }}
-                  />
-                  {!timelineCollapsed && colorWorkspaceNode}
-                  {clip && pluginAsset && pluginAsset.kind !== "audio" && <ColorLuts clip={clip} asset={pluginAsset} time={time} fps={project.fps} locked={isLocked}
-                    preview={(change) => setHoveredLook(change ? { id: clip.id, change, baseline: project } : undefined)}
-                    apply={(change, isPreset) => isPreset
-                      ? comparePresetEdit(() => patchClip(clip.id, change, false)) : patchClip(clip.id, change, false)} />}
-                </>
+                timelineCollapsed ? (
+                  <ColorScroll label="Looks and LUTs">
+                    {colorLooks}
+                  </ColorScroll>
+                ) : colorWorkspaceNode
               ) : transitionClip?.transition ? (
                 <>
                   <header className="panel-header">
@@ -9851,7 +9855,7 @@ function App() {
               return (
                 <section id="color-grading-dock" className="color-bottom-dock pane" aria-label={t("Color grading")} data-editor-pane>
                   <div className="color-dock-header">
-                    <span className="section-label"><Palette size={13} /> Color Grading</span>
+                    <span className="section-label">Color grading</span>
                     <div className="sequence-tab-actions">
                       {(workspaceLayout.hidden ?? []).map((panelId) => (
                         <button
@@ -9874,12 +9878,16 @@ function App() {
                           }))
                         }
                       >
-                        <Plus size={12} /> {t("Add timeline")}
+                        {t("Show timeline")}
                       </button>
                     </div>
                   </div>
                   <div className="color-dock-body">
                     {colorWorkspaceNode}
+                    <ColorScroll className="color-dock-scope" label="Color scope monitor">
+                      {gradedClip ? <ColorScopes clip={gradedClip} stamp={time} bypass={bypassGrade} /> :
+                        <p className="color-empty">Select a visual clip and move the playhead over it to view scopes.</p>}
+                    </ColorScroll>
                   </div>
                 </section>
               );
