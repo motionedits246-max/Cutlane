@@ -368,6 +368,7 @@ import { WindowCaptionControls } from "./window-chrome";
 import { ColorClipsPanel, ColorScopesPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
+import { AppUpdatePrompt, AppUpdateSettings, useAppUpdates } from "./app-updates";
 import { MissingMediaOpenDialog, type PendingProjectOpen } from "./missing-media-dialog";
 import "./styles.css";
 
@@ -2430,8 +2431,7 @@ function App() {
       }
     });
   };
-  const activeWorkspace = useRef({ home, returnHome: () => {} });
-  activeWorkspace.current = { home, returnHome };
+  const activeWorkspace = useRef({ home, installingUpdate: false, returnHome: () => {} });
   const activeJob = jobs.some((job) => job.state === "running");
   const currentJob = jobs.find((job) => job.state === "running");
   const [cacheBytes, setCacheBytes] = useState<number>();
@@ -3239,9 +3239,14 @@ function App() {
       if (errors.length) setNotice(errors[0]);
     });
     const close = io.watchCloseRequest((event) => {
-      if (activeWorkspace.current.home) return;
+      const workspace = activeWorkspace.current;
+      if (workspace.installingUpdate) {
+        event.preventDefault();
+        return;
+      }
+      if (workspace.home) return;
       event.preventDefault();
-      activeWorkspace.current.returnHome();
+      workspace.returnHome();
     });
     for (const task of [cleanup, frames, pauses, visuals, captions, indexing, cutouts, drops, importProgressListener, importErrors, close])
       void task.catch((error) => setNotice(errorMessage(error)));
@@ -3392,6 +3397,17 @@ function App() {
       history.past.length || history.future.length || rootProject.assets.length ||
       rootProject.clips.length || rootProject.sequences?.length
     );
+  const appUpdates = useAppUpdates(localOnly || changingLocalOnly);
+  const installingUpdate = appUpdates.operation === "installing";
+  activeWorkspace.current = { home, installingUpdate, returnHome };
+  const updateInstallBlocked = !!busy || activeJob || !!activeImportJob.current || !!queuedRunning;
+  function installUpdate() {
+    if (updateInstallBlocked) return;
+    appUpdates.install(async () => {
+      setPlaying(false);
+      if (dirty) await queueBackup(history);
+    });
+  }
   function newProject() {
     setFileMenu(false);
     setDialog("new-project");
@@ -7566,7 +7582,7 @@ function App() {
         return;
       }
       if (event.key === "Escape" && dialog) {
-        setDialog(null);
+        if (!installingUpdate) setDialog(null);
         return;
       }
       if (context && event.key === "Escape") {
@@ -10100,11 +10116,22 @@ function App() {
           {dragPreview(drag.preview.item, project, presets)}
         </div>
       )}
+      <AppUpdatePrompt
+        updates={appUpdates}
+        visible={!dialog && !localOnly && !changingLocalOnly && (home || mode !== "Photo")}
+        installBlocked={updateInstallBlocked}
+        open={(action) => {
+          openSettingsModal("updates");
+          if (action === "download") appUpdates.download();
+          if (action === "install") installUpdate();
+        }}
+        t={t}
+      />
       {dialog && (
         <div
           className={dialog === "speech" ? "modal-background speech-background" : "modal-background"}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setDialog(null);
+            if (event.target === event.currentTarget && !installingUpdate) setDialog(null);
           }}
         >
           <section
@@ -10134,6 +10161,7 @@ function App() {
               </h2>
               <IconButton
                 label={t("Close dialog")}
+                disabled={installingUpdate}
                 onClick={() => {
                   if (dialog === "missing-media-open") setPendingOpenProject(null);
                   setDialog(null);
@@ -10442,6 +10470,11 @@ function App() {
                       }}
                     />
                   )}
+                  updatesContent={(
+                    <AppUpdateSettings updates={appUpdates} localOnly={localOnly || changingLocalOnly}
+                      install={installUpdate} installBlocked={updateInstallBlocked} t={t} />
+                  )}
+                  locked={installingUpdate}
                   onNotice={setNotice}
                   onDone={() => setDialog(null)}
                 />

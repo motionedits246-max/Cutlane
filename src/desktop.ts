@@ -1,5 +1,5 @@
 import { localOnlyEnabled } from "./local-mode";
-import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, type CloseRequestedEvent } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -12,6 +12,15 @@ import type { LoudnessReport } from "./audio-mix";
 import type { AudioEdge, AudioEdgeTarget } from "./batch-silence";
 
 export const desktop = isTauri();
+export type AppUpdateStatus = { version: string; size: number; downloaded: number; ready: boolean };
+export const checkAppUpdate = () => invoke<AppUpdateStatus | null>("check_app_update");
+export function downloadAppUpdate(onProgress: (update: AppUpdateStatus) => void) {
+  return invoke<{ update: AppUpdateStatus; error: string | null }>("download_app_update", {
+    progress: new Channel<AppUpdateStatus>(onProgress),
+  });
+}
+export const pauseAppUpdate = () => invoke<void>("pause_app_update");
+export const installAppUpdate = () => invoke<void>("install_app_update");
 export const setInterfaceZoom = (factor: number) => getCurrentWebview().setZoom(factor);
 export const mediaUrl = (path?: string) =>
   !path
