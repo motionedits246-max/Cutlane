@@ -3,20 +3,22 @@ import {
   ArrowLeft, Brush, ChevronDown, ChevronUp, Columns2, Copy, Crop, Download,
   Eraser, Eye, EyeOff, FilePlus2, FlipHorizontal, FlipVertical, Hand, History,
   ImagePlus, Layers, Lock, Minus, MousePointer2, Pipette, Plus, Redo2,
-  RotateCcw, RotateCw, SlidersHorizontal, Square, Trash2, Type, Undo2, Unlock,
+  RotateCcw, RotateCw, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, Unlock,
   X, ZoomIn,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { desktop, savePhoto } from "./desktop";
 import {
-  blendModeLabels, clampNum, computeHistogram, createBlankDocument,
-  createDocumentFromImage, createHistory, createImageLayer, createPaintLayer,
-  createShapeLayer, createTextLayer, duplicateLayer, jumpHistory,
-  neutralAdjustments, neutralTransform, photoDimensions, photoPresets, photoUid,
-  pushHistory, redoHistory, removeLayer, renderPhotoDocument, reorderLayer,
-  samplePixelHex, undoHistory, updateLayer,
+  base64ToBytes, blendModeLabels, clampNum, computeHistogram, createBlankDocument,
+  createDocumentFromImage, createHistory, createImageLayer, createImageSource,
+  createPaintLayer, createShapeLayer, createTextLayer, duplicateLayer,
+  hydratePhotoProject, jumpHistory, neutralAdjustments, neutralTransform,
+  parsePhotoProject, PHOTO_PROJECT_EXTENSION, photoDimensions, photoPresets,
+  photoUid, pushHistory, redoHistory, removeLayer, renderPhotoDocument,
+  reorderLayer, samplePixelHex, serializePhotoProject, undoHistory, updateLayer,
   type BlendMode, type BrushStroke, type HistogramData, type PhotoAdjustments,
-  type PhotoDocument, type PhotoHistory, type PhotoLayer, type ShapeVariant,
+  type PhotoDocument, type PhotoHistory, type PhotoImageSource, type PhotoLayer,
+  type ShapeVariant,
 } from "./photo-engine";
 import { Select } from "./select";
 
@@ -71,6 +73,35 @@ function isTextTarget(target: EventTarget | null) {
   );
 }
 
+type SavePickerWindow = Window & {
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string;
+    types?: { description?: string; accept: Record<string, string[]> }[];
+  }) => Promise<{
+    createWritable: () => Promise<{
+      write: (data: string) => Promise<void>;
+      close: () => Promise<void>;
+    }>;
+    name?: string;
+  }>;
+};
+
+async function decodeImageAsset(asset: PhotoImageSource): Promise<HTMLImageElement> {
+  const bytes = base64ToBytes(asset.base64);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy], { type: asset.mimeType || "image/png" });
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function HistogramChart({ data }: { data?: HistogramData }) {
   const toPath = (values: number[]) => {
     if (!values.length) return "";
@@ -107,6 +138,7 @@ export function PhotoEditor({ close }: { close: () => void }) {
 
   const [history, setHistory] = useState<PhotoHistory>();
   const [liveDoc, setLiveDoc] = useState<PhotoDocument>();
+  const [savedDoc, setSavedDoc] = useState<PhotoDocument>();
   const [tool, setTool] = useState<ToolId>("move");
   const [rightTab, setRightTab] = useState<RightTab>("adjust");
   const [zoom, setZoom] = useState(1);
@@ -144,6 +176,7 @@ export function PhotoEditor({ close }: { close: () => void }) {
 
   const committedDoc = history ? history.entries[history.index]?.doc : undefined;
   const doc = liveDoc ?? committedDoc;
+  const isDirty = Boolean(doc && (liveDoc !== undefined || committedDoc !== savedDoc));
   const activeLayer: PhotoLayer | undefined = useMemo(
     () => doc?.layers.find((l) => l.id === doc.activeLayerId) ?? doc?.layers[doc.layers.length - 1],
     [doc],
@@ -189,16 +222,99 @@ export function PhotoEditor({ close }: { close: () => void }) {
     return () => window.clearTimeout(timer);
   }, [doc, compare]);
 
-  // Keyboard shortcuts (strictly isolated from text inputs)
+  const confirmDiscardIfDirty = useCallback(
+    (actionLabel: string) => {
+      if (!isDirty) return true;
+      return window.confirm(`You have unsaved Photo Studio changes. Discard them and ${actionLabel}?`);
+    },
+    [isDirty],
+  );
+
+  const saveProject = useCallback(async (): Promise<boolean> => {
+    if (!doc || busy) return false;
+    setBusy(true);
+    try {
+      const targetDoc = doc;
+      const json = serializePhotoProject(targetDoc);
+      const baseName = targetDoc.name.replace(/\.[^.]+$/, "") || "photo-project";
+      const suggestedName = `${baseName}${PHOTO_PROJECT_EXTENSION}`;
+      const pickerWindow = window as SavePickerWindow;
+
+      if (typeof pickerWindow.showSaveFilePicker === "function") {
+        let handle;
+        try {
+          handle = await pickerWindow.showSaveFilePicker({
+            suggestedName,
+            types: [
+              {
+                description: "Cutlane Photo Project",
+                accept: { "application/json": [PHOTO_PROJECT_EXTENSION] },
+              },
+            ],
+          });
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            return false;
+          }
+          throw err;
+        }
+        const writable = await handle.createWritable();
+        await writable.write(json);
+        await writable.close();
+        if (liveDoc) {
+          commitDoc(liveDoc, "Save project");
+        }
+        setSavedDoc(targetDoc);
+        setStatus(`Saved project ${handle.name || suggestedName}`);
+        return true;
+      }
+
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = suggestedName;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (liveDoc) {
+        commitDoc(liveDoc, "Save project");
+      }
+      setSavedDoc(targetDoc);
+      setStatus(`Saved project ${suggestedName}`);
+      return true;
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, commitDoc, doc, liveDoc]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  // Keyboard shortcuts (strictly isolated from text inputs, except Ctrl+S)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === "s") {
+        event.preventDefault();
+        void saveProject();
+        return;
+      }
       if (isTextTarget(event.target)) return;
       if (event.key === " " && !event.repeat) {
         spaceHeldRef.current = true;
         return;
       }
-      const mod = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
       if (mod && key === "z" && !event.shiftKey) {
         event.preventDefault();
         setLiveDoc(undefined);
@@ -258,24 +374,51 @@ export function PhotoEditor({ close }: { close: () => void }) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [activeLayer, commitDoc, doc]);
+  }, [activeLayer, commitDoc, doc, saveProject]);
+
+  async function loadProjectFile(file: File) {
+    try {
+      setStatus("");
+      const raw = await file.text();
+      const parsed = parsePhotoProject(raw);
+      const hydrated = await hydratePhotoProject(parsed, decodeImageAsset);
+      setLiveDoc(undefined);
+      setHistory(createHistory(hydrated, `Open ${file.name}`));
+      setSavedDoc(hydrated);
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      setCompare(false);
+      setStatus(`Opened project ${file.name}`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "This photo project could not be opened.");
+    }
+  }
 
   async function loadImageFile(file: File, asLayer = false) {
+    if (!asLayer && file.name.toLowerCase().endsWith(PHOTO_PROJECT_EXTENSION)) {
+      await loadProjectFile(file);
+      return;
+    }
     const url = URL.createObjectURL(file);
     try {
       setStatus("");
+      const [bytes] = await Promise.all([
+        file.arrayBuffer().then((buf) => new Uint8Array(buf)),
+      ]);
       const image = new Image();
       image.src = url;
       await image.decode();
+      const source = createImageSource(bytes, file.type || "image/png");
       if (asLayer && doc) {
-        const layer = createImageLayer(image, file.name);
+        const layer = createImageLayer(image, file.name, source);
         commitDoc({ ...doc, layers: [...doc.layers, layer], activeLayerId: layer.id }, `Add image ${layer.name}`);
         setRightTab("layers");
         setTool("move");
       } else {
-        const fresh = createDocumentFromImage(image, file.name);
+        const fresh = createDocumentFromImage(image, file.name, source);
         setLiveDoc(undefined);
         setHistory(createHistory(fresh, `Open ${file.name}`));
+        setSavedDoc(fresh);
         setZoom(1);
         setPan({ x: 0, y: 0 });
         setCompare(false);
@@ -288,14 +431,26 @@ export function PhotoEditor({ close }: { close: () => void }) {
   }
 
   function newBlankCanvas() {
+    if (doc && !confirmDiscardIfDirty("start a new canvas")) return;
     const fresh = createBlankDocument(1600, 1000, "Untitled canvas");
     setLiveDoc(undefined);
     setHistory(createHistory(fresh, "New blank canvas"));
+    setSavedDoc(fresh);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setCompare(false);
     setTool("brush");
     setStatus("Created 1600 × 1000 transparent canvas.");
+  }
+
+  function handleGoHome() {
+    if (!confirmDiscardIfDirty("return Home")) return;
+    close();
+  }
+
+  function handleOpenFile() {
+    if (doc && !confirmDiscardIfDirty("open another file")) return;
+    picker.current?.click();
   }
 
   function ensurePaintLayer(current: PhotoDocument): { nextDoc: PhotoDocument; layerId: string } {
@@ -524,7 +679,7 @@ export function PhotoEditor({ close }: { close: () => void }) {
     <section className="photo-workspace" aria-label="Photo editor">
       <input
         type="file"
-        accept="image/*"
+        accept="image/*,.clphoto"
         className="hidden"
         ref={picker}
         onChange={(event) => {
@@ -548,10 +703,12 @@ export function PhotoEditor({ close }: { close: () => void }) {
       {/* Top Studio Header & Contextual Tool Options */}
       <header className="photo-bar">
         <div className="photo-bar-group">
-          <button className="subtle" type="button" onClick={close}>
+          <button className="subtle" type="button" onClick={handleGoHome}>
             <ArrowLeft size={15} /> Home
           </button>
-          <strong className="photo-doc-title">{doc ? doc.name : "Photo Studio"}</strong>
+          <strong className="photo-doc-title">
+            {doc ? `${doc.name}${isDirty ? " •" : ""}` : "Photo Studio"}
+          </strong>
           <div className="photo-bar-sep" aria-hidden="true" />
           <button
             type="button"
@@ -761,8 +918,30 @@ export function PhotoEditor({ close }: { close: () => void }) {
           >
             <Columns2 size={15} /> Compare
           </button>
-          <button className="subtle" type="button" onClick={() => picker.current?.click()}>
+          <button
+            className="subtle"
+            type="button"
+            title="New blank canvas"
+            onClick={newBlankCanvas}
+          >
+            <FilePlus2 size={15} /> New canvas
+          </button>
+          <button
+            className="subtle"
+            type="button"
+            title="Open image or .clphoto project"
+            onClick={handleOpenFile}
+          >
             <ImagePlus size={15} /> Open
+          </button>
+          <button
+            className="subtle"
+            type="button"
+            disabled={!doc || busy}
+            title="Save photo project (.clphoto) (Ctrl+S)"
+            onClick={() => void saveProject()}
+          >
+            <Save size={15} /> Save
           </button>
           <div className="photo-export-wrap">
             <button
@@ -860,7 +1039,10 @@ export function PhotoEditor({ close }: { close: () => void }) {
           onDrop={(event) => {
             event.preventDefault();
             const file = event.dataTransfer.files[0];
-            if (file) void loadImageFile(file, Boolean(doc && event.shiftKey));
+            if (!file) return;
+            const asLayer = Boolean(doc && event.shiftKey);
+            if (!asLayer && doc && !confirmDiscardIfDirty("open this file")) return;
+            void loadImageFile(file, asLayer);
           }}
           onWheel={(event) => {
             if (!doc || !(event.ctrlKey || event.metaKey)) return;
@@ -918,10 +1100,10 @@ export function PhotoEditor({ close }: { close: () => void }) {
             </div>
           ) : (
             <div className="photo-empty">
-              <button type="button" className="photo-import" onClick={() => picker.current?.click()}>
+              <button type="button" className="photo-import" onClick={handleOpenFile}>
                 <ImagePlus size={28} />
-                <strong>Open an image</strong>
-                <span>Drag & drop or browse JPEG, PNG, WebP</span>
+                <strong>Open an image or project</strong>
+                <span>Drag & drop or browse JPEG, PNG, WebP, or .clphoto</span>
               </button>
               <button type="button" className="subtle photo-blank-btn" onClick={newBlankCanvas}>
                 <FilePlus2 size={16} /> New blank canvas (1600 × 1000)
