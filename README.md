@@ -23,6 +23,7 @@ The **Color** workspace supports serial grades on individual visual clips and co
 - **Ctrl+B** splits selected clips and **Ctrl+Shift+B** splits all unlocked tracks. Use the clip context menu to detach audio or copy and paste attributes. Export can render selected clips. The command palette can copy a chapter list from markers.
 - Open **Caption files** from the project menu to import or export SRT or WebVTT. Imports start at the active playhead and become editable caption clips.
 - For automatic language detection, open **Captions → Speech settings** and select a local [whisper.cpp executable](https://github.com/ggml-org/whisper.cpp/releases) and a [multilingual model](https://huggingface.co/ggerganov/whisper.cpp/tree/main) such as GGML's ggml-base.bin. You can also select an installed Windows speech language.
+- Windows checks GitHub at startup and hourly for stable Cutlane releases. In **Settings → Updates**, check manually, download or resume a paused update, and open the verified installer. Cutlane saves unsaved edits as a recovery draft before opening setup. Local-only mode turns off checks and downloads.
 - On Windows, use **Import media folder** for a folder and its subfolders. When sources go missing, select **Relink missing media from folder**. **Collect project with media** creates a movable folder with the project and media copies.
 
 - Use **J**, **K** and **L** to rewind, pause and play forward. Repeating **J** or **L** increases speed. Open the Source viewer and use **,** to insert or **.** to overwrite at the playhead.

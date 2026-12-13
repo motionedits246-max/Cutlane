@@ -97,6 +97,9 @@ jobs:
       - name: Test project history, source edits, captions, and speech
         run: node scripts/check-blueprint-editing.mjs
 
+      - name: Test Photo Studio project round-trip
+        run: node scripts/check-photo-editor.mjs
+
       - name: Stage pinned media tools
         shell: pwsh
         run: ./scripts/Prepare-MediaTools.ps1

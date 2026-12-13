@@ -1,13 +1,13 @@
 import "./photo-editor.css";
 import {
   ArrowLeft, Brush, ChevronDown, ChevronUp, Columns2, Copy, Crop, Download,
-  Eraser, Eye, EyeOff, FilePlus2, FlipHorizontal, FlipVertical, Hand, History,
+  Eraser, Eye, EyeOff, FilePlus2, FlipHorizontal, FlipVertical, FolderOpen, Hand, History,
   ImagePlus, Layers, Lock, Minus, MousePointer2, Pipette, Plus, Redo2,
   RotateCcw, RotateCw, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, Unlock,
   X, ZoomIn,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { desktop, savePhoto } from "./desktop";
+import { desktop, openPhotoProject, savePhoto, savePhotoProject } from "./desktop";
 import {
   base64ToBytes, blendModeLabels, clampNum, computeHistogram, createBlankDocument,
   createDocumentFromImage, createHistory, createImageLayer, createImageSource,
@@ -130,7 +130,13 @@ function HistogramChart({ data }: { data?: HistogramData }) {
   );
 }
 
-export function PhotoEditor({ close }: { close: () => void }) {
+export function PhotoEditor({
+  close,
+  registerClose,
+}: {
+  close: () => void;
+  registerClose?: (handler: (() => void) | null) => void;
+}) {
   const picker = useRef<HTMLInputElement>(null);
   const layerImagePicker = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -139,6 +145,8 @@ export function PhotoEditor({ close }: { close: () => void }) {
   const [history, setHistory] = useState<PhotoHistory>();
   const [liveDoc, setLiveDoc] = useState<PhotoDocument>();
   const [savedDoc, setSavedDoc] = useState<PhotoDocument>();
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const canvasSessionRef = useRef(0);
   const [tool, setTool] = useState<ToolId>("move");
   const [rightTab, setRightTab] = useState<RightTab>("adjust");
   const [zoom, setZoom] = useState(1);
@@ -177,6 +185,8 @@ export function PhotoEditor({ close }: { close: () => void }) {
   const committedDoc = history ? history.entries[history.index]?.doc : undefined;
   const doc = liveDoc ?? committedDoc;
   const isDirty = Boolean(doc && (liveDoc !== undefined || committedDoc !== savedDoc));
+  const latestCanvasRef = useRef({ doc, isDirty });
+  latestCanvasRef.current = { doc, isDirty };
   const activeLayer: PhotoLayer | undefined = useMemo(
     () => doc?.layers.find((l) => l.id === doc.activeLayerId) ?? doc?.layers[doc.layers.length - 1],
     [doc],
@@ -222,22 +232,35 @@ export function PhotoEditor({ close }: { close: () => void }) {
     return () => window.clearTimeout(timer);
   }, [doc, compare]);
 
-  const confirmDiscardIfDirty = useCallback(
-    (actionLabel: string) => {
-      if (!isDirty) return true;
-      return window.confirm(`You have unsaved Photo Studio changes. Discard them and ${actionLabel}?`);
-    },
-    [isDirty],
-  );
+  const confirmDiscardIfDirty = useCallback((actionLabel: string) => {
+    if (!latestCanvasRef.current.isDirty) return true;
+    return window.confirm(`You have unsaved Photo Studio changes. Discard them and ${actionLabel}?`);
+  }, []);
 
   const saveProject = useCallback(async (): Promise<boolean> => {
     if (!doc || busy) return false;
+    const sessionAtStart = canvasSessionRef.current;
     setBusy(true);
     try {
       const targetDoc = doc;
       const json = serializePhotoProject(targetDoc);
       const baseName = targetDoc.name.replace(/\.[^.]+$/, "") || "photo-project";
       const suggestedName = `${baseName}${PHOTO_PROJECT_EXTENSION}`;
+
+      if (desktop) {
+        const result = await savePhotoProject(baseName, json, projectPath);
+        if (result.canceled || canvasSessionRef.current !== sessionAtStart) {
+          return false;
+        }
+        if (liveDoc) {
+          commitDoc(liveDoc, "Save project");
+        }
+        setSavedDoc(targetDoc);
+        setProjectPath(result.path);
+        setStatus(`Saved project ${result.path}`);
+        return true;
+      }
+
       const pickerWindow = window as SavePickerWindow;
 
       if (typeof pickerWindow.showSaveFilePicker === "function") {
@@ -261,6 +284,9 @@ export function PhotoEditor({ close }: { close: () => void }) {
         const writable = await handle.createWritable();
         await writable.write(json);
         await writable.close();
+        if (canvasSessionRef.current !== sessionAtStart) {
+          return false;
+        }
         if (liveDoc) {
           commitDoc(liveDoc, "Save project");
         }
@@ -279,12 +305,14 @@ export function PhotoEditor({ close }: { close: () => void }) {
       setStatus(`Download started for ${suggestedName}`);
       return false;
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
+      if (canvasSessionRef.current === sessionAtStart) {
+        setStatus(error instanceof Error ? error.message : String(error));
+      }
       return false;
     } finally {
       setBusy(false);
     }
-  }, [busy, commitDoc, doc, liveDoc]);
+  }, [busy, commitDoc, doc, liveDoc, projectPath]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -372,21 +400,55 @@ export function PhotoEditor({ close }: { close: () => void }) {
     };
   }, [activeLayer, commitDoc, doc, saveProject]);
 
+  const loadProjectContent = useCallback(
+    async (
+      raw: string,
+      displayName: string,
+      nativePath: string | null,
+      sessionAtStart: number,
+    ): Promise<boolean> => {
+      try {
+        if (canvasSessionRef.current === sessionAtStart) {
+          setStatus("");
+        }
+        const parsed = parsePhotoProject(raw);
+        const hydrated = await hydratePhotoProject(parsed, decodeImageAsset);
+        if (canvasSessionRef.current !== sessionAtStart) {
+          return false;
+        }
+        if (latestCanvasRef.current.doc && !confirmDiscardIfDirty("open this project")) {
+          return false;
+        }
+        canvasSessionRef.current += 1;
+        setLiveDoc(undefined);
+        setHistory(createHistory(hydrated, `Open ${displayName}`));
+        setSavedDoc(hydrated);
+        setProjectPath(nativePath);
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+        setCompare(false);
+        setStatus(`Opened project ${nativePath ?? displayName}`);
+        return true;
+      } catch (error) {
+        if (canvasSessionRef.current === sessionAtStart) {
+          setStatus(error instanceof Error ? error.message : "This photo project could not be opened.");
+        }
+        return false;
+      }
+    },
+    [confirmDiscardIfDirty],
+  );
+
   async function loadProjectFile(file: File) {
+    const sessionAtStart = canvasSessionRef.current;
     try {
-      setStatus("");
       const raw = await file.text();
-      const parsed = parsePhotoProject(raw);
-      const hydrated = await hydratePhotoProject(parsed, decodeImageAsset);
-      setLiveDoc(undefined);
-      setHistory(createHistory(hydrated, `Open ${file.name}`));
-      setSavedDoc(hydrated);
-      setZoom(1);
-      setPan({ x: 0, y: 0 });
-      setCompare(false);
-      setStatus(`Opened project ${file.name}`);
+      if (canvasSessionRef.current !== sessionAtStart) return;
+      await loadProjectContent(raw, file.name, null, sessionAtStart);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "This photo project could not be opened.");
+      if (canvasSessionRef.current === sessionAtStart) {
+        setStatus(error instanceof Error ? error.message : "This photo project could not be opened.");
+      }
     }
   }
 
@@ -395,6 +457,7 @@ export function PhotoEditor({ close }: { close: () => void }) {
       await loadProjectFile(file);
       return;
     }
+    const sessionAtStart = canvasSessionRef.current;
     const url = URL.createObjectURL(file);
     try {
       setStatus("");
@@ -404,23 +467,30 @@ export function PhotoEditor({ close }: { close: () => void }) {
       const image = new Image();
       image.src = url;
       await image.decode();
+      if (canvasSessionRef.current !== sessionAtStart) return;
       const source = createImageSource(bytes, file.type || "image/png");
-      if (asLayer && doc) {
+      const currentDoc = latestCanvasRef.current.doc;
+      if (asLayer && currentDoc) {
         const layer = createImageLayer(image, file.name, source);
-        commitDoc({ ...doc, layers: [...doc.layers, layer], activeLayerId: layer.id }, `Add image ${layer.name}`);
+        commitDoc({ ...currentDoc, layers: [...currentDoc.layers, layer], activeLayerId: layer.id }, `Add image ${layer.name}`);
         setRightTab("layers");
         setTool("move");
       } else {
+        if (currentDoc && !confirmDiscardIfDirty("open this image")) return;
+        canvasSessionRef.current += 1;
         const fresh = createDocumentFromImage(image, file.name, source);
         setLiveDoc(undefined);
         setHistory(createHistory(fresh, `Open ${file.name}`));
         setSavedDoc(fresh);
+        setProjectPath(null);
         setZoom(1);
         setPan({ x: 0, y: 0 });
         setCompare(false);
       }
     } catch {
-      setStatus("This image could not be opened. Try a PNG, JPEG, or WebP file.");
+      if (canvasSessionRef.current === sessionAtStart) {
+        setStatus("This image could not be opened. Try a PNG, JPEG, or WebP file.");
+      }
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -428,10 +498,12 @@ export function PhotoEditor({ close }: { close: () => void }) {
 
   function newBlankCanvas() {
     if (doc && !confirmDiscardIfDirty("start a new canvas")) return;
+    canvasSessionRef.current += 1;
     const fresh = createBlankDocument(1600, 1000, "Untitled canvas");
     setLiveDoc(undefined);
     setHistory(createHistory(fresh, "New blank canvas"));
     setSavedDoc(fresh);
+    setProjectPath(null);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setCompare(false);
@@ -439,15 +511,41 @@ export function PhotoEditor({ close }: { close: () => void }) {
     setStatus("Created 1600 × 1000 transparent canvas.");
   }
 
-  function handleGoHome() {
+  const handleGoHome = useCallback(() => {
     if (!confirmDiscardIfDirty("return Home")) return;
     close();
-  }
+  }, [close, confirmDiscardIfDirty]);
+
+  useEffect(() => {
+    if (!registerClose) return;
+    registerClose(handleGoHome);
+    return () => registerClose(null);
+  }, [handleGoHome, registerClose]);
 
   function handleOpenFile() {
-    if (doc && !confirmDiscardIfDirty("open another file")) return;
     picker.current?.click();
   }
+
+  const handleOpenProject = useCallback(async () => {
+    if (busy) return;
+    if (!desktop) {
+      picker.current?.click();
+      return;
+    }
+    const sessionAtStart = canvasSessionRef.current;
+    setBusy(true);
+    try {
+      const result = await openPhotoProject();
+      if (result.canceled || canvasSessionRef.current !== sessionAtStart) return;
+      await loadProjectContent(result.content, result.name || "project.clphoto", result.path, sessionAtStart);
+    } catch (error) {
+      if (canvasSessionRef.current === sessionAtStart) {
+        setStatus(error instanceof Error ? error.message : "This photo project could not be opened.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, loadProjectContent]);
 
   function ensurePaintLayer(current: PhotoDocument): { nextDoc: PhotoDocument; layerId: string } {
     const active = current.layers.find((l) => l.id === current.activeLayerId);
@@ -930,6 +1028,17 @@ export function PhotoEditor({ close }: { close: () => void }) {
           >
             <ImagePlus size={15} /> Open
           </button>
+          {desktop && (
+            <button
+              className="subtle"
+              type="button"
+              disabled={busy}
+              title="Open .clphoto project"
+              onClick={() => void handleOpenProject()}
+            >
+              <FolderOpen size={15} /> Open project
+            </button>
+          )}
           <button
             className="subtle"
             type="button"
@@ -1037,7 +1146,6 @@ export function PhotoEditor({ close }: { close: () => void }) {
             const file = event.dataTransfer.files[0];
             if (!file) return;
             const asLayer = Boolean(doc && event.shiftKey);
-            if (!asLayer && doc && !confirmDiscardIfDirty("open this file")) return;
             void loadImageFile(file, asLayer);
           }}
           onWheel={(event) => {
@@ -1101,6 +1209,16 @@ export function PhotoEditor({ close }: { close: () => void }) {
                 <strong>Open an image or project</strong>
                 <span>Drag & drop or browse JPEG, PNG, WebP, or .clphoto</span>
               </button>
+              {desktop && (
+                <button
+                  type="button"
+                  className="subtle photo-blank-btn"
+                  disabled={busy}
+                  onClick={() => void handleOpenProject()}
+                >
+                  <FolderOpen size={16} /> Open .clphoto project
+                </button>
+              )}
               <button type="button" className="subtle photo-blank-btn" onClick={newBlankCanvas}>
                 <FilePlus2 size={16} /> New blank canvas (1600 × 1000)
               </button>

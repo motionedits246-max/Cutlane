@@ -34,6 +34,10 @@ mod caption_translation;
 mod dubbing;
 #[cfg(target_os = "windows")]
 mod local_vision;
+#[cfg(target_os = "windows")]
+mod app_update;
+#[cfg(any(target_os = "windows", test))]
+mod update_package;
 
 #[cfg(target_os = "windows")]
 mod windows {
@@ -179,6 +183,7 @@ mod windows {
             .manage(crate::editor::SocialQueue::default())
             .manage(crate::review_share::ReviewShare::default())
             .manage(crate::editor::TitleExports::default())
+            .manage(crate::app_update::AppUpdater::default())
             .invoke_handler(tauri::generate_handler![
                 layout_view,
                 view_status,
@@ -200,6 +205,10 @@ mod windows {
                 crate::editor::gpu_sample,
                 crate::editor::media_cache_location,
                 crate::editor::set_local_only,
+                crate::app_update::check_app_update,
+                crate::app_update::download_app_update,
+                crate::app_update::pause_app_update,
+                crate::app_update::install_app_update,
                 crate::editor::relink_folder,
                 crate::editor::collect_project,
                 crate::editor::create_project_version,
@@ -259,6 +268,8 @@ mod windows {
                 crate::editor::upload_title_frames,
                 crate::editor::start_cutout,
                 crate::editor::save_photo,
+                crate::editor::save_photo_project,
+                crate::editor::open_photo_project,
                 crate::editor::cancel_job,
                 crate::editor::create_proxy,
                 crate::editor::create_optimized_media,
