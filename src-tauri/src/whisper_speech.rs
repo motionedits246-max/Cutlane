@@ -1,17 +1,17 @@
 use crate::media::{quiet_cmd, str_error, CaptionWord, Ffmpeg};
 use crate::silence::{detect_silence, SilenceRange};
 use crate::speech::{wait, Caption};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::{fs, path::{Path, PathBuf}, sync::atomic::AtomicBool, time::Duration};
 use tauri::{AppHandle, Manager};
 use unicode_segmentation::UnicodeSegmentation;
 
 type Result<T> = std::result::Result<T, String>;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 pub struct Whisper {
-    executable: PathBuf,
-    model: PathBuf,
+    pub(crate) executable: PathBuf,
+    pub(crate) model: PathBuf,
 }
 
 fn settings(app: &AppHandle) -> Result<PathBuf> {
@@ -25,36 +25,10 @@ fn valid(config: &Whisper) -> bool {
         fs::metadata(&config.model).is_ok_and(|meta| meta.is_file() && (10_000_000..=4_000_000_000).contains(&meta.len()))
 }
 
-pub fn configured(app: &AppHandle) -> Result<Whisper> {
-    let path = settings(app)?;
-    let config: Whisper = serde_json::from_slice(&fs::read(path).map_err(|_| "Select a local Whisper engine and multilingual model in Speech settings.")?)
-        .map_err(str_error)?;
-    if !valid(&config) { return Err("The Whisper executable or multilingual model moved. Select its new location in Speech settings.".into()); }
-    Ok(config)
-}
-
-#[tauri::command]
-pub async fn whisper_available(app: AppHandle) -> bool {
-    configured(&app).is_ok()
-}
-
-#[tauri::command]
-pub async fn choose_whisper(app: AppHandle) -> Result<bool> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(executable) = rfd::FileDialog::new().set_title("Choose the official whisper-cli.exe")
-            .add_filter("Whisper executable", &["exe"]).pick_file() else { return Ok(false); };
-        let Some(model) = rfd::FileDialog::new().set_title("Choose a multilingual Whisper GGML model")
-            .add_filter("Whisper model", &["bin"]).pick_file() else { return Ok(false); };
-        let config = Whisper { executable, model };
-        if !valid(&config) { return Err("Choose whisper-cli.exe and a multilingual GGML .bin model such as ggml-base.bin.".into()); }
-        let path = settings(&app)?;
-        let parent = path.parent().ok_or("The settings directory is unavailable.")?;
-        fs::create_dir_all(parent).map_err(str_error)?;
-        let pending = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
-        serde_json::to_writer(pending.as_file(), &config).map_err(str_error)?;
-        pending.persist(path).map_err(str_error)?;
-        Ok(true)
-    }).await.map_err(str_error)?
+pub(crate) fn configured(app: &AppHandle) -> Option<Whisper> {
+    let bytes = fs::read(settings(app).ok()?).ok()?;
+    let config = serde_json::from_slice(&bytes).ok()?;
+    valid(&config).then_some(config)
 }
 
 fn speech_spans(duration: f64, pauses: &[SilenceRange]) -> Vec<(f64, f64)> {

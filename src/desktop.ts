@@ -48,8 +48,8 @@ export const visionModel = (id: "faces" | "point-mask" | "screens") => invoke<Ar
 export const onnxVisionModel = async (id: "identity" | "plates" | "repair") =>
   convertFileSrc(await invoke<string>("onnx_vision_model", { id }));
 export const saveRepairPlate = (png: ArrayBuffer) => invoke<Asset>("save_repair_plate", png);
-export const whisperAvailable = () => invoke<boolean>("whisper_available");
-export const chooseWhisper = () => invoke<boolean>("choose_whisper");
+export type WhisperStatus = { ready: boolean; modelBytes: number; downloadBytes: number };
+export const whisperStatus = () => invoke<WhisperStatus>("whisper_status");
 export const localMedia = () => invoke<Asset[]>("import_media");
 export const localMediaFolder = () => invoke<Asset[]>("import_media_folder");
 export const importOgraf = (options: {

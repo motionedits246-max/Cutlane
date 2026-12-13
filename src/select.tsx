@@ -241,7 +241,7 @@ export function Select({
               </div>
             ))}
           </div>,
-          document.body,
+          trigger.current?.closest('[role="dialog"][aria-modal="true"]') ?? document.body,
         )}
     </>
   );

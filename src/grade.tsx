@@ -1,5 +1,5 @@
-import { Blend, Eye, EyeOff, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Plus, RotateCcw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Select } from "./select";
 import type { Clip } from "./model";
 
@@ -138,7 +138,7 @@ function GradePrimitives({
 }
 
 type Scope = "Waveform" | "RGB parade" | "Histogram" | "Vectorscope";
-function Scopes({
+export function ColorScopes({
   clip,
   stamp,
   bypass,
@@ -165,8 +165,8 @@ function Scopes({
     function draw() {
       if (!ctx || !scopeCanvas) return;
       const elements = Array.from(
-        document.querySelectorAll<HTMLImageElement | HTMLVideoElement>(
-          ".viewer-canvas [data-view-key]",
+        document.querySelectorAll<HTMLImageElement | HTMLVideoElement | HTMLCanvasElement>(
+          ".viewer-canvas :is(video, img, canvas)[data-view-key]",
         ),
       );
       const source = elements
@@ -177,19 +177,38 @@ function Scopes({
               item.dataset.viewKey?.startsWith(`${clip.id}/`)) &&
             (item instanceof HTMLVideoElement
               ? item.readyState >= 2
-              : item instanceof HTMLImageElement &&
-                item.complete &&
-                item.naturalWidth > 0),
+              : item instanceof HTMLImageElement
+                ? item.complete && item.naturalWidth > 0
+                : item.width > 0 && item.height > 0),
         );
       const { width, height } = scopeCanvas;
       ctx.fillStyle = "#101216";
       ctx.fillRect(0, 0, width, height);
-      ctx.strokeStyle = "#30323b";
-      for (let row = 1; row < 4; row++) {
+      ctx.strokeStyle = "#353841";
+      if (scope === "Vectorscope") {
+        const cx = width / 2, cy = height / 2;
+        for (const factor of [.23, .46]) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, height * factor, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.beginPath();
-        ctx.moveTo(0, (height * row) / 4);
-        ctx.lineTo(width, (height * row) / 4);
+        ctx.moveTo(cx - height / 2, cy); ctx.lineTo(cx + height / 2, cy);
+        ctx.moveTo(cx, 0); ctx.lineTo(cx, height);
         ctx.stroke();
+      } else {
+        for (let row = 1; row < 4; row++) {
+          ctx.beginPath();
+          ctx.moveTo(0, (height * row) / 4);
+          ctx.lineTo(width, (height * row) / 4);
+          ctx.stroke();
+        }
+        if (scope === "RGB parade") {
+          ctx.beginPath();
+          ctx.moveTo(width / 3, 0); ctx.lineTo(width / 3, height);
+          ctx.moveTo(width * 2 / 3, 0); ctx.lineTo(width * 2 / 3, height);
+          ctx.stroke();
+        }
       }
       if (!source) {
         setAvailable(false);
@@ -296,8 +315,8 @@ function Scopes({
   }, [bypass, clip.id, grade, scope, Math.floor(stamp * 5)]);
   return (
     <div className="scopes">
-      <div className="grade-header">
-        <strong>Source scopes</strong>
+      <div className="color-section-heading">
+        <h3>Source scopes</h3>
         <Select
           aria-label="Scope"
           value={scope}
@@ -311,7 +330,7 @@ function Scopes({
         </Select>
       </div>
       <div className="scope-display">
-        <canvas ref={canvas} width={320} height={124} />
+        <canvas ref={canvas} width={320} height={152} aria-label={`${scope} of the selected clip`} role="img" />
         {!available && (
           <span>Move the playhead over readable source media.</span>
         )}
@@ -325,6 +344,28 @@ export const filmLookEffects = {
   e474: "Vignette", e175: "Gate weave", e035: "Lens flare",
 } as const;
 
+const colorTools = ["Primaries", "Curves", "Scopes", "Looks"] as const;
+type ColorTool = (typeof colorTools)[number];
+const wheelRanges = { lift: "Shadows", gamma: "Midtones", gain: "Highlights" };
+
+export function ColorScroll({ label, className = "", children }: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`color-tool-scroll ${className}`} tabIndex={0} role="region" aria-label={label}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget &&
+          ["Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown"].includes(event.key)) {
+          event.stopPropagation();
+        }
+      }}>
+      {children}
+    </div>
+  );
+}
+
 export function ColorWorkspace({
   clip,
   time,
@@ -332,9 +373,10 @@ export function ColorWorkspace({
   edit,
   bypass,
   compare,
-  toggleFilmEffect,
   gallery,
   addTimelineGrade,
+  looks,
+  docked,
 }: {
   clip?: Clip;
   time: number;
@@ -342,23 +384,15 @@ export function ColorWorkspace({
   edit: (grades: Grade[]) => void;
   bypass: boolean;
   compare: () => void;
-  toggleFilmEffect?: (id: keyof typeof filmLookEffects) => void;
   gallery: () => void;
   addTimelineGrade?: () => void;
+  looks?: ReactNode;
+  docked?: boolean;
 }) {
   const [stageId, setStageId] = useState("");
   const [channel, setChannel] = useState<Channel>("all");
-  const [tab, setTab] = useState<"Primaries" | "Curves">("Primaries");
-  if (!clip)
-    return (
-      <div className="color-empty">
-        <Blend size={27} />
-        <p>Select a visual clip or compound on the timeline to grade it.</p>
-        <button onClick={gallery}>Grade gallery</button>
-        {addTimelineGrade && <button onClick={addTimelineGrade}>Add timeline grade</button>}
-      </div>
-    );
-  const grades = clip.grades ?? [];
+  const [tab, setTab] = useState<ColorTool>("Primaries");
+  const grades = clip?.grades ?? [];
   const existingStage = grades.find((item) => item.id === stageId) ?? grades[0];
   const stage = existingStage ?? freshGrade("preview-grade");
   function patch(delta: Partial<Grade>) {
@@ -413,93 +447,77 @@ export function ColorWorkspace({
   }
   return (
     <div className="color-workspace">
-      <div className="grade-header">
-        <strong>{clip.label}</strong>
-        <button onClick={compare} aria-pressed={bypass}>
-          {bypass ? "Show grade" : "Bypass preview"}
+      <header className="color-workspace-header">
+        <div className="color-current-clip">
+          <strong title={clip?.label}>{clip?.label ?? "No clip selected"}</strong>
+          {clip && locked && <small>Track locked</small>}
+        </div>
+        <button type="button" className="color-compare" onClick={compare} aria-pressed={bypass} disabled={!clip}
+          title="Toggle the grade stack in the viewer">
+          {bypass ? "Show grade" : "Bypass grade"}
         </button>
+      </header>
+      <div className="color-tool-tabs" role="group" aria-label="Color tools">
+        {(docked ? colorTools.slice(0, 2) : colorTools).map((tool) => (
+          <button key={tool} type="button" aria-pressed={tool === tab} onClick={() => setTab(tool)}>
+            {tool}
+          </button>
+        ))}
       </div>
-      <div className="job-actions">
-        <button type="button" onClick={gallery}>Grade gallery</button>
-        {addTimelineGrade && <button type="button" onClick={addTimelineGrade}>Add timeline grade</button>}
-      </div>
-      <fieldset disabled={locked}>
-        {toggleFilmEffect && <details className="export-options">
-          <summary>Film look effects</summary>
-          <div className="job-actions">
-            {Object.entries(filmLookEffects).map(([id, label]) => <button type="button" key={id}
-              aria-pressed={clip.effects.includes(id)} onClick={() => toggleFilmEffect(id as keyof typeof filmLookEffects)}>{label}</button>)}
+      <ColorScroll key={tab} label="Color tool contents">
+      {!docked && tab === "Scopes" ? (
+        clip ? <ColorScopes clip={clip} stamp={time} bypass={bypass} /> :
+          <p className="color-empty">Select a visual clip and move the playhead over it to view scopes.</p>
+      ) : !docked && tab === "Looks" ? looks : <>
+        <div className="color-section-heading color-grade-heading">
+          <h3>Grade stack</h3>
+          <div className="color-action-group">
+            <button type="button" onClick={gallery}>Grade gallery</button>
+            {addTimelineGrade && <button type="button" onClick={addTimelineGrade}>Add timeline grade</button>}
           </div>
-        </details>}
-        <div className="grade-node-list">
+        </div>
+        {!clip ? <p className="color-empty">Select a visual clip or adjustment on the timeline to grade it.</p> : <>
+        <div className="grade-node-list" role="group" aria-label="Grades on this clip">
           {grades.map((item, index) => (
             <button
               key={item.id}
-              className={existingStage === item ? "on" : ""}
+              type="button"
+              aria-pressed={existingStage === item}
               onClick={() => setStageId(item.id)}
             >
-              {item.enabled ? <Blend size={13} /> : <EyeOff size={13} />}{" "}
-              Grade {index + 1}
+              Grade {index + 1}{!item.enabled && <small>Off</small>}
             </button>
           ))}
           <button
+            type="button"
+            className="color-add-grade"
+            disabled={locked}
             onClick={() => {
               const next = freshGrade();
               edit([...grades, next]);
               setStageId(next.id);
             }}
           >
-            <Plus size={15} /> Add grade
+            <Plus size={14} aria-hidden="true" /> Add grade
           </button>
         </div>
-        {stage && (
-          <>
-            <div className="grade-header grade-actions">
-              <div>
-                {(["Primaries", "Curves"] as const).map((name) => (
-                  <button
-                    key={name}
-                    aria-pressed={tab === name}
-                    onClick={() => setTab(name)}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-              <div>
-                <button
-                  title="Bypass node"
-                  aria-label="Bypass node"
-                  onClick={() => patch({ enabled: !stage.enabled })}
-                >
-                  {stage.enabled ? <Eye size={15} /> : <EyeOff size={15} />}
-                </button>
-                <button
-                  title="Reset node"
-                  aria-label="Reset node"
-                  disabled={!existingStage}
-                  onClick={() => patch(freshGrade(stage.id))}
-                >
-                  <RotateCcw size={15} />
-                </button>
-                <button
-                  title="Delete node"
-                  aria-label="Delete node"
-                  disabled={!existingStage}
-                  onClick={() =>
-                    edit(grades.filter((item) => item !== existingStage))
-                  }
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            </div>
+        <fieldset disabled={locked}>
+            {existingStage && <div className="color-action-group color-grade-actions" role="group" aria-label="Selected grade actions">
+              <button type="button" onClick={() => patch({ enabled: !stage.enabled })}>
+                {stage.enabled ? "Disable grade" : "Enable grade"}
+              </button>
+              <button type="button" onClick={() => patch(freshGrade(stage.id))}>Reset grade</button>
+              <button type="button" onClick={() => edit(grades.filter((item) => item !== existingStage))}>Remove grade</button>
+            </div>}
             {tab === "Primaries" ? (
               <div className="color-primaries-layout">
                 <div className="primaries">
                   {(["lift", "gamma", "gain"] as const).map((key) => (
                     <div key={key} className="primary-wheel-card">
-                      <strong>{key}</strong>
+                      <div className="color-wheel-heading">
+                        <strong>{key}</strong>
+                        <small>{wheelRanges[key]}</small>
+                      </div>
                       <ColorWheel
                         name={key}
                         values={stage[key]}
@@ -530,7 +548,9 @@ export function ColorWorkspace({
                     </div>
                   ))}
                 </div>
-                <div className="grade-values">
+                <div className="color-tone">
+                  <h3>Tone &amp; balance</h3>
+                  <div className="grade-values">
                   <label>
                     Exposure{" "}
                     {number(
@@ -587,6 +607,7 @@ export function ColorWorkspace({
                       patch({ hue: v }),
                     )}
                   </label>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -703,10 +724,10 @@ export function ColorWorkspace({
                 </div>
               </div>
             )}
-          </>
-        )}
-      </fieldset>
-      <Scopes clip={clip} stamp={time} bypass={bypass} />
+        </fieldset>
+        </>}
+      </>}
+      </ColorScroll>
     </div>
   );
 }

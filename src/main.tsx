@@ -32,7 +32,7 @@ import {
   type HomeTool,
   type Recent,
 } from "./dashboard";
-import { ColorWorkspace, freshGrade } from "./grade";
+import { ColorScopes, ColorScroll, ColorWorkspace, freshGrade } from "./grade";
 import { ColorLuts, updateLut } from "./color-luts";
 import { GradeGallery } from "./grade-gallery";
 import { autoColorGrade, autoColorId, captureGradeStill } from "./color-reference";
@@ -41,7 +41,7 @@ import { AutoPunchPanel, BRollPanel } from "./transcript-visual-panel";
 import { insertBRoll, punchAtEmphasis } from "./transcript-visual-edits";
 import { applyWordRedaction, muteWordRanges, redactionRanges, type WordMatch } from "./speech-redaction";
 import { SpeechRedactionPanel } from "./speech-redaction-panel";
-import { CaptionDictionaryPanel } from "./caption-dictionary-panel";
+import { CaptionDictionaryPanel, captionDownloadSize } from "./caption-dictionary-panel";
 import { captionCorrections, readSpeechPreferences } from "./caption-dictionary";
 import { CaptionTranslationPanel } from "./caption-translation-panel";
 import { CaptionDubPanel } from "./caption-dub-panel";
@@ -365,7 +365,7 @@ import type { Caption, PluginAction } from "./plugin-schema";
 import { usePresetDownloads, type Preset, type PresetKind, type PresetLibrary } from "./preset-downloads";
 import { callToAction, callToActionTitles, emphasizeCaptions, readTitleCsv, tutorialProject } from "./title-workflows";
 import { WindowCaptionControls } from "./window-chrome";
-import { ColorClipsPanel, ColorScopesPanel } from "./color-scopes";
+import { ColorClipsPanel, ColorLooksPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
 import { AppUpdatePrompt, AppUpdateSettings, useAppUpdates } from "./app-updates";
@@ -1940,16 +1940,7 @@ function App() {
   const [nudgeMode, setNudgeMode] = useState<NudgeMode>("move");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [captionLanguage, setCaptionLanguage] = useState(() => readSpeechPreferences("whisper-auto").language);
-  const [captionWhisper, setCaptionWhisper] = useState<boolean>();
-  useEffect(() => {
-    if (!io.desktop || tab !== "Captions") return;
-    let current = true;
-    void io.whisperAvailable().then(
-      (available) => { if (current) setCaptionWhisper(available); },
-      () => { if (current) setCaptionWhisper(false); },
-    );
-    return () => { current = false; };
-  }, [tab, dialog]);
+  const [captionWhisper, setCaptionWhisper] = useState<io.WhisperStatus>();
   const modal = useRef<HTMLElement>(null);
   const focusBeforeDialog = useRef<HTMLElement | null>(null);
   const dialogWasOpen = useRef(false);
@@ -1975,6 +1966,18 @@ function App() {
     return () => { canceled = true; };
   }, [dialog]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [autoCaptionId, setAutoCaptionId] = useState<string>();
+  const autoCaptionJob = jobs.find(({ id }) => id === autoCaptionId);
+  const captionSetupNeeded = captionLanguage.startsWith("whisper-") && captionWhisper?.ready === false;
+  useEffect(() => {
+    if (!io.desktop || (tab !== "Captions" && dialog !== "caption-dictionary")) return;
+    let current = true;
+    void io.whisperStatus().then(
+      (status) => { if (current) setCaptionWhisper(status); },
+      () => { if (current) setCaptionWhisper(undefined); },
+    );
+    return () => { current = false; };
+  }, [tab, dialog, autoCaptionJob?.state]);
   const [reviewExport, setReviewExport] = useState<string>();
   const [reviewLinks, setReviewLinks] = useState<io.ReviewLinks>();
   const [sharedFolder, setSharedFolder] = useState(() => localStorage.getItem("cutlane.shared-media-folder") ?? "");
@@ -6862,10 +6865,6 @@ function App() {
       return;
     }
     const preferences = readSpeechPreferences("whisper-auto");
-    if (preferences.language.startsWith("whisper-") && !captionWhisper) {
-      setDialog("caption-dictionary");
-      return;
-    }
     const found = findSpeechTarget();
     if (!found) {
       setNotice("Select an unlocked local audio or video clip (up to 30 minutes) to generate auto captions.");
@@ -6895,6 +6894,7 @@ function App() {
     });
     pluginJobs.current.set(id, job);
     const uiJob: Job = { id, name: `Auto captions · ${targetClip.label}`, state: "running", progress: 0 };
+    setAutoCaptionId(id);
     setJobs((items) => [uiJob, ...items].slice(0, 15));
     setNotice(`Generating auto captions for ${targetClip.label}…`);
     void io.startCaptions(id, targetAsset, targetClip.source, length, false, preferences.language || undefined).catch((error) => {
@@ -7781,9 +7781,35 @@ function App() {
   const gradedClip = project.tracks.some(
     (t) => t.id === clip?.trackId && (t.kind === "video" || (t.kind === "effect" && !!clip.grades)),
   ) ? clip : undefined;
+  const colorLooks = (
+    <ColorLooksPanel
+      clip={gradedClip}
+      locked={isLocked}
+      applyLook={(id) => {
+        if (gradedClip && !isLocked) patchClip(gradedClip.id, applyClipLook(gradedClip, id), false);
+      }}
+      toggleFilmEffect={gradedClip?.assetId ? (id) => patchClip(gradedClip.id, {
+        effects: gradedClip.effects.includes(id)
+          ? gradedClip.effects.filter((effect) => effect !== id)
+          : [...gradedClip.effects, id],
+      }, false) : undefined}
+      luts={gradedClip && pluginAsset && pluginAsset.kind !== "audio" && (
+        <ColorLuts
+          clip={gradedClip}
+          asset={pluginAsset}
+          time={time}
+          fps={project.fps}
+          locked={isLocked}
+          preview={(change) => setHoveredLook(change ? { id: gradedClip.id, change, baseline: project } : undefined)}
+          apply={(change, isPreset) => isPreset
+            ? comparePresetEdit(() => patchClip(gradedClip.id, change, false))
+            : patchClip(gradedClip.id, change, false)}
+        />
+      )}
+    />
+  );
   const colorWorkspaceNode = (
     <ColorWorkspace
-      key={selected ?? "empty"}
       clip={gradedClip}
       time={time}
       locked={isLocked}
@@ -7792,9 +7818,8 @@ function App() {
       compare={() => setBypassGrade(!bypassGrade)}
       gallery={openGradeGallery}
       addTimelineGrade={duration ? addTimelineGrade : undefined}
-      toggleFilmEffect={clip?.assetId ? (id) => patchClip(clip.id, {
-        effects: clip.effects.includes(id) ? clip.effects.filter((effect) => effect !== id) : [...clip.effects, id],
-      }, false) : undefined}
+      looks={colorLooks}
+      docked={timelineCollapsed}
     />
   );
 
@@ -8507,11 +8532,24 @@ function App() {
                         )}
                         <div className="capcut-card-actions">
                           <button type="button" className="primary wide" onClick={generateAutoCaptions}
-                            disabled={!!activeJob || (io.desktop && captionLanguage.startsWith("whisper-") && captionWhisper === undefined)}>
+                            disabled={!!activeJob || (captionSetupNeeded && localOnly)}>
                             <Sparkles size={14} />
-                            <span>{io.desktop && captionLanguage.startsWith("whisper-") && captionWhisper === false
-                              ? "Set up automatic captions" : "Generate auto captions"}</span>
+                            <span>{captionSetupNeeded ? "Download & generate captions" : "Generate auto captions"}</span>
                           </button>
+                          {autoCaptionJob?.state === "running" ? (
+                            <div className="caption-setup-progress">
+                              <span role="status">{autoCaptionJob.detail ?? "Preparing auto captions…"}</span>
+                              <progress aria-label="Auto captions progress" value={autoCaptionJob.progress} max={1} />
+                              <button type="button" className="subtle" onClick={() => stopJob(autoCaptionJob.id)}>Cancel auto captions</button>
+                            </div>
+                          ) : autoCaptionJob?.state === "failed" ? (
+                            <p role="alert" className="error caption-setup-note">{autoCaptionJob.detail}</p>
+                          ) : null}
+                          {captionSetupNeeded && autoCaptionJob?.state !== "running" && (
+                            <p className="minor-copy caption-setup-note">{localOnly
+                              ? "Turn off Local-only mode in Settings to download Whisper."
+                              : `${captionDownloadSize(captionWhisper.modelBytes)} model · ${captionDownloadSize(captionWhisper.downloadBytes)} remaining download`}</p>
+                          )}
                           {canTranscribe && (
                             <button type="button" className="subtle wide" onClick={() => { setNotice(""); openSpeech("transcript"); }}>
                               <AudioLines size={14} /> <span>Speech &amp; pause editing</span>
@@ -9030,7 +9068,7 @@ function App() {
                 <aside
                   key="inspector"
                   className={`inspector pane${dragTargetPanel === "inspector" ? " pane-drop-target" : ""}`}
-                  aria-label={t("Clip inspector")}
+                  aria-label={t(mode === "Color" ? "Color inspector" : "Clip inspector")}
                   tabIndex={-1}
                   data-editor-pane
                   {...paneDropProps("inspector")}
@@ -9046,32 +9084,11 @@ function App() {
                     {renderPaneControls("inspector")}
                   </div>
               {pluginPanel?.panel.slot === "inspector" ? renderPlugin("inspector") : mode === "Color" ? (
-                <>
-                  <ColorScopesPanel
-                    project={project}
-                    selectedClip={clip}
-                    showClipList={false}
-                    selectClip={(item) => {
-                      setClipSelection(item.id);
-                      seek(item.start);
-                    }}
-                    applyLook={(lookId) => {
-                      if (clip && !isLocked) {
-                        patchClip(clip.id, applyClipLook(clip, lookId), false);
-                        setPanel("Color");
-                      }
-                    }}
-                    switchToEdit={() => {
-                      setMode("Edit");
-                      setPanel("Video");
-                    }}
-                  />
-                  {!timelineCollapsed && colorWorkspaceNode}
-                  {clip && pluginAsset && pluginAsset.kind !== "audio" && <ColorLuts clip={clip} asset={pluginAsset} time={time} fps={project.fps} locked={isLocked}
-                    preview={(change) => setHoveredLook(change ? { id: clip.id, change, baseline: project } : undefined)}
-                    apply={(change, isPreset) => isPreset
-                      ? comparePresetEdit(() => patchClip(clip.id, change, false)) : patchClip(clip.id, change, false)} />}
-                </>
+                timelineCollapsed ? (
+                  <ColorScroll label="Looks and LUTs">
+                    {colorLooks}
+                  </ColorScroll>
+                ) : colorWorkspaceNode
               ) : transitionClip?.transition ? (
                 <>
                   <header className="panel-header">
@@ -9872,7 +9889,7 @@ function App() {
               return (
                 <section id="color-grading-dock" className="color-bottom-dock pane" aria-label={t("Color grading")} data-editor-pane>
                   <div className="color-dock-header">
-                    <span className="section-label"><Palette size={13} /> Color Grading</span>
+                    <span className="section-label">Color grading</span>
                     <div className="sequence-tab-actions">
                       {(workspaceLayout.hidden ?? []).map((panelId) => (
                         <button
@@ -9895,12 +9912,16 @@ function App() {
                           }))
                         }
                       >
-                        <Plus size={12} /> {t("Add timeline")}
+                        {t("Show timeline")}
                       </button>
                     </div>
                   </div>
                   <div className="color-dock-body">
                     {colorWorkspaceNode}
+                    <ColorScroll className="color-dock-scope" label="Color scope monitor">
+                      {gradedClip ? <ColorScopes clip={gradedClip} stamp={time} bypass={bypassGrade} /> :
+                        <p className="color-empty">Select a visual clip and move the playhead over it to view scopes.</p>}
+                    </ColorScroll>
                   </div>
                 </section>
               );
@@ -11336,7 +11357,7 @@ function App() {
                     commitRoot((root) => addReviewedFaceTag(root, match, name))); }}
                   reveal={(match) => { showSource(match.asset, undefined, match.at); setDialog(null); }} />
               ) : dialog === "caption-dictionary" ? (
-                <CaptionDictionaryPanel saved={() => {
+                <CaptionDictionaryPanel whisper={captionWhisper} saved={() => {
                   setCaptionLanguage(readSpeechPreferences("whisper-auto").language);
                   setNotice("Speech settings saved.");
                   setDialog(null);

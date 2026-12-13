@@ -58,7 +58,7 @@ function captureFixture(origin) {
     convertFileSrc: (path) => path,
     invoke: async (name, bytes, options) => {
       if (name === "cache_size") return 0;
-      if (name === "missing_media" || name === "import_media") return [];
+      if (name === "list_drafts" || name === "missing_media" || name === "import_media") return [];
       if (name !== "save_recording") return null;
       const kind = options.headers["x-cutlane-capture"];
       const container = options.headers["x-cutlane-container"];
