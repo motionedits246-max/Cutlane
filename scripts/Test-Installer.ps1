@@ -17,6 +17,8 @@ public static class CutlaneSetupTest {
     public static extern IntPtr FindWindow(string name, string caption);
     [DllImport("user32.dll")]
     public static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, string text);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -30,8 +32,10 @@ public static class CutlaneSetupTest {
 }
 '@
 
-function Open-Setup {
-    $process = Start-Process -FilePath (Resolve-Path -LiteralPath $Installer).Path -PassThru
+function Open-Setup([string] $Argument = '') {
+    $options = @{ FilePath = (Resolve-Path -LiteralPath $Installer).Path; PassThru = $true }
+    if ($Argument) { $options.ArgumentList = $Argument }
+    $process = Start-Process @options
     $deadline = [DateTime]::UtcNow.AddSeconds(25)
     do {
         if ($process.HasExited) { throw "The setup window closed early with code $($process.ExitCode)." }
@@ -149,6 +153,24 @@ try {
     if (-not (Test-Path -LiteralPath $probe)) { throw 'Repair did not restore FFprobe.' }
     if (-not (Test-Path -LiteralPath $data)) { throw 'Repair removed existing app data.' }
     Close-Setup $setup
+
+    Remove-Item -LiteralPath $probe
+    $setup = Open-Setup '/UPDATE'
+    Wait-SetupButton $setup 'Update Cutlane'
+    $uninstall = [CutlaneSetupTest]::GetDlgItem($setup.Window, 102)
+    if ([CutlaneSetupTest]::IsWindowVisible($uninstall)) {
+        throw 'The in-app update opened an uninstall action.'
+    }
+    Invoke-SetupCommand $setup 103
+    Wait-SetupButton $setup 'Open Cutlane'
+    if (-not (Test-Path -LiteralPath $probe) -or (Get-Content -LiteralPath $data) -ne 'Keep this data.') {
+        throw 'The update failed to use the existing installation or preserve app data.'
+    }
+    if (Test-Path -LiteralPath (Join-Path $desktop 'Cutlane.lnk')) {
+        throw 'The update recreated a declined desktop shortcut.'
+    }
+    Close-Setup $setup
+    Write-Host 'Verified the updater opens the update setup and preserves the install location, app data, and shortcut choice.'
 
     $setup = Open-Setup
     Wait-SetupButton $setup 'Repair Cutlane'
