@@ -1,13 +1,12 @@
-import { Clapperboard, FolderOpen, HardDrive, Keyboard, Layers, Puzzle, RotateCcw, Settings2, Upload } from "lucide-react";
+import { Clapperboard, Download, FolderOpen, HardDrive, Keyboard, Layers, Puzzle, RotateCcw, Settings2, Upload } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { installLanguagePack, parseLanguagePack, type InterfaceLanguage, type LanguagePack } from "./interface-language";
 import { clamp, type Project } from "./model";
 import { Select } from "./select";
 import { ShortcutEditor, type KeyMap } from "./shortcuts";
 
-export type SettingsTab = "general" | "project" | "cache" | "shortcuts" | "jobs" | "plugins";
+export type SettingsTab = "general" | "project" | "cache" | "shortcuts" | "jobs" | "plugins" | "updates";
 
-/** Styled tabbed Settings modal housing General, Project, Cache/Render Preview, Shortcuts, Jobs, and Plugins. */
 export function SettingsModal({
   initialTab = "general",
   t,
@@ -51,6 +50,8 @@ export function SettingsModal({
   onChangeShortcuts,
   jobsContent,
   pluginsContent,
+  updatesContent,
+  locked = false,
   onNotice,
   onDone,
 }: {
@@ -96,6 +97,8 @@ export function SettingsModal({
   onChangeShortcuts: (next: KeyMap) => void;
   jobsContent: ReactNode;
   pluginsContent: ReactNode;
+  updatesContent: ReactNode;
+  locked?: boolean;
   onNotice: (message: string) => void;
   onDone: () => void;
 }) {
@@ -110,6 +113,7 @@ export function SettingsModal({
     { id: "shortcuts", label: t("Shortcuts"), icon: <Keyboard size={14} /> },
     { id: "jobs", label: t("Jobs"), icon: <Layers size={14} /> },
     { id: "plugins", label: t("Plugins"), icon: <Puzzle size={14} /> },
+    { id: "updates", label: t("Updates"), icon: <Download size={14} /> },
   ];
 
   return (
@@ -121,6 +125,7 @@ export function SettingsModal({
             type="button"
             className={activeTab === item.id ? "is-active" : ""}
             aria-current={activeTab === item.id ? "page" : undefined}
+            disabled={locked && activeTab !== item.id}
             onClick={() => setActiveTab(item.id)}
           >
             {item.icon}
@@ -131,6 +136,7 @@ export function SettingsModal({
 
       <div className="settings-panel-body">
         <div className="settings-scroll">
+          {activeTab === "updates" && updatesContent}
           {activeTab === "general" && (
             <div className="settings-cards">
               <div className="settings-card">
@@ -457,7 +463,7 @@ export function SettingsModal({
         </div>
 
         <div className="settings-footer">
-          <button type="button" className="primary" onClick={onDone}>
+          <button type="button" className="primary" disabled={locked} onClick={onDone}>
             {t("Done")}
           </button>
         </div>
