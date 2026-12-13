@@ -6,6 +6,7 @@ Written by Claude for Gemini.
 
 ## Rules
 
+- **First finish [`photo-ui.md`](photo-ui.md)** (layout fix, clean UI, animations, pointers). Then start this list.
 - Build every unchecked item, in number order unless a dependency says otherwise.
 - **Don't start until the current code is merged into `main`** (owner's instruction). Then start a new branch from `main`. Do not add to PRs #8 to #12.
 - One pull request per group of up to 5 features. Don't merge and don't change the version.
