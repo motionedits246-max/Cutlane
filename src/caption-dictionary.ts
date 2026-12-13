@@ -4,12 +4,12 @@ const storageKey = "cutlane.speech-preferences";
 const fold = (value: string) => value.normalize("NFC").toLowerCase();
 const token = /^[\p{L}\p{N}\p{M}][\p{L}\p{N}\p{M}'’.-]*$/u;
 
-export function readSpeechPreferences(): { dictionary: string; language: string } {
+export function readSpeechPreferences(defaultLanguage = ""): { dictionary: string; language: string } {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
     return { dictionary: typeof value.dictionary === "string" ? value.dictionary : "",
-      language: typeof value.language === "string" ? value.language : "" };
-  } catch { return { dictionary: "", language: "" }; }
+      language: typeof value.language === "string" ? value.language : defaultLanguage };
+  } catch { return { dictionary: "", language: defaultLanguage }; }
 }
 
 export function parseCaptionDictionary(value: string) {

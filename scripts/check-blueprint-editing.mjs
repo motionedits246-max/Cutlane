@@ -3,11 +3,40 @@ import { createServer } from "vite";
 
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true }, appType: "custom" });
 try {
-  const { emptyProject, newClip, endOf, sliceClip, renderClips } = await vite.ssrLoadModule("/src/model.ts");
+  const { emptyProject, newClip, endOf, sliceClip, renderClips, applyClipLook, neutralColorAdjustments } = await vite.ssrLoadModule("/src/model.ts");
   const { advancedTrim, batchClipSpeed, splitAudioDuration, deleteClips, fourPointEdit, styleSelectedCuts, transferKeyframes, chaptersFromMarkers, cutTime, dissolveCuts, editMarkedRange, matchCanvas, nudgeClips, parseTimecode,
     pasteClipAttributes, placeSourceOnTrack, setClipLinks, sourcePatchClips, selectedExport, sourceReplace, splitAt, tidyTimeline, timelineGaps } =
     await vite.ssrLoadModule("/src/editor-tools.ts");
-  const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions } = await vite.ssrLoadModule("/src/subtitles.ts");
+  const { parseSubtitles, writeSubtitles, captionClips, checkCaptions, formatCaptions, addCaptionClips } = await vite.ssrLoadModule("/src/subtitles.ts");
+
+  {
+    const project = emptyProject();
+    const video = project.tracks.find(({ kind }) => kind === "video");
+    const source = { ...newClip(video, 3), source: 4, length: 2, rate: 2 };
+    const recognized = [{
+      start: .08, end: 3, text: "नमस्ते दुनिया, फिर मिलेंगे।", words: [
+        { start: .113, end: .357, text: "नमस्ते" },
+        { start: .393, end: .629, text: "दुनिया" },
+        { start: 1.743, end: 2.079, text: "फिर" },
+        { start: 2.247, end: 2.789, text: "मिलेंगे" },
+      ],
+    }, { start: 3.117, end: 3.567, text: "Measured cue without word timestamps." }];
+    const captions = captionClips(addCaptionClips(project, recognized, 0, source));
+    assert.deepEqual(captions.map((clip) => [clip.start.toFixed(4), endOf(clip).toFixed(4)]),
+      [["3.0565", "3.3145"], ["3.8715", "4.3945"], ["4.5585", "4.7835"]]);
+    assert.deepEqual(captions.slice(0, 2).map(({ text }) => text), ["नमस्ते दुनिया,", "फिर मिलेंगे।"]);
+    assert.equal(captions[0].wordTiming[1].end.toFixed(4), "0.2580");
+    assert.equal(captions[2].wordTiming, undefined);
+    assert.equal(captions[0].textBox, true);
+    assert.equal(captions[0].textVisual.autoFit.width, 86);
+    const amber = { ...source, ...applyClipLook(source, "amber") };
+    assert.equal(amber.look, "none");
+    assert.equal(amber.basicLook, "amber");
+    assert.equal(amber.temperature, 54);
+    assert.equal(amber.contrast, 16);
+    assert.equal(pasteClipAttributes(source, amber, new Set(["effects"])).basicLook, "amber");
+    assert.deepEqual(applyClipLook(amber, "none"), { ...neutralColorAdjustments, look: "none", basicLook: undefined });
+  }
 
   {
     const { applyCaptionTranslations, translateCaptions, translationCaptions } = await vite.ssrLoadModule("/src/caption-translation.ts");

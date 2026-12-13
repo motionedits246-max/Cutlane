@@ -108,12 +108,8 @@ fn decode(bytes: &[u8], start: f64, duration: f64) -> Result<Vec<Caption>> {
                 word.end = word.end.max(b);
             }
         }
-        let tokens: Vec<_> = text.unicode_words().collect();
-        if words.len() != tokens.len() {
-            let step = (to - from) / tokens.len().max(1) as f64;
-            words = tokens.iter().enumerate().map(|(i, word)| CaptionWord {
-                start: from + i as f64 * step, end: from + (i + 1) as f64 * step, text: (*word).to_owned(),
-            }).collect();
+        if words.len() != text.unicode_words().count() {
+            words.clear();
         }
         Some(Caption { start: from, end: to, text, words })
     }).collect())
@@ -142,7 +138,7 @@ pub fn transcribe(config: &Whisper, tools: &Ffmpeg, input: &Path, start: f64, se
         if json.exists() { fs::remove_file(&json).map_err(str_error)?; }
         wait(quiet_cmd(&config.executable)
             .current_dir(config.executable.parent().ok_or("Missing Whisper installation folder.")?)
-            .args(["-ng", "-t", "4", "-l", "auto", "-sns", "-nf", "-ml", "72", "-sow", "-ojf", "-of"])
+            .args(["-ng", "-t", "4", "-l", "auto", "-sns", "-ml", "72", "-sow", "-ojf", "-of"])
             .arg(&output).arg("-m").arg(&config.model).arg("-f").arg(&wave),
             &log, stop, Duration::from_secs_f64((length * 8.0).clamp(150.0, 3000.0)), || {})?;
         if fs::metadata(&json).map_err(str_error)?.len() > 20_000_000 { return Err("Whisper returned too much transcript data.".into()); }
@@ -160,11 +156,19 @@ mod tests {
     fn keeps_pause_delimited_blocks_and_preserves_unicode_clock() {
         let windows = speech_spans(10.0, &[SilenceRange { start: 3.0, end: 4.0 }]);
         assert_eq!(windows, [(0.0, 3.08), (3.92, 10.0)]);
-        let fixture = r#"{"transcription":[{"offsets":{"from":150,"to":1150},"text":" नमस्ते दुनिया"}]}"#;
-        let cue = &decode(fixture.as_bytes(), 2.0, 2.0).unwrap()[0];
+        let fixture = r#"{"transcription":[
+            {"offsets":{"from":150,"to":1150},"text":" नमस्ते दुनिया","tokens":[
+                {"offsets":{"from":190,"to":530},"text":" नमस्ते"},
+                {"offsets":{"from":650,"to":1040},"text":" दुनिया"}
+            ]},
+            {"offsets":{"from":1230,"to":1990},"text":" फिर मिलेंगे"}
+        ]}"#;
+        let cues = decode(fixture.as_bytes(), 2.0, 2.0).unwrap();
+        let cue = &cues[0];
         assert_eq!(cue.start, 2.15);
         assert_eq!(cue.words.len(), 2);
         assert_eq!(cue.words[0].text, "नमस्ते");
-        assert_eq!(cue.words[1].end, cue.end);
+        assert_eq!(cue.words[1].end, 3.04);
+        assert!(cues[1].words.is_empty());
     }
 }

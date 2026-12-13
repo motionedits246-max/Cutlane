@@ -80,6 +80,27 @@ const spatialLayers = (ids: string[], time: number, audio?: ProgramAudio) => ids
 const spatialUrl = (prefix: string, id: string, index: number) =>
   geometryFor(id) ? `url("#${prefix}-${id}-${index}")` : undefined;
 
+function basicAdjustmentFilters(clip: Clip, tintId?: string) {
+  return [
+    clip.exposure ? `brightness(${1 + clip.exposure * .005})` : undefined,
+    clip.contrast ? `contrast(${1 + clip.contrast * .008})` : undefined,
+    clip.saturation ? `saturate(${1 + clip.saturation * .01})` : undefined,
+    clip.tint && tintId ? `url("#${tintId}-basic-tint")` : undefined,
+    clip.temperature ? `sepia(${Math.abs(clip.temperature) * .002}) hue-rotate(${clip.temperature < 0 ? 170 : 0}deg)` : undefined,
+  ];
+}
+
+function BasicTint({ id, tint }: { id: string; tint?: number }) {
+  if (!tint) return null;
+  return (
+    <svg width="0" height="0" aria-hidden="true" className="filter-defs">
+      <filter id={`${id}-basic-tint`} colorInterpolationFilters="sRGB">
+        <feComponentTransfer><feFuncG type="linear" slope={1 - clamp(tint, -100, 100) * .002} /></feComponentTransfer>
+      </filter>
+    </svg>
+  );
+}
+
 function OverlayEffect({ clip, time, width, height, fps, audio, bypassGrade }: {
   clip: Clip; time: number; width: number; height: number; fps: number; audio?: ProgramAudio; bypassGrade?: boolean;
 }) {
@@ -103,11 +124,13 @@ function OverlayEffect({ clip, time, width, height, fps, audio, bypassGrade }: {
       mattes.some((matte) => matte.index === index) ? `url("#${id}-matte-${index}")` : undefined,
     ]),
     looks.find((look) => look.id === clip.look)?.css,
+    ...(!bypassGrade ? basicAdjustmentFilters(clip, id) : []),
   ].filter(Boolean).join(" ");
   const background = effectBackground(clip.effects);
   if (!filter && !background && !particles.length && !programs.length) return null;
   return <>
     {grades.length > 0 && <GradeEffects grades={grades} id={`${id}-grade`} />}
+    {!bypassGrade && <BasicTint id={id} tint={clip.tint} />}
     <GlowFilters layers={glows} prefix={id} time={time} />
     <SilhouetteFilters effects={clip.effects} prefix={id} time={time} />
     <FringeFilters layers={fringeLayers(clip.effects,id)} />
@@ -246,11 +269,7 @@ function Stream({
   );
   const [cors, setCors] = useState(true);
   const tintFilter = !bypassGrade && !sampling && clip.tint ? (
-    <svg width="0" height="0" aria-hidden="true" className="filter-defs">
-      <filter id={`${filterId}-basic-tint`} colorInterpolationFilters="sRGB">
-        <feComponentTransfer><feFuncG type="linear" slope={1 - clamp(clip.tint, -100, 100) * .002} /></feComponentTransfer>
-      </filter>
-    </svg>
+    <BasicTint id={filterId} tint={clip.tint} />
   ) : null;
   const gradeFilter = grades.length ? (
     <GradeEffects grades={grades} id={filterId} />
@@ -396,13 +415,7 @@ function Stream({
   }
   const filters = [
     looks.find((look) => look.id === (sampleLook ?? clip.look))?.css,
-    clip.exposure ? `brightness(${1 + clip.exposure * 0.005})` : undefined,
-    clip.contrast ? `contrast(${1 + clip.contrast * 0.008})` : undefined,
-    clip.saturation ? `saturate(${1 + clip.saturation * 0.01})` : undefined,
-    clip.tint && !sampling && !bypassGrade ? `url("#${filterId}-basic-tint")` : undefined,
-    clip.temperature
-      ? `sepia(${Math.abs(clip.temperature) * 0.002}) hue-rotate(${clip.temperature < 0 ? 170 : 0}deg)`
-      : undefined,
+    ...basicAdjustmentFilters(clip, !sampling && !bypassGrade ? filterId : undefined),
     ...clip.effects.flatMap((id, index) => [
       glows.some((glow) => glow.index === index) ? `url("#${glowId}-${index}")` : effectFilter(id, local),
       spatialUrl(filterId,id,index),
@@ -1005,14 +1018,15 @@ export function Viewer({
                   return <div key={key} className="viewer-text-overlay" style={{ mixBlendMode: clip.blendMode }}>
                     <TitlePreview clip={editedTitle} time={offset} width={project.width}
                       height={project.height} timing={layer ? titleTiming(project,entries,layer) : {}} quality={quality} />
-                    <div className={`viewer-title viewer-title-hit ${focused ? "viewer-selected" : ""}`}
+                    <div className={`viewer-title viewer-title-hit ${clip.caption ? "viewer-caption-title" : ""} ${focused ? "viewer-selected" : ""}`}
                       data-view-key={key} style={{
                         left: `${50 + pose.x}%`, top: `${50 + pose.y}%`, fontSize: `${clip.fontSize}cqh`,
                         width: shape ? `${motion.parameters?.width ?? 46}%` : undefined,
+                        maxWidth: clip.caption && visual?.autoFit ? `${visual.autoFit.width}cqw` : undefined,
                         height: shape ? `${motion.parameters?.height ?? 24}%` : undefined,
                         transform: `translate(-50%,-50%) rotate(${pose.rotation}deg) scale(${pose.scale/100})`,
                       }}>
-                      <span aria-hidden="true">{content}</span>
+                      <span aria-hidden="true" dir="auto">{content}</span>
                       {focused && !track.locked && owner === original.id && (
                         <button type="button" className="title-resize" data-title-resize aria-label="Resize title with arrow keys"
                           onKeyDown={(event) => resizeTitle(event, entry)}>
@@ -1044,7 +1058,8 @@ export function Viewer({
                   {visual?.plate && <div className="viewer-effect" style={{ background: visual.plate }} />}
                   <div className={revealMask ? "viewer-title-mask" : "viewer-text-overlay"} style={revealMask}>
                   <div
-                    className={`viewer-title ${focused ? "viewer-selected" : ""}`}
+                    className={`viewer-title ${clip.caption ? "viewer-caption-title" : ""} ${focused ? "viewer-selected" : ""}`}
+                    dir={clip.caption ? "auto" : undefined}
                     data-view-key={key}
                     style={{
                       left: `${50 + pose.x + travel}%`,

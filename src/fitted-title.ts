@@ -80,10 +80,17 @@ export function paintFittedTitle(ctx: CanvasContext, clip: Clip, time: number) {
   const x = align === "left" ? -wide * .47 : align === "right" ? wide * .47 : 0;
   const lineHeight = size * 1.2;
   if (clip.textBox) {
-    const blockWidth = Math.min(wide, Math.max(...lines.map((line) => ctx.measureText(line).width)) + size * .36);
+    const blockWidth = Math.min(wide, Math.max(...lines.map((line) => ctx.measureText(line).width)) + size * (clip.caption ? .72 : .36));
+    const blockHeight = lineHeight * lines.length + (clip.caption ? size * .22 : 0);
+    const left = align === "left" ? -wide / 2 : align === "right" ? wide / 2 - blockWidth : -blockWidth / 2;
     ctx.fillStyle = visual.boxColor ?? "#171720d9";
-    ctx.fillRect(align === "left" ? -wide / 2 : align === "right" ? wide / 2 - blockWidth : -blockWidth / 2,
-      -lineHeight * lines.length / 2, blockWidth, lineHeight * lines.length);
+    if (clip.caption && typeof ctx.roundRect === "function") {
+      ctx.beginPath();
+      ctx.roundRect(left, -blockHeight / 2, blockWidth, blockHeight, size * .2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(left, -blockHeight / 2, blockWidth, blockHeight);
+    }
   }
   ctx.fillStyle = clip.color;
   ctx.textAlign = align;

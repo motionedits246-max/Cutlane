@@ -2560,6 +2560,12 @@ p {
   white-space: pre;
   overflow-wrap: normal;
 }
+.viewer-title.viewer-caption-title {
+  max-width: 86cqw;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
 .title-resize {
   position: absolute;
   right: -8px;
@@ -4582,8 +4588,8 @@ button.home-create:is(:hover, :focus-visible):not(:disabled) {
 }
 
 .timeline-marquee {
-  position: fixed;
-  z-index: 500;
+  position: absolute;
+  z-index: 2;
   pointer-events: none;
   border: 1.5px solid #3ea6ff;
   border-radius: 3px;
@@ -5260,7 +5266,25 @@ input[type="checkbox"].capcut-switch:checked::after {
 /* CapCut Captions & Adjustment Resource Tabs */
 .capcut-subpanel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 10px;
+}
+.asset-content.preset-content.resource-form-content {
+  display: block;
+  overflow: auto;
+  padding-bottom: 12px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #4c5461 transparent;
+}
+.asset-content.preset-content.resource-form-content::-webkit-scrollbar {
+  display: block;
+  width: 7px;
+}
+.resource-form-content::-webkit-scrollbar-thumb {
+  background: #4c5461;
+  border-radius: 4px;
 }
 .capcut-action-card {
   display: flex;
@@ -5281,6 +5305,54 @@ input[type="checkbox"].capcut-switch:checked::after {
 }
 .capcut-card-actions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.capcut-card-actions button {
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 6px 9px;
+  text-align: start;
+  white-space: normal;
+}
+.capcut-card-actions svg {
+  flex: none;
+}
+.capcut-card-actions span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.caption-language {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 9px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.caption-inspector-timing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.caption-inspector-timing div {
+  display: grid;
+  gap: 3px;
+}
+.caption-inspector-timing small {
+  color: var(--muted);
+}
+.caption-inspector-timing time {
+  font-variant-numeric: tabular-nums;
+}
+.caption-inspector .field-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 .capcut-custom-adjust-card {
@@ -5308,10 +5380,12 @@ input[type="checkbox"].capcut-switch:checked::after {
 }
 .capcut-caption-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 .capcut-caption-item {
   display: flex;
+  min-width: 0;
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
@@ -5328,6 +5402,7 @@ input[type="checkbox"].capcut-switch:checked::after {
   flex: none;
 }
 .capcut-caption-item span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

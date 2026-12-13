@@ -177,6 +177,7 @@ export type Clip = {
   fit: "contain" | "cover" | "stretch" | "blur";
   layoutCell?: LayoutCell;
   look: string;
+  basicLook?: string;
   letterbox?: Letterbox;
   effects: string[];
   frameInputs?: Record<string, FrameInput>;
@@ -529,6 +530,32 @@ export const looks = [
   { id: "mono", name: "Silver", css: "grayscale(1) contrast(1.23)" },
   { id: "high", name: "High Key", css: "brightness(1.24) saturate(.82)" },
 ];
+
+export const neutralColorAdjustments = { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0 };
+type ColorAdjustments = typeof neutralColorAdjustments;
+
+const basicLooks = new Map<string, Partial<ColorAdjustments>>([
+  ["none", {}],
+  ["blue", { exposure: -8, contrast: 15, saturation: 22, temperature: -36 }],
+  ["frost", { exposure: 26, contrast: -11, saturation: -34, temperature: -34 }],
+  ["amber", { exposure: 6, contrast: 16, saturation: 20, temperature: 54 }],
+  ["soft", { exposure: 16, contrast: -19, saturation: -10 }],
+  ["nordic", { exposure: -8, contrast: 28, saturation: -28, temperature: -24 }],
+  ["cinema", { exposure: -18, contrast: 36, saturation: 32, temperature: -12, tint: 8 }],
+  ["warm", { exposure: 28, saturation: 28, temperature: 41 }],
+  ["vintage", { exposure: 4, contrast: -14, saturation: -21, temperature: 76 }],
+  ["matte", { contrast: -26, saturation: -14 }],
+  ["mono", { contrast: 29, saturation: -100 }],
+  ["high", { exposure: 48, saturation: -18 }],
+]);
+
+export function applyClipLook(clip: Clip, id: string): Partial<Clip> {
+  const values = basicLooks.get(id);
+  if (values) {
+    return { ...neutralColorAdjustments, ...values, look: "none", basicLook: id === "none" ? undefined : id };
+  }
+  return { ...(clip.basicLook && neutralColorAdjustments), look: id, basicLook: undefined };
+}
 
 export const effects = [
   { id: "glow", name: "Soft Glow", css: "brightness(1.08) saturate(1.16)" },

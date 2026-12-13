@@ -593,8 +593,9 @@ export function pasteClipAttributes(target: Clip, source: Clip, groups: Readonly
     visualFadeIn: source.visualFadeIn, visualFadeOut: source.visualFadeOut, zoomIn: source.zoomIn, zoomOut: source.zoomOut,
   });
   if (groups.has("effects")) Object.assign(next, {
-    look: source.look, effects: source.effects, frameInputs: source.frameInputs, grades: source.grades,
+    look: source.look, basicLook: source.basicLook, effects: source.effects, frameInputs: source.frameInputs, grades: source.grades,
     exposure: source.exposure, contrast: source.contrast, saturation: source.saturation, temperature: source.temperature,
+    tint: source.tint,
   });
   if (groups.has("audio")) Object.assign(next, {
     volume: source.volume, fadeIn: Math.min(source.fadeIn, target.length), fadeOut: Math.min(source.fadeOut, target.length),

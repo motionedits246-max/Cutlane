@@ -32,7 +32,7 @@ export function applyFinishingRecipe(project: Project, selected: ReadonlySet<str
     length: end - start, effects: [], letterbox: { aspect: settings.aspect, fade: .25 } }));
   const whooshes: Clip[] = starts.map((start) => ({ ...newClip(audio, start, sound), volume: settings.level,
     audioRole: "effects", label: `${name} · Whoosh`, length: sound.duration }));
-  const clips = project.clips.map((clip) => !ids.has(clip.id) ? clip : { ...clip, look: settings.look,
+  const clips = project.clips.map((clip) => !ids.has(clip.id) ? clip : { ...clip, look: settings.look, basicLook: undefined,
     effects: [...new Set([...clip.effects, "recipe-grain"])],
     frameInputs: { ...clip.frameInputs, "recipe-grain": { amount: settings.grain } } });
   return { ...project, tracks: [bars, ...project.tracks, audio], clips: [...clips, ...overlay, ...whooshes],

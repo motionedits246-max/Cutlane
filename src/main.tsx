@@ -302,6 +302,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import * as io from "./desktop";
 import {
+  applyClipLook,
   clamp,
   createTrack,
   durationOf,
@@ -315,6 +316,7 @@ import {
   emptyProject,
   endOf,
   looks,
+  neutralColorAdjustments,
   newClip,
   poseAt,
   renderClips,
@@ -744,7 +746,6 @@ function Inspector({
   openRetimeCurve,
   maskTools,
   cutoutTools,
-  filterReady,
   textValue,
   onTextDraft,
   onTextCommit,
@@ -772,7 +773,6 @@ function Inspector({
   openRetimeCurve?: () => void;
   maskTools?: ReactNode;
   cutoutTools?: ReactNode;
-  filterReady: (id: string) => boolean;
   textValue?: string;
   onTextDraft: (value: string) => void;
   onTextCommit: (value: string) => void;
@@ -1101,19 +1101,19 @@ function Inspector({
         {locked ? <span className="clip-locked-pill">Locked</span> : null}
       </div>
       <div className="inspector-scroll">
-      <fieldset disabled={locked} className="inspector-fields" key={clip.id}>
+      <fieldset disabled={locked} className={`inspector-fields${clip.caption ? " caption-inspector" : ""}`} key={clip.id}>
         {tab === "Mask" && maskTools}
         {tab === "Cutout" && cutoutTools}
         {tab === "Video" && (
           <>
             <div className="section-label property-heading">
-              Transform
+              {clip.caption ? "Caption properties" : "Transform"}
               <IconButton
                 label="Reset transform"
                 onClick={() =>
                   patch({
                     x: 0,
-                    y: 0,
+                    y: clip.caption ? 34 : 0,
                     scale: 100,
                     rotation: 0,
                     opacity: 100,
@@ -1129,8 +1129,14 @@ function Inspector({
             </div>
             {clip.textVisual?.svg ? null : isText ? (
               <>
+                {clip.caption && (
+                  <div className="caption-inspector-timing" aria-label="Caption timing">
+                    <div><small>In</small><time>{clip.start.toFixed(3)} s</time></div>
+                    <div><small>Out</small><time>{endOf(clip).toFixed(3)} s</time></div>
+                  </div>
+                )}
                 <label className="field title-field">
-                  <span>Text</span>
+                  <span>{clip.caption ? "Caption text" : "Text"}</span>
                   <textarea
                     value={textValue ?? clip.text ?? ""}
                     placeholder="Enter text"
@@ -1143,6 +1149,7 @@ function Inspector({
                     }
                   />
                 </label>
+                {clip.caption && <div className="section-label">Caption style</div>}
                 {sliderRow("Font size", "fontSize", 1, 30, 0.5)}
                 <TitleAppearance clip={clip} change={patch} projectFonts={project.fonts ?? []} />
                 <label className="field">
@@ -1300,13 +1307,7 @@ function Inspector({
               <IconButton
                 label="Reset adjustments"
                 onClick={() =>
-                  patch({
-                    exposure: 0,
-                    contrast: 0,
-                    saturation: 0,
-                    temperature: 0,
-                    tint: 0,
-                  })
+                  patch({ ...neutralColorAdjustments, basicLook: undefined })
                 }
               >
                 <RotateCcw />
@@ -1315,14 +1316,18 @@ function Inspector({
             <label className="field">
               <span>Look</span>
               <Select
-                value={clip.look}
-                onChange={(value) => patch({ look: value })}
+                aria-label="Look"
+                value={clip.basicLook ?? clip.look}
+                onChange={(value) => patch(applyClipLook(clip, value))}
               >
-                {looks.filter((look) => look.id === "none" || look.id === clip.look || filterReady(look.id)).map((look) => (
+                {looks.map((look) => (
                   <option value={look.id} key={look.id}>
                     {look.name}
                   </option>
                 ))}
+                {!looks.some((look) => look.id === (clip.basicLook ?? clip.look)) && (
+                  <option value={clip.basicLook ?? clip.look}>Applied library filter</option>
+                )}
               </Select>
             </label>
             {sliderRow("Brightness", "exposure", -100, 100)}
@@ -1933,6 +1938,17 @@ function App() {
   const [viewerColor, setViewerColor] = useState("#383838");
   const [nudgeMode, setNudgeMode] = useState<NudgeMode>("move");
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [captionLanguage, setCaptionLanguage] = useState(() => readSpeechPreferences("whisper-auto").language);
+  const [captionWhisper, setCaptionWhisper] = useState<boolean>();
+  useEffect(() => {
+    if (!io.desktop || tab !== "Captions") return;
+    let current = true;
+    void io.whisperAvailable().then(
+      (available) => { if (current) setCaptionWhisper(available); },
+      () => { if (current) setCaptionWhisper(false); },
+    );
+    return () => { current = false; };
+  }, [tab, dialog]);
   const modal = useRef<HTMLElement>(null);
   const focusBeforeDialog = useRef<HTMLElement | null>(null);
   const dialogWasOpen = useRef(false);
@@ -3107,7 +3123,9 @@ function App() {
       }
       if (job.state === "canceled" || job.state === "failed") {
         cutoutRequests.current.delete(job.id);
-        pluginJobs.current.delete(job.id);
+        if (pluginJobs.current.delete(job.id) && job.state === "failed") {
+          setNotice(job.detail ?? "Caption generation failed.");
+        }
         transcriptJobs.current.delete(job.id);
         if (talkingHeadJobs.current.delete(job.id) && job.state === "failed") setNotice(job.detail ?? "Talking-head analysis failed.");
         if (speechJobs.current.delete(job.id)) setSpeech((draft) => draft?.id === job.id
@@ -5848,7 +5866,7 @@ function App() {
         !targets.has(c.id)
           ? c
           : look
-            ? { ...c, look: id }
+            ? { ...c, ...applyClipLook(c, id) }
             : c.effects.includes(id)
               ? c
               : { ...c, effects: [...c.effects, id] },
@@ -6819,7 +6837,12 @@ function App() {
 
   function generateAutoCaptions() {
     if (!io.desktop) {
-      setNotice("Auto captions require the Windows desktop app (Speech Recognition). Import an SRT/VTT file or use Cutlane desktop.");
+      setNotice("Open Cutlane desktop to generate auto captions, or import an SRT/VTT file here.");
+      return;
+    }
+    const preferences = readSpeechPreferences("whisper-auto");
+    if (preferences.language.startsWith("whisper-") && !captionWhisper) {
+      setDialog("caption-dictionary");
       return;
     }
     const found = findSpeechTarget();
@@ -6834,7 +6857,6 @@ function App() {
     const { targetClip, targetAsset } = found;
     if (clip !== targetClip) setClipSelection(targetClip.id);
     const id = uid();
-    const preferences = readSpeechPreferences();
     const length = Math.min(targetClip.length * targetClip.rate, targetAsset.duration - targetClip.source);
     const job: PluginJob = {
       id,
@@ -7171,7 +7193,7 @@ function App() {
       }
     } else if (item && layer?.kind === "video") {
       const id = recipe.operation;
-      if (entry.kind === "filter" && id) change = { look: id };
+      if (entry.kind === "filter" && id) change = applyClipLook(item, id);
       if (entry.kind === "effect" && id && !item.effects.includes(id)) change = { effects: [...item.effects, id] };
       if (entry.kind === "animation") {
         const profile = clipMotionProfile(id);
@@ -8172,7 +8194,7 @@ function App() {
                       <progress value={importProgress.percent} max={100} />
                     </div>
                   )}
-                  <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}`}>
+                  <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}${tab === "Captions" || tab === "Adjustment" ? " resource-form-content" : ""}`}>
                     {tab === "Media" || tab === "Audio" ? (
                       <>
                         <LibraryControls filters={libraryScope} setFilters={setLibraryFilter} bins={bins} smartTags={smartTags}
@@ -8454,24 +8476,35 @@ function App() {
                             <p className="quiet">Generate timed captions from speech or import SRT/VTT files.</p>
                           </div>
                         </div>
+                        {io.desktop && (
+                          <div className="caption-language">
+                            <span>{captionLanguage === "whisper-mixed" ? "Language: Detect after pauses" :
+                              captionLanguage === "whisper-auto" ? "Language: Automatic detection" :
+                              captionLanguage ? `Language: ${captionLanguage}` : "Language: Windows default"}</span>
+                            <button type="button" className="subtle" onClick={() => setDialog("caption-dictionary")}>Speech settings</button>
+                          </div>
+                        )}
                         <div className="capcut-card-actions">
-                          <button type="button" className="primary wide" onClick={generateAutoCaptions}>
-                            <Sparkles size={14} /> Auto captions
+                          <button type="button" className="primary wide" onClick={generateAutoCaptions}
+                            disabled={!!activeJob || (io.desktop && captionLanguage.startsWith("whisper-") && captionWhisper === undefined)}>
+                            <Sparkles size={14} />
+                            <span>{io.desktop && captionLanguage.startsWith("whisper-") && captionWhisper === false
+                              ? "Set up automatic captions" : "Generate auto captions"}</span>
                           </button>
                           {canTranscribe && (
                             <button type="button" className="subtle wide" onClick={() => { setNotice(""); openSpeech("transcript"); }}>
-                              <AudioLines size={14} /> Speech &amp; pause editing
+                              <AudioLines size={14} /> <span>Speech &amp; pause editing</span>
                             </button>
                           )}
                           <button type="button" className="subtle wide" onClick={() => { setNotice(""); setDialog("subtitle-editor"); }}>
-                            <Type size={14} /> Subtitle track editor
+                            <Type size={14} /> <span>Subtitle track editor</span>
                           </button>
                           <button type="button" className="subtle wide" onClick={() => { setNotice(""); setDialog("captions"); }}>
-                            <FolderOpen size={14} /> Import / export SRT &amp; CSV
+                            <FolderOpen size={14} /> <span>Import / export captions</span>
                           </button>
                           {timelineCaptions.length > 0 && (
                             <button type="button" className="subtle wide" onClick={() => { setNotice(""); setDialog("caption-format"); }}>
-                              <SlidersHorizontal size={14} /> Caption style &amp; templates
+                              <SlidersHorizontal size={14} /> <span>Caption style &amp; templates</span>
                             </button>
                           )}
                         </div>
@@ -8488,7 +8521,7 @@ function App() {
                                   seek(item.start);
                                 }}
                               >
-                                <time>{timecode(item.start, project.fps)}</time>
+                                <time title={`${item.start.toFixed(3)} s – ${endOf(item).toFixed(3)} s`}>{timecode(item.start, project.fps)}</time>
                                 <span>{item.text}</span>
                               </button>
                             ))}
@@ -9003,7 +9036,7 @@ function App() {
                     }}
                     applyLook={(lookId) => {
                       if (clip && !isLocked) {
-                        patchClip(clip.id, { look: lookId }, false);
+                        patchClip(clip.id, applyClipLook(clip, lookId), false);
                         setPanel("Color");
                       }
                     }}
@@ -9136,7 +9169,6 @@ function App() {
                   onTextCommit={(value) => clip && commitText(clip.id, value)}
                   onTrackPoint={() => { void followTitlePoint(); }}
                   onTrackEffect={(id) => { void followEffectPoint(id); }}
-                  filterReady={(id) => presets.state("filter", id) === "ready"}
                   cutoutTools={clip && (() => {
                     const asset = project.assets.find((item) => item.id === clip.assetId);
                     if (!asset || asset.kind === "audio") return null;
@@ -11266,7 +11298,11 @@ function App() {
                     commitRoot((root) => addReviewedFaceTag(root, match, name))); }}
                   reveal={(match) => { showSource(match.asset, undefined, match.at); setDialog(null); }} />
               ) : dialog === "caption-dictionary" ? (
-                <CaptionDictionaryPanel saved={() => { setNotice("Speech settings saved."); setDialog(null); }} />
+                <CaptionDictionaryPanel saved={() => {
+                  setCaptionLanguage(readSpeechPreferences("whisper-auto").language);
+                  setNotice("Speech settings saved.");
+                  setDialog(null);
+                }} />
               ) : dialog === "caption-translation" ? (
                 <CaptionTranslationPanel key={`translation-${timelineKey(activeAddress)}`}
                   captions={translationCaptions(project, selectedIds)} apply={(translations) => {

@@ -129,6 +129,7 @@ export function Timeline({
 }: Props) {
   const range = useMemo(() => editRange(project), [project]);
   const scroller = useRef<HTMLDivElement>(null);
+  const rulerHead = useRef<HTMLDivElement>(null);
   const marqueeDrag = useRef<{
     pointer: number;
     x: number;
@@ -156,26 +157,40 @@ export function Timeline({
 
   function drawMarquee(event: ReactPointerEvent<HTMLElement>, finish = false) {
     const initial = marqueeDrag.current;
-    if (!initial || initial.pointer !== event.pointerId) return;
+    const viewport = scroller.current;
+    if (!initial || initial.pointer !== event.pointerId || !viewport) return;
     const dist = Math.hypot(event.clientX - initial.x, event.clientY - initial.y);
     if (!initial.moved && dist >= 4) initial.moved = true;
+    const bounds = viewport.getBoundingClientRect();
+    const head = rulerHead.current?.getBoundingClientRect();
+    const left = bounds.left + viewport.clientLeft;
+    const top = bounds.top + viewport.clientTop;
+    const right = left + viewport.clientWidth;
+    const bottom = top + viewport.clientHeight;
+    const minX = Math.min(right, Math.max(left, head?.right ?? left));
+    const minY = Math.min(bottom, Math.max(top, head?.bottom ?? top));
+    const x0 = clamp(initial.x, minX, right), x1 = clamp(event.clientX, minX, right);
+    const y0 = clamp(initial.y, minY, bottom), y1 = clamp(event.clientY, minY, bottom);
     const box = {
-      left: Math.min(initial.x, event.clientX),
-      top: Math.min(initial.y, event.clientY),
-      width: Math.abs(initial.x - event.clientX),
-      height: Math.abs(initial.y - event.clientY),
+      left: Math.min(x0, x1),
+      top: Math.min(y0, y1),
+      width: Math.abs(x0 - x1),
+      height: Math.abs(y0 - y1),
     };
+    const hits = () => box.width > 0 && box.height > 0
+      ? marqueeHits(box, initial.extend, initial.baseSelection)
+      : initial.baseSelection;
     if (!finish) {
       if (initial.moved) {
-        setMarquee(box);
-        const nextIds = marqueeHits(box, initial.extend, initial.baseSelection);
+        setMarquee({ ...box, left: box.left - left + viewport.scrollLeft, top: box.top - top + viewport.scrollTop });
+        const nextIds = hits();
         const sameSelection = nextIds.length === selected.size && nextIds.every((id) => selected.has(id));
         if (!sameSelection) selectMany(nextIds);
       }
       return;
     }
     if (initial.moved) {
-      selectMany(marqueeHits(box, initial.extend, initial.baseSelection));
+      selectMany(hits());
     } else {
       if (!initial.extend) select(null);
       seekOn(event);
@@ -696,6 +711,13 @@ export function Timeline({
     <div
       className={`timeline-scroll ${libraryDragging || ghost?.movedLayer ? "show-layer-targets" : ""} ${transitionDragging ? "dropping-transition" : ""}`}
       ref={scroller}
+      onPointerMove={(event) => drawMarquee(event)}
+      onPointerUp={(event) => drawMarquee(event, true)}
+      onLostPointerCapture={(event) => {
+        if (event.target !== event.currentTarget || marqueeDrag.current?.pointer !== event.pointerId) return;
+        marqueeDrag.current = null;
+        setMarquee(undefined);
+      }}
       onScroll={(event) =>
         setScroll({
           left: event.currentTarget.scrollLeft,
@@ -713,7 +735,7 @@ export function Timeline({
         }
       >
         <div className="timeline-row ruler-row">
-          <div className="track-head ruler-head">Tracks</div>
+          <div className="track-head ruler-head" ref={rulerHead}>Tracks</div>
           <div
             className="ruler"
             role="group"
@@ -857,12 +879,13 @@ export function Timeline({
               <div
                 className={`track-lane ${track.kind} ${track.hidden ? "hidden-track" : ""} ${ghost?.movedLayer && !ghost.before && ghost.clip.trackId === track.id ? "clip-destination" : ""}`}
                 data-lane={track.id}
-                title="Alt-drag empty space to select multiple clips"
+                title="Drag empty space to select multiple clips"
                 style={track.height ? { height: "100%" } : undefined}
                 onPointerDown={(event) => {
                   if (
                     event.button === 0 &&
-                    event.target === event.currentTarget
+                    event.target === event.currentTarget &&
+                    !marqueeDrag.current
                   ) {
                     const extend = event.shiftKey || event.ctrlKey || event.metaKey;
                     marqueeDrag.current = {
@@ -873,12 +896,9 @@ export function Timeline({
                       moved: false,
                       baseSelection: extend ? [...selected] : [],
                     };
-                    event.currentTarget.setPointerCapture(event.pointerId);
+                    scroller.current?.setPointerCapture(event.pointerId);
                   }
                 }}
-                onPointerMove={(event) => drawMarquee(event)}
-                onPointerUp={(event) => drawMarquee(event, true)}
-                onLostPointerCapture={() => { marqueeDrag.current = null; setMarquee(undefined); }}
               >
                 {(clipsByTrack.get(track.id) ?? []).map((clip) =>
                   visualClip(clip, track),
@@ -932,8 +952,8 @@ export function Timeline({
         {snapAt !== null && (
           <div className="snap-guide" style={{ left: 168 + snapAt * pps }} />
         )}
+        {marquee && <div className="timeline-marquee" style={marquee} aria-hidden="true" />}
       </div>
-      {marquee && createPortal(<div className="timeline-marquee" style={marquee} aria-hidden="true" />, document.body)}
       {ghost?.movedLayer &&
         createPortal(
           <div className="clip-drag-overlay">

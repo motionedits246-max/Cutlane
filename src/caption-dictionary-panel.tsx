@@ -4,7 +4,7 @@ import { chooseWhisper, installedSpeechLanguages, whisperAvailable } from "./des
 import { Select } from "./select";
 
 export function CaptionDictionaryPanel({ saved }: { saved: () => void }) {
-  const [preferences] = useState(readSpeechPreferences);
+  const [preferences] = useState(() => readSpeechPreferences("whisper-auto"));
   const [dictionary, setDictionary] = useState(preferences.dictionary);
   const [language, setLanguage] = useState(preferences.language);
   const [languages, setLanguages] = useState<Awaited<ReturnType<typeof installedSpeechLanguages>>>();
@@ -32,11 +32,12 @@ export function CaptionDictionaryPanel({ saved }: { saved: () => void }) {
         <option value="">Windows default</option>
         {language && !language.startsWith("whisper-") && !languages?.some(({ code }) => code === language) && <option value={language}>{language}</option>}
         {languages?.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-        <option value="whisper-auto" disabled={!whisper}>Whisper · detect language</option>
-        <option value="whisper-mixed" disabled={!whisper}>Whisper · mixed languages</option>
+        <option value="whisper-auto">Automatic detection (local Whisper)</option>
+        <option value="whisper-mixed" disabled={!whisper && language !== "whisper-mixed"}>Detect again after pauses (local Whisper)</option>
       </Select>
     </label>
     {!language.startsWith("whisper-") && languageNotice && <p className="minor-copy" role="status">{languageNotice}</p>}
+    {!whisper && <p className="minor-copy">Select a local Whisper executable and multilingual model for language detection. Audio stays on this PC.</p>}
     <button type="button" disabled={pickingWhisper} onClick={() => {
       setPickingWhisper(true);
       setError("");
