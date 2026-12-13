@@ -217,6 +217,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Smoke-test native Photo Studio and updater in WebView2
+        if: github.event_name == 'pull_request' && github.head_ref == 'gemini/photo-studio-step2-native'
+        shell: pwsh
+        run: |
+          $env:CUTLANE_TEST_NODE_MODULES = Join-Path $env:RUNNER_TEMP 'cutlane-ui-test-tools'
+          npm install --prefix $env:CUTLANE_TEST_NODE_MODULES --no-audit --no-fund --no-package-lock playwright-core@1.66.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CUTLANE_FFMPEG_DIR = (Resolve-Path 'media-tools').Path
+          node scripts/check-native-photo-windows.mjs src-tauri/target/x86_64-pc-windows-msvc/release/cutlane.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   publish-presets:
     needs: [check-presets, build-windows]
     if: >-
