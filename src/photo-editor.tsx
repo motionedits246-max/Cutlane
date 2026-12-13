@@ -276,12 +276,8 @@ export function PhotoEditor({ close }: { close: () => void }) {
       link.download = suggestedName;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (liveDoc) {
-        commitDoc(liveDoc, "Save project");
-      }
-      setSavedDoc(targetDoc);
-      setStatus(`Saved project ${suggestedName}`);
-      return true;
+      setStatus(`Download started for ${suggestedName}`);
+      return false;
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
       return false;
