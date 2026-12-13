@@ -48,8 +48,8 @@ export const visionModel = (id: "faces" | "point-mask" | "screens") => invoke<Ar
 export const onnxVisionModel = async (id: "identity" | "plates" | "repair") =>
   convertFileSrc(await invoke<string>("onnx_vision_model", { id }));
 export const saveRepairPlate = (png: ArrayBuffer) => invoke<Asset>("save_repair_plate", png);
-export const whisperAvailable = () => invoke<boolean>("whisper_available");
-export const chooseWhisper = () => invoke<boolean>("choose_whisper");
+export type WhisperStatus = { ready: boolean; modelBytes: number; downloadBytes: number };
+export const whisperStatus = () => invoke<WhisperStatus>("whisper_status");
 export const localMedia = () => invoke<Asset[]>("import_media");
 export const localMediaFolder = () => invoke<Asset[]>("import_media_folder");
 export const importOgraf = (options: {
@@ -181,6 +181,20 @@ export const savePhoto = (png: ArrayBuffer, name: string) =>
   invoke<string | null>("save_photo", png, {
     headers: { "x-cutlane-photo": name.replace(/[^a-z0-9 -]/gi, "-").slice(0, 70) },
   });
+
+export type PhotoProjectSaveResult =
+  | { canceled: true; path: null }
+  | { canceled: false; path: string };
+
+export type PhotoProjectOpenResult =
+  | { canceled: true; path: null; name: null; content: null }
+  | { canceled: false; path: string; name: string | null; content: string };
+
+export const savePhotoProject = (name: string, content: string, path?: string | null) =>
+  invoke<PhotoProjectSaveResult>("save_photo_project", { name, content, path: path ?? null });
+
+export const openPhotoProject = () =>
+  invoke<PhotoProjectOpenResult>("open_photo_project");
 
 export const startCutout = (id: string, asset: Asset) =>
   invoke<void>("start_cutout", { id, asset });

@@ -177,9 +177,15 @@ pub fn transcribe_selected(
 ) -> Result<Vec<Caption>, String> {
     match language {
         Some("whisper-auto" | "whisper-mixed") => {
-            let config = crate::whisper_speech::configured(app)?;
+            let (config, setup_share) = if let Some(config) = crate::whisper_setup::available(app)? {
+                (config, 0.0)
+            } else {
+                let config = crate::whisper_setup::ensure(app, stop, |value, stage| progress(0.35 * value, stage))?;
+                (config, 0.35)
+            };
             crate::whisper_speech::transcribe(&config, tools, input, start, seconds,
-                language == Some("whisper-mixed"), allow_empty, stop, progress)
+                language == Some("whisper-mixed"), allow_empty, stop,
+                |value, stage| progress(setup_share + (1.0 - setup_share) * value, stage))
         }
         _ => transcribe(tools, input, start, seconds, allow_empty, language, stop, progress),
     }

@@ -100,6 +100,9 @@ jobs:
       - name: Test Photo Studio project round-trip
         run: node scripts/check-photo-editor.mjs
 
+      - name: Check editor workflows and interface
+        run: node scripts/check-ui-fixes.mjs
+
       - name: Stage pinned media tools
         shell: pwsh
         run: ./scripts/Prepare-MediaTools.ps1
@@ -217,6 +220,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Smoke-test Windows photo projects and updater
+        if: github.ref == 'refs/heads/main' || github.head_ref == 'gemini/photo-studio-step2-native'
+        shell: powershell
+        run: |
+          $env:CUTLANE_FFMPEG_DIR = (Resolve-Path 'media-tools').Path
+          ./scripts/check-native-photo-windows.ps1 -Executable 'src-tauri/target/x86_64-pc-windows-msvc/release/cutlane.exe'
+
+      - name: Verify Windows automatic caption setup and recognition
+        if: github.head_ref == 'gemini/photo-studio-step2-native'
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          $env:CUTLANE_FFMPEG_DIR = (Resolve-Path '../media-tools').Path
+          $env:CUTLANE_WHISPER_SMOKE_WAV = Join-Path $env:RUNNER_TEMP 'whisper-smoke.wav'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.3/samples/jfk.wav' -OutFile $env:CUTLANE_WHISPER_SMOKE_WAV
+          if ((Get-FileHash $env:CUTLANE_WHISPER_SMOKE_WAV).Hash -ne '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e') {
+            throw 'Caption test sample checksum mismatch.'
+          }
+          cargo test --locked --release --target x86_64-pc-windows-msvc --features custom-protocol --bin cutlane installs_and_transcribes_windows_sample -- --ignored --nocapture
+
   publish-presets:
     needs: [check-presets, build-windows]
     if: >-
@@ -266,6 +289,10 @@ jobs:
             exit 1
           fi
           if gh release view "v$version" >/dev/null 2>&1; then
+            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+              echo "Installer $version is already published."
+              exit 0
+            fi
             existing="$(gh api "repos/$GH_REPO/commits/v$version" --jq .sha)"
             if [[ "$existing" == "$GITHUB_SHA" ]]; then
               exit 0

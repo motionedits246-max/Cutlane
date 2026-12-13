@@ -41,7 +41,7 @@ import { AutoPunchPanel, BRollPanel } from "./transcript-visual-panel";
 import { insertBRoll, punchAtEmphasis } from "./transcript-visual-edits";
 import { applyWordRedaction, muteWordRanges, redactionRanges, type WordMatch } from "./speech-redaction";
 import { SpeechRedactionPanel } from "./speech-redaction-panel";
-import { CaptionDictionaryPanel } from "./caption-dictionary-panel";
+import { CaptionDictionaryPanel, captionDownloadSize } from "./caption-dictionary-panel";
 import { captionCorrections, readSpeechPreferences } from "./caption-dictionary";
 import { CaptionTranslationPanel } from "./caption-translation-panel";
 import { CaptionDubPanel } from "./caption-dub-panel";
@@ -1940,16 +1940,7 @@ function App() {
   const [nudgeMode, setNudgeMode] = useState<NudgeMode>("move");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [captionLanguage, setCaptionLanguage] = useState(() => readSpeechPreferences("whisper-auto").language);
-  const [captionWhisper, setCaptionWhisper] = useState<boolean>();
-  useEffect(() => {
-    if (!io.desktop || tab !== "Captions") return;
-    let current = true;
-    void io.whisperAvailable().then(
-      (available) => { if (current) setCaptionWhisper(available); },
-      () => { if (current) setCaptionWhisper(false); },
-    );
-    return () => { current = false; };
-  }, [tab, dialog]);
+  const [captionWhisper, setCaptionWhisper] = useState<io.WhisperStatus>();
   const modal = useRef<HTMLElement>(null);
   const focusBeforeDialog = useRef<HTMLElement | null>(null);
   const dialogWasOpen = useRef(false);
@@ -1975,6 +1966,18 @@ function App() {
     return () => { canceled = true; };
   }, [dialog]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [autoCaptionId, setAutoCaptionId] = useState<string>();
+  const autoCaptionJob = jobs.find(({ id }) => id === autoCaptionId);
+  const captionSetupNeeded = captionLanguage.startsWith("whisper-") && captionWhisper?.ready === false;
+  useEffect(() => {
+    if (!io.desktop || (tab !== "Captions" && dialog !== "caption-dictionary")) return;
+    let current = true;
+    void io.whisperStatus().then(
+      (status) => { if (current) setCaptionWhisper(status); },
+      () => { if (current) setCaptionWhisper(undefined); },
+    );
+    return () => { current = false; };
+  }, [tab, dialog, autoCaptionJob?.state]);
   const [reviewExport, setReviewExport] = useState<string>();
   const [reviewLinks, setReviewLinks] = useState<io.ReviewLinks>();
   const [sharedFolder, setSharedFolder] = useState(() => localStorage.getItem("cutlane.shared-media-folder") ?? "");
@@ -2431,7 +2434,8 @@ function App() {
       }
     });
   };
-  const activeWorkspace = useRef({ home, installingUpdate: false, returnHome: () => {} });
+  const activeWorkspace = useRef({ home, installingUpdate: false, photoMode: false, returnHome: () => {} });
+  const photoCloseHandler = useRef<(() => void) | null>(null);
   const activeJob = jobs.some((job) => job.state === "running");
   const currentJob = jobs.find((job) => job.state === "running");
   const [cacheBytes, setCacheBytes] = useState<number>();
@@ -3246,6 +3250,10 @@ function App() {
       }
       if (workspace.home) return;
       event.preventDefault();
+      if (workspace.photoMode && photoCloseHandler.current) {
+        photoCloseHandler.current();
+        return;
+      }
       workspace.returnHome();
     });
     for (const task of [cleanup, frames, pauses, visuals, captions, indexing, cutouts, drops, importProgressListener, importErrors, close])
@@ -3399,7 +3407,7 @@ function App() {
     );
   const appUpdates = useAppUpdates(localOnly || changingLocalOnly);
   const installingUpdate = appUpdates.operation === "installing";
-  activeWorkspace.current = { home, installingUpdate, returnHome };
+  activeWorkspace.current = { home, installingUpdate, photoMode: mode === "Photo", returnHome };
   const updateInstallBlocked = !!busy || activeJob || !!activeImportJob.current || !!queuedRunning;
   function installUpdate() {
     if (updateInstallBlocked) return;
@@ -6857,10 +6865,6 @@ function App() {
       return;
     }
     const preferences = readSpeechPreferences("whisper-auto");
-    if (preferences.language.startsWith("whisper-") && !captionWhisper) {
-      setDialog("caption-dictionary");
-      return;
-    }
     const found = findSpeechTarget();
     if (!found) {
       setNotice("Select an unlocked local audio or video clip (up to 30 minutes) to generate auto captions.");
@@ -6890,6 +6894,7 @@ function App() {
     });
     pluginJobs.current.set(id, job);
     const uiJob: Job = { id, name: `Auto captions · ${targetClip.label}`, state: "running", progress: 0 };
+    setAutoCaptionId(id);
     setJobs((items) => [uiJob, ...items].slice(0, 15));
     setNotice(`Generating auto captions for ${targetClip.label}…`);
     void io.startCaptions(id, targetAsset, targetClip.source, length, false, preferences.language || undefined).catch((error) => {
@@ -7883,7 +7888,7 @@ function App() {
           tool={launchTool}
         />
       ) : mode === "Photo" ? (
-        <PhotoEditor close={returnHome} />
+        <PhotoEditor close={returnHome} registerClose={(handler) => { photoCloseHandler.current = handler; }} />
       ) : (
         <>
           <header className="project-bar">
@@ -8527,11 +8532,24 @@ function App() {
                         )}
                         <div className="capcut-card-actions">
                           <button type="button" className="primary wide" onClick={generateAutoCaptions}
-                            disabled={!!activeJob || (io.desktop && captionLanguage.startsWith("whisper-") && captionWhisper === undefined)}>
+                            disabled={!!activeJob || (captionSetupNeeded && localOnly)}>
                             <Sparkles size={14} />
-                            <span>{io.desktop && captionLanguage.startsWith("whisper-") && captionWhisper === false
-                              ? "Set up automatic captions" : "Generate auto captions"}</span>
+                            <span>{captionSetupNeeded ? "Download & generate captions" : "Generate auto captions"}</span>
                           </button>
+                          {autoCaptionJob?.state === "running" ? (
+                            <div className="caption-setup-progress">
+                              <span role="status">{autoCaptionJob.detail ?? "Preparing auto captions…"}</span>
+                              <progress aria-label="Auto captions progress" value={autoCaptionJob.progress} max={1} />
+                              <button type="button" className="subtle" onClick={() => stopJob(autoCaptionJob.id)}>Cancel auto captions</button>
+                            </div>
+                          ) : autoCaptionJob?.state === "failed" ? (
+                            <p role="alert" className="error caption-setup-note">{autoCaptionJob.detail}</p>
+                          ) : null}
+                          {captionSetupNeeded && autoCaptionJob?.state !== "running" && (
+                            <p className="minor-copy caption-setup-note">{localOnly
+                              ? "Turn off Local-only mode in Settings to download Whisper."
+                              : `${captionDownloadSize(captionWhisper.modelBytes)} model · ${captionDownloadSize(captionWhisper.downloadBytes)} remaining download`}</p>
+                          )}
                           {canTranscribe && (
                             <button type="button" className="subtle wide" onClick={() => { setNotice(""); openSpeech("transcript"); }}>
                               <AudioLines size={14} /> <span>Speech &amp; pause editing</span>
@@ -11339,7 +11357,7 @@ function App() {
                     commitRoot((root) => addReviewedFaceTag(root, match, name))); }}
                   reveal={(match) => { showSource(match.asset, undefined, match.at); setDialog(null); }} />
               ) : dialog === "caption-dictionary" ? (
-                <CaptionDictionaryPanel saved={() => {
+                <CaptionDictionaryPanel whisper={captionWhisper} saved={() => {
                   setCaptionLanguage(readSpeechPreferences("whisper-auto").language);
                   setNotice("Speech settings saved.");
                   setDialog(null);

@@ -29,6 +29,8 @@ mod speech;
 #[cfg(target_os = "windows")]
 mod whisper_speech;
 #[cfg(target_os = "windows")]
+mod whisper_setup;
+#[cfg(target_os = "windows")]
 mod caption_translation;
 #[cfg(target_os = "windows")]
 mod dubbing;
@@ -268,6 +270,8 @@ mod windows {
                 crate::editor::upload_title_frames,
                 crate::editor::start_cutout,
                 crate::editor::save_photo,
+                crate::editor::save_photo_project,
+                crate::editor::open_photo_project,
                 crate::editor::cancel_job,
                 crate::editor::create_proxy,
                 crate::editor::create_optimized_media,
@@ -286,8 +290,7 @@ mod windows {
                 crate::editor::reduce_room_audio,
                 crate::editor::scan_audio_edges,
                 crate::speech::installed_speech_languages,
-                crate::whisper_speech::choose_whisper,
-                crate::whisper_speech::whisper_available,
+                crate::whisper_setup::whisper_status,
                 crate::editor::start_speech_index,
                 crate::editor::start_captions
             ])

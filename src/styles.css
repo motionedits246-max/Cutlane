@@ -3750,7 +3750,8 @@ button.home-create:is(:hover, :focus-visible):not(:disabled) {
   display: grid;
   height: 100%;
   min-height: 0;
-  grid-template-rows: 51px minmax(0, 1fr) 29px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(51px, auto) minmax(0, 1fr) 29px;
   background: #14171d;
 }
 .photo-bar,
@@ -3766,6 +3767,14 @@ button.home-create:is(:hover, :focus-visible):not(:disabled) {
 .photo-bar > div {
   display: flex;
   gap: 7px;
+}
+.photo-bar {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  padding-block: 6px;
+}
+.photo-bar > .photo-bar-group:last-child {
+  margin-inline-start: auto;
 }
 .photo-status {
   border: 0;
@@ -5442,6 +5451,26 @@ input[type="checkbox"].capcut-switch:checked::after {
   font-size: 11px;
   color: var(--muted);
 }
+.caption-setup-note {
+  margin: 0 0 3px;
+}
+.caption-setup-progress {
+  display: grid;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  color: var(--soft);
+  font-size: 11px;
+}
+.caption-setup-progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--gold);
+}
+.caption-setup-progress button {
+  justify-self: start;
+}
 .caption-inspector-timing {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5960,6 +5989,7 @@ input[type="checkbox"].capcut-switch:checked::after {
 .settings-nav button {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
   padding: 9px 11px;
@@ -5969,8 +5999,11 @@ input[type="checkbox"].capcut-switch:checked::after {
   color: #9fa8b8;
   font-size: 12.5px;
   font-weight: 500;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
+}
+.settings-nav button svg {
+  flex: none;
 }
 .settings-nav button:hover {
   background: #1e222b;

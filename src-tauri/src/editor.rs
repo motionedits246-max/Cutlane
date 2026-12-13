@@ -2774,6 +2774,90 @@ pub async fn save_photo(request: tauri::ipc::Request<'_>) -> Result<Option<PathB
     .await
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoProjectSaveResult {
+    pub canceled: bool,
+    pub path: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoProjectOpenResult {
+    pub canceled: bool,
+    pub path: Option<PathBuf>,
+    pub name: Option<String>,
+    pub content: Option<String>,
+}
+
+#[tauri::command]
+pub async fn save_photo_project(
+    name: String,
+    content: String,
+    path: Option<PathBuf>,
+) -> Result<PhotoProjectSaveResult> {
+    if content.trim().is_empty() {
+        return Err("Photo project content is empty.".into());
+    }
+    worker(move || {
+        let output = if let Some(existing) = path {
+            existing
+        } else {
+            let Some(file) = FileDialog::new()
+                .add_filter("Cutlane photo project", &["clphoto"])
+                .set_file_name(format!("{}.clphoto", safe_name(&name)))
+                .save_file()
+            else {
+                return Ok(PhotoProjectSaveResult {
+                    canceled: true,
+                    path: None,
+                });
+            };
+            file.with_extension("clphoto")
+        };
+        let parent = output.parent().ok_or("Invalid photo project path.")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
+        temp.write_all(content.as_bytes()).map_err(str_error)?;
+        temp.as_file().sync_all().map_err(str_error)?;
+        temp.persist(&output).map_err(str_error)?;
+        Ok(PhotoProjectSaveResult {
+            canceled: false,
+            path: Some(output),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn open_photo_project() -> Result<PhotoProjectOpenResult> {
+    worker(move || {
+        let Some(path) = FileDialog::new()
+            .add_filter("Cutlane photo project", &["clphoto"])
+            .pick_file()
+        else {
+            return Ok(PhotoProjectOpenResult {
+                canceled: true,
+                path: None,
+                name: None,
+                content: None,
+            });
+        };
+        let content = fs::read_to_string(&path)
+            .map_err(|error| format!("Could not read photo project. {error}"))?;
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .map(ToOwned::to_owned);
+        Ok(PhotoProjectOpenResult {
+            canceled: false,
+            path: Some(path),
+            name,
+            content: Some(content),
+        })
+    })
+    .await
+}
+
 
 #[cfg(test)]
 mod tests {
