@@ -177,9 +177,12 @@ export const watchImportErrors = (fn: (errors: string[]) => void) =>
 
 export const watchCloseRequest = (fn: (event: CloseRequestedEvent) => void) =>
   getCurrentWindow().onCloseRequested(fn);
-export const savePhoto = (png: ArrayBuffer, name: string) =>
-  invoke<string | null>("save_photo", png, {
-    headers: { "x-cutlane-photo": name.replace(/[^a-z0-9 -]/gi, "-").slice(0, 70) },
+export const savePhoto = (bytes: ArrayBuffer, name: string, ext: "png" | "jpg" | "webp" = "png") =>
+  invoke<string | null>("save_photo", bytes, {
+    headers: {
+      "x-cutlane-photo": name.replace(/[^a-z0-9 -]/gi, "-").slice(0, 70),
+      "x-cutlane-photo-ext": ext,
+    },
   });
 
 export type PhotoProjectSaveResult =

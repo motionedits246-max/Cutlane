@@ -2740,33 +2740,56 @@ pub fn cancel_job(jobs: State<'_, EditorJobs>, id: String) -> Result<()> {
 
 #[tauri::command]
 pub async fn save_photo(request: tauri::ipc::Request<'_>) -> Result<Option<PathBuf>> {
-    let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("Could not read the rendered photo.".into());
     };
-    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err("The rendered photo is not a PNG.".into());
-    }
+    let ext = request
+        .headers()
+        .get("x-cutlane-photo-ext")
+        .and_then(|value| value.to_str().ok())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_else(|| "png".into());
+    let (filter_label, extensions, default_ext): (&str, &[&str], &str) = match ext.as_str() {
+        "jpg" | "jpeg" => {
+            if !bytes.starts_with(b"\xff\xd8\xff") {
+                return Err("The rendered photo is not a JPEG.".into());
+            }
+            ("JPEG image", &["jpg", "jpeg"], "jpg")
+        }
+        "webp" => {
+            if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+                return Err("The rendered photo is not a WebP image.".into());
+            }
+            ("WebP image", &["webp"], "webp")
+        }
+        _ => {
+            if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                return Err("The rendered photo is not a PNG.".into());
+            }
+            ("PNG image", &["png"], "png")
+        }
+    };
     let name = request
         .headers()
         .get("x-cutlane-photo")
         .and_then(|value| value.to_str().ok())
         .map(safe_name)
         .unwrap_or_else(|| "Cutlane".into());
-    let png = png.clone();
+    let bytes = bytes.clone();
     worker(move || {
         let Some(mut output) = FileDialog::new()
-            .add_filter("PNG image", &["png"])
-            .set_file_name(format!("{name}.png"))
+            .add_filter(filter_label, extensions)
+            .set_file_name(format!("{name}.{default_ext}"))
             .save_file()
         else {
             return Ok(None);
         };
         if output.extension().is_none() {
-            output.set_extension("png");
+            output.set_extension(default_ext);
         }
         let parent = output.parent().ok_or("Invalid photo path.")?;
         let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
-        temp.write_all(&png).map_err(str_error)?;
+        temp.write_all(&bytes).map_err(str_error)?;
         temp.as_file().sync_all().map_err(str_error)?;
         temp.persist(&output).map_err(str_error)?;
         Ok(Some(output))

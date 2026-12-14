@@ -881,6 +881,128 @@
   flex: 1;
 }
 
+
+/* PF10, PF17, PF19, PF30, PF39 overlays */
+.photo-autosave-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(20, 24, 32, 0.94);
+  border: 1px solid rgba(79, 140, 255, 0.45);
+  color: var(--ps-text);
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.photo-ruler-top {
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 0;
+  height: 20px;
+  z-index: 12;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 8px;
+  background: rgba(16, 19, 25, 0.92);
+  border-bottom: 1px solid var(--ps-border);
+  color: var(--ps-muted);
+  font-size: 10px;
+  cursor: ns-resize;
+  user-select: none;
+}
+
+.photo-ruler-left {
+  position: absolute;
+  top: 20px;
+  left: 0;
+  bottom: 0;
+  width: 20px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  background: rgba(16, 19, 25, 0.92);
+  border-right: 1px solid var(--ps-border);
+  color: var(--ps-muted);
+  font-size: 9px;
+  writing-mode: vertical-rl;
+  cursor: ew-resize;
+  user-select: none;
+}
+
+.photo-pixel-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.photo-guide {
+  position: absolute;
+  z-index: 8;
+  background: #22d3ee;
+  opacity: 0.85;
+}
+
+.photo-guide.horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+  cursor: row-resize;
+}
+
+.photo-guide.vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  cursor: col-resize;
+}
+
+.photo-selection-box {
+  position: absolute;
+  pointer-events: none;
+  border: 1.5px dashed #eef2f6;
+  box-shadow: 0 0 0 1px rgba(10, 12, 16, 0.85);
+  z-index: 9;
+}
+
+.photo-selection-box.ellipse {
+  border-radius: 50%;
+}
+
+.photo-navigator {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 16;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(16, 19, 25, 0.92);
+  border: 1px solid var(--ps-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.photo-layer-row.in-group {
+  margin-left: 14px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .photo-workspace * {
     transition: none !important;
