@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "vite";
 
@@ -228,7 +229,46 @@ try {
   const brokenAssets = { ...rawObj, assets: { "asset-bg": rawObj.assets["asset-bg"] } };
   assert.throws(() => parsePhotoProject(JSON.stringify(brokenAssets)), /missing image asset/i);
 
-  console.log("Photo editor engine, layers, presets, crop/transform, history, and .clphoto round-trip checks passed.");
+  // 6. Layout regression check: ensure global styles.css never overrides Photo Studio's 3-column layout
+  const globalCss = fs.readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const photoCss = fs.readFileSync(new URL("../src/photo-editor.css", import.meta.url), "utf8");
+
+  for (const forbidden of [".photo-workspace", ".photo-body", ".photo-stage", ".photo-inspector", ".photo-transform"]) {
+    assert.equal(
+      globalCss.includes(forbidden),
+      false,
+      `src/styles.css must not define ${forbidden}; Photo Studio layout rules belong in src/photo-editor.css`,
+    );
+  }
+
+  const workspaceRule = photoCss.match(/\.photo-workspace\s*\{([^}]*)\}/);
+  assert.ok(workspaceRule, "src/photo-editor.css must define .photo-workspace");
+  assert.match(workspaceRule[1], /display\s*:\s*flex/);
+  assert.match(workspaceRule[1], /flex-direction\s*:\s*column/);
+  assert.match(workspaceRule[1], /height\s*:\s*100%/);
+  assert.match(workspaceRule[1], /min-height\s*:\s*0/);
+  assert.match(workspaceRule[1], /overflow\s*:\s*hidden/);
+
+  const bodyRule = photoCss.match(/\.photo-body\s*\{([^}]*)\}/);
+  assert.ok(bodyRule, "src/photo-editor.css must define .photo-body");
+  assert.match(bodyRule[1], /display\s*:\s*grid/);
+  const colsMatch = bodyRule[1].match(/grid-template-columns\s*:\s*([^;]+)/);
+  assert.ok(colsMatch, ".photo-body must declare grid-template-columns");
+  assert.match(
+    colsMatch[1].trim(),
+    /^48px\s+minmax\(0,\s*1fr\)\s+\S+$/,
+    `Expected 3-column Photo Studio layout (48px rail, flexible canvas, right inspector); got: ${colsMatch[1].trim()}`,
+  );
+
+  const fieldsetRule = photoCss.match(/\.photo-inspector\s+fieldset\s*\{([^}]*)\}/);
+  assert.ok(fieldsetRule, "src/photo-editor.css must reset .photo-inspector fieldset");
+  assert.match(fieldsetRule[1], /border\s*:\s*0/);
+
+  const transformRule = photoCss.match(/\.photo-transform\s*\{([^}]*)\}/);
+  assert.ok(transformRule, "src/photo-editor.css must define .photo-transform");
+  assert.match(transformRule[1], /grid-template-columns\s*:\s*repeat\(4,\s*1fr\)/);
+
+  console.log("Photo editor engine, layers, presets, crop/transform, history, .clphoto round-trip, and 3-column layout checks passed.");
 } finally {
   await vite.close();
 }
