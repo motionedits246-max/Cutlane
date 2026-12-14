@@ -361,14 +361,19 @@ export function PhotoEditor({
     if (!d) return;
     try {
       let cover: string | undefined;
-      if (canvasRef.current) {
-        const thumb = document.createElement("canvas");
+      const thumb = document.createElement("canvas");
+      if (canvasRef.current && canvasRef.current.width > 0 && canvasRef.current.height > 0 && !targetDoc) {
         const scale = Math.min(1, 320 / Math.max(1, canvasRef.current.width));
         thumb.width = Math.max(1, Math.round(canvasRef.current.width * scale));
         thumb.height = Math.max(1, Math.round(canvasRef.current.height * scale));
         const tctx = thumb.getContext("2d");
         if (tctx) {
           tctx.drawImage(canvasRef.current, 0, 0, thumb.width, thumb.height);
+          cover = thumb.toDataURL("image/jpeg", 0.72);
+        }
+      } else {
+        renderPhotoDocument(thumb, d, { limit: 320 });
+        if (thumb.width > 0 && thumb.height > 0) {
           cover = thumb.toDataURL("image/jpeg", 0.72);
         }
       }
@@ -386,9 +391,9 @@ export function PhotoEditor({
     }
   }, [draftId]);
 
-  // Silent auto-save draft instead of nagging browser window.confirm popups
+  // Silent auto-save draft whenever a photo document is open (even right after importing an image)
   const confirmDiscardIfDirty = useCallback((_actionLabel: string) => {
-    if (latestCanvasRef.current.isDirty && latestCanvasRef.current.doc) {
+    if (latestCanvasRef.current.doc) {
       void saveCurrentAsSilentDraft(latestCanvasRef.current.doc);
     }
     return true;
@@ -760,6 +765,7 @@ export function PhotoEditor({
         setZoom(1);
         setPan({ x: 0, y: 0 });
         setCompare(false);
+        void saveCurrentAsSilentDraft(fresh);
       }
     } catch {
       if (canvasSessionRef.current === sessionAtStart) {
@@ -1116,9 +1122,13 @@ export function PhotoEditor({
   }
 
   const handleGoHome = useCallback(() => {
-    if (!confirmDiscardIfDirty("return Home")) return;
-    close();
-  }, [close, confirmDiscardIfDirty]);
+    void (async () => {
+      if (latestCanvasRef.current.doc) {
+        await saveCurrentAsSilentDraft(latestCanvasRef.current.doc);
+      }
+      close();
+    })();
+  }, [close, saveCurrentAsSilentDraft]);
 
   useEffect(() => {
     if (!registerClose) return;

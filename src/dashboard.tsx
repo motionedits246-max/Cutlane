@@ -27,7 +27,7 @@ import { desktop } from "./desktop";
 import { formatRelativeTime } from "./drafts";
 import { deletePhotoDraft, listPhotoDrafts, type PhotoDraftRecord } from "./photo-drafts";
 import { WindowTitlebar } from "./window-chrome";
-import { AnimatedToolCover, HomeHeroMotionBanner, type CoverKind } from "./animated-covers";
+import { AnimatedToolCover, type CoverKind } from "./animated-covers";
 import { SystemMonitorPill } from "./system-monitor";
 
 export type Recent = {
@@ -456,7 +456,6 @@ export function Dashboard({
         </header>
         <div className="home-scroll" ref={scroll}>
           <div className="home-content">
-            {section === "home" && <HomeHeroMotionBanner />}
             {section === "home" && <section className="home-launch" aria-label="Project actions"
               ref={destination} tabIndex={-1}>
               <button

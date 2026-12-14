@@ -3486,7 +3486,7 @@ function App() {
       setPanel(tool === "Color" ? "Color" : tool === "Cutout" ? "Cutout" : "Video");
       setTab(tool === "Motion" ? "Animations" : "Media");
       setQuery("");
-    });
+    }, tool === "Photo" ? "photo" : "video", "forward");
   }
   function openImageInPhotoStudio(asset: Asset) {
     const url = io.mediaUrl(asset.path) ?? asset.path;
@@ -10201,10 +10201,125 @@ function App() {
             }}
             style={{
               position: "fixed",
-              left: clamp(context.x, 8, Math.max(8, window.innerWidth - 210)),
-              top: clamp(context.y, 8, Math.max(8, window.innerHeight - 185)),
+              left: clamp(context.x, 8, Math.max(8, window.innerWidth - 240)),
+              top: clamp(context.y, 8, Math.max(8, window.innerHeight - 360)),
+              maxHeight: "calc(100vh - 20px)",
+              overflowY: "auto",
             }}
           >
+            {(() => {
+              const menuAsset = project.assets.find(({ id }) => id === menuItem.assetId);
+              return menuAsset && menuAsset.kind === "image" ? (
+                <button onClick={() => contextAction(() => openImageInPhotoStudio(menuAsset))}>
+                  <ImageIcon size={15} /> Open in Photo Studio
+                </button>
+              ) : null;
+            })()}
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                split(false);
+              })}
+              disabled={menuLocked}
+            >
+              <Scissors size={15} /> Split at playhead
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                duplicate();
+              })}
+              disabled={menuLocked}
+            >
+              <Copy size={15} /> Duplicate clip
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                toggleKey();
+              })}
+              disabled={menuLocked}
+            >
+              <Sparkles size={15} /> Add / toggle keyframe
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setDialog("keyframe-graph");
+              })}
+            >
+              <SlidersHorizontal size={15} /> Keyframe graph
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setDialog("keyframe-cleanup");
+              })}
+            >
+              <Workflow size={15} /> Smooth keyframes
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setDialog("speed-ramps");
+              })}
+              disabled={menuLocked}
+            >
+              <Sliders size={15} /> Speed &amp; ramp
+            </button>
+            {io.desktop && project.assets.some(({ id, kind }) => id === menuItem.assetId && kind === "video") && (
+              <button
+                onClick={() => contextAction(() => void reverseClipPlayback(menuItem))}
+                disabled={menuLocked || !!busy || activeJob}
+              >
+                <Rewind size={15} /> Reverse clip
+              </button>
+            )}
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setMode("Color");
+                setPanel("Color");
+              })}
+            >
+              <Palette size={15} /> Color grade
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setTab("Animations");
+              })}
+            >
+              <Sparkles size={15} /> Animations &amp; motion
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                commit((p) => ({
+                  ...p,
+                  clips: p.clips.map((c) =>
+                    c.id === menuItem.id
+                      ? { ...c, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+                      : c,
+                  ),
+                }));
+              })}
+              disabled={menuLocked}
+            >
+              <Undo2 size={15} /> Reset transform
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                commit((p) => ({
+                  ...p,
+                  clips: p.clips.map((c) =>
+                    c.id === menuItem.id ? { ...c, volume: c.volume > 0 ? 0 : 1 } : c,
+                  ),
+                }));
+              })}
+              disabled={menuLocked}
+            >
+              <Volume2 size={15} /> {menuItem.volume > 0 ? "Mute clip" : "Unmute clip"}
+            </button>
             <button
               title={shortcuts.compound}
               onClick={() => contextAction(makeCompound)}

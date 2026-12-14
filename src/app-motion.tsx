@@ -128,8 +128,8 @@ export function useScreenTransition(settings: MotionSettings) {
         commit();
         return;
       }
-      const style: TransitionStyle = effective === "subtle" ? "fade" : settings.transitionStyle;
-      const duration = style === "water" ? 560 : style === "ripple" ? 480 : style === "slide" ? 380 : 280;
+      const style: TransitionStyle = settings.transitionStyle;
+      const duration = style === "water" ? 640 : style === "ripple" ? 500 : style === "slide" ? 380 : 280;
       const mid = Math.round(duration * 0.44);
       const id = ++seqRef.current;
 
@@ -210,15 +210,16 @@ export function ScreenTransitionOverlay({ transition }: { transition: ActiveTran
     >
       {style === "water" && (
         <div className="ct-water-sheet">
-          <svg className="ct-wave-back" viewBox="0 0 1440 320" preserveAspectRatio="none">
+          <svg className="ct-wave ct-wave-back" viewBox="0 0 1440 320" preserveAspectRatio="none">
             <path d="M0,192 C240,96 480,288 720,176 C960,64 1200,240 1440,144 L1440,320 L0,320 Z" />
           </svg>
-          <svg className="ct-wave-mid" viewBox="0 0 1440 320" preserveAspectRatio="none">
+          <svg className="ct-wave ct-wave-mid" viewBox="0 0 1440 320" preserveAspectRatio="none">
             <path d="M0,160 C280,270 520,70 840,180 C1100,260 1280,110 1440,170 L1440,320 L0,320 Z" />
           </svg>
-          <svg className="ct-wave-front" viewBox="0 0 1440 320" preserveAspectRatio="none">
+          <svg className="ct-wave ct-wave-front" viewBox="0 0 1440 320" preserveAspectRatio="none">
             <path d="M0,210 C320,120 620,275 960,150 C1180,85 1330,190 1440,130 L1440,320 L0,320 Z" />
           </svg>
+          <div className="ct-water-fill" />
         </div>
       )}
       {style === "ripple" && <div className="ct-ripple-ring" />}
