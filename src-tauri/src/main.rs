@@ -292,7 +292,8 @@ mod windows {
                 crate::speech::installed_speech_languages,
                 crate::whisper_setup::whisper_status,
                 crate::editor::start_speech_index,
-                crate::editor::start_captions
+                crate::editor::start_captions,
+                crate::editor::get_system_stats
             ])
             .run(tauri::generate_context!())
             .expect("Tauri could not start Cutlane");

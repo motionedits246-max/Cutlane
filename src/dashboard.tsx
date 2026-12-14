@@ -27,6 +27,8 @@ import { desktop } from "./desktop";
 import { formatRelativeTime } from "./drafts";
 import { deletePhotoDraft, listPhotoDrafts, type PhotoDraftRecord } from "./photo-drafts";
 import { WindowTitlebar } from "./window-chrome";
+import { AnimatedToolCover, HomeHeroMotionBanner, type CoverKind } from "./animated-covers";
+import { SystemMonitorPill } from "./system-monitor";
 
 export type Recent = {
   name: string;
@@ -450,9 +452,11 @@ export function Dashboard({
           <div className="home-location">
             {links.find(({ id }) => id === section)?.label}
           </div>
+          <SystemMonitorPill />
         </header>
         <div className="home-scroll" ref={scroll}>
           <div className="home-content">
+            {section === "home" && <HomeHeroMotionBanner />}
             {section === "home" && <section className="home-launch" aria-label="Project actions"
               ref={destination} tabIndex={-1}>
               <button
@@ -504,7 +508,7 @@ export function Dashboard({
                   <button type="button" className={`home-work-card home-work-${art}`}
                     key={id} onClick={() => tool(id)} disabled={!!busy}>
                     <span className="home-work-art" aria-hidden="true">
-                      <img src={`/art/${art}.webp`} alt="" />
+                      <AnimatedToolCover kind={art as CoverKind} />
                       {id === "Color" && <span className="home-grade-swatches"><i /><i /><i /><i /><i /></span>}
                     </span>
                     <span className="home-work-info">

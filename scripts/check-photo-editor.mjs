@@ -337,6 +337,39 @@ try {
   adv.removeBackgroundLocally(buf, w, h, 20);
   assert.equal(buf[3], 0, "Uniform border background should become transparent");
 
+  // Suggested Pro Photo Studio engine checks (Select Subject, Remove Tool, Film LUTs, Parametric Filters)
+  const pro = await vite.ssrLoadModule("/src/photo-pro-engine.ts");
+  assert.ok(Array.isArray(pro.PRO_COLOR_LUTS) && pro.PRO_COLOR_LUTS.length === 6, "Expected 6 Film/Cinema LUTs");
+
+  const sw = 16, sh = 16;
+  const subjBuf = new Uint8ClampedArray(sw * sh * 4);
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      const idx = (y * sw + x) * 4;
+      const inCenter = x >= 5 && x <= 10 && y >= 5 && y <= 10;
+      subjBuf[idx] = inCenter ? 20 : 230;
+      subjBuf[idx + 1] = inCenter ? 40 : 230;
+      subjBuf[idx + 2] = inCenter ? 200 : 230;
+      subjBuf[idx + 3] = 255;
+    }
+  }
+  const subjSel = pro.selectSubjectLocally(subjBuf, sw, sh, 40);
+  assert.equal(subjSel.kind, "mask");
+  assert.equal(subjSel.mask[8 * sw + 8], 255, "Center subject pixel should be selected");
+  assert.equal(subjSel.mask[0], 0, "Border background pixel should not be selected");
+
+  // Remove Tool distraction patch should blend center pixel toward surrounding background
+  const remBuf = new Uint8ClampedArray(subjBuf);
+  pro.removeDistractionPatch(remBuf, sw, sh, 8, 8, 4);
+  assert.ok(remBuf[(8 * sw + 8) * 4] > 100, "Remove tool should inpaint center distraction from surroundings");
+
+  // Parametric filters should execute cleanly without NaN/crash
+  for (const kind of ["oil-paint", "halftone", "chromatic", "tilt-shift"]) {
+    const fBuf = new Uint8ClampedArray(subjBuf);
+    pro.applyParametricFilter(fBuf, sw, sh, kind);
+    assert.equal(fBuf.length, sw * sh * 4);
+  }
+
   // v1 + v2 .clphoto round-trip
   const v2Json = photo.serializePhotoProject(canvasResized);
   const v2Parsed = photo.parsePhotoProject(v2Json);

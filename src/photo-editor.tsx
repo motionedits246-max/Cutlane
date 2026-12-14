@@ -45,6 +45,14 @@ import {
   saveLargePhotoAutosave, savePhotoDraft,
 } from "./photo-drafts";
 import { PHOTO_MOTION_GRAPHICS, type PhotoMotionGraphicPreset } from "./motion-graphics-catalog";
+import { SystemMonitorPill } from "./system-monitor";
+import {
+  applyParametricFilter,
+  PRO_COLOR_LUTS,
+  removeDistractionPatch,
+  selectSubjectLocally,
+  type ParametricFilterKind,
+} from "./photo-pro-engine";
 
 type ToolId =
   | "move"
@@ -58,6 +66,7 @@ type ToolId =
   | "gradient"
   | "clone"
   | "heal"
+  | "remove"
   | "redeye"
   | "eyedropper"
   | "text"
@@ -79,6 +88,7 @@ const tools: { id: ToolId; label: string; key: string; icon: typeof MousePointer
   { id: "gradient", label: "Gradient Fill", key: "K", icon: Blend },
   { id: "clone", label: "Clone Stamp", key: "S", icon: Stamp },
   { id: "heal", label: "Spot Healing", key: "J", icon: Bandage },
+  { id: "remove", label: "Remove Tool", key: "P", icon: Sparkles },
   { id: "redeye", label: "Red-Eye Removal", key: "R", icon: Eye },
   { id: "eyedropper", label: "Eyedropper", key: "I", icon: Pipette },
   { id: "text", label: "Text", key: "T", icon: Type },
@@ -865,6 +875,31 @@ export function PhotoEditor({
     }
   }
 
+  function handleSelectSubject() {
+    if (!doc || !canvasRef.current) return;
+    const ctx = canvasRef.current.getContext("2d");
+    if (!ctx) return;
+    const { width: w, height: h } = canvasRef.current;
+    if (!w || !h) return;
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const sel = selectSubjectLocally(imgData.data, w, h, 42);
+    setSelection(sel);
+    setStatus("Subject selected locally. Use Copy, Invert, or Remove Background.");
+  }
+
+  async function handleParametricFilter(kind: ParametricFilterKind, label: string) {
+    if (!doc) return;
+    setBusy(true);
+    setStatus(`Applying ${label}…`);
+    try {
+      await applyPixelToolOp(`Filter: ${label}`, (imgData, w, h) => {
+        applyParametricFilter(imgData.data, w, h, kind);
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleMergeDown() {
     if (!doc || !activeLayer) return;
     const idx = doc.layers.findIndex((l) => l.id === activeLayer.id);
@@ -1238,6 +1273,17 @@ export function PhotoEditor({
       return;
     }
 
+    if (tool === "remove") {
+      void applyPixelToolOp("Remove Distraction", (imgData, w, h) => {
+        removeDistractionPatch(
+          imgData.data, w, h,
+          Math.round(norm.x * (w - 1)), Math.round(norm.y * (h - 1)),
+          Math.max(6, Math.round((brushSize / 1000) * Math.min(w, h) * 0.65)),
+        );
+      });
+      return;
+    }
+
     if (tool === "redeye") {
       void applyPixelToolOp("Red-Eye Removal", (imgData, w, h) => {
         removeRedEyePatch(
@@ -1506,8 +1552,9 @@ export function PhotoEditor({
   }
 
   const stageBrushCursor = useMemo(() => {
-    if (tool === "brush" || tool === "eraser") {
-      return makeBrushCursor(brushSize * zoom, tool === "eraser" ? "#ff9b9b" : fgColor);
+    if (tool === "brush" || tool === "eraser" || tool === "remove" || tool === "heal") {
+      const color = tool === "eraser" ? "#ff9b9b" : tool === "remove" ? "#f5b041" : fgColor;
+      return makeBrushCursor(brushSize * zoom, color);
     }
     return undefined;
   }, [tool, brushSize, zoom, fgColor]);
@@ -1870,6 +1917,7 @@ export function PhotoEditor({
               )}
             </div>
           )}
+          <SystemMonitorPill compact />
           <span className="photo-bar-sep" aria-hidden="true" />
           <WindowCaptionControls onClose={handleGoHome} />
         </div>
@@ -2046,7 +2094,7 @@ export function PhotoEditor({
               </Select>
             </label>
           )}
-          {(tool === "clone" || tool === "heal" || tool === "redeye") && (
+          {(tool === "clone" || tool === "heal" || tool === "remove" || tool === "redeye") && (
             <label className="photo-opt">
               <span>Size</span>
               <input type="range" min={4} max={220} value={brushSize} onChange={(e) => setBrushSize(+e.currentTarget.value)} />
@@ -2445,9 +2493,14 @@ export function PhotoEditor({
                     <Wand2 size={13} /> Auto WB
                   </button>
                 </div>
-                <button type="button" className="subtle wide" style={{ marginBottom: 10 }} onClick={() => void handleRemoveBackground()}>
-                  <Scissors size={13} /> Remove Background (Local)
-                </button>
+                <div className="photo-inline-row" style={{ marginBottom: 10 }}>
+                  <button type="button" className="subtle" onClick={handleSelectSubject} title="1-click foreground subject selection">
+                    <Sparkles size={13} /> Select Subject
+                  </button>
+                  <button type="button" className="subtle" onClick={() => void handleRemoveBackground()} title="Remove background locally">
+                    <Scissors size={13} /> Remove BG
+                  </button>
+                </div>
                 <div className="photo-section-label">Looks & Presets</div>
                 <div className="photo-presets">
                   {photoPresets.map((preset) => (
@@ -2464,6 +2517,26 @@ export function PhotoEditor({
                       }
                     >
                       {preset.name}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="photo-section-label" style={{ marginTop: 8 }}>Film &amp; Cinema LUTs</div>
+                <div className="photo-presets">
+                  {PRO_COLOR_LUTS.map((lut) => (
+                    <button
+                      key={lut.id}
+                      type="button"
+                      className="photo-preset-chip"
+                      onClick={() =>
+                        doc &&
+                        commitDoc(
+                          { ...doc, adjustments: { ...neutralAdjustments, ...lut.patch } },
+                          `LUT: ${lut.name}`,
+                        )
+                      }
+                    >
+                      {lut.name}
                     </button>
                   ))}
                 </div>
@@ -2580,6 +2653,26 @@ export function PhotoEditor({
                     >
                       Invert
                     </button>
+                  </div>
+                  <div className="photo-section-label" style={{ marginTop: 10 }}>Parametric Filters</div>
+                  <div className="photo-presets">
+                    {(
+                      [
+                        ["oil-paint", "Oil Paint"],
+                        ["halftone", "Halftone"],
+                        ["chromatic", "Chromatic"],
+                        ["tilt-shift", "Tilt-Shift"],
+                      ] as [ParametricFilterKind, string][]
+                    ).map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        className="photo-preset-chip"
+                        onClick={() => void handleParametricFilter(kind, label)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </details>
 

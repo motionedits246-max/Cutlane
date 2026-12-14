@@ -2882,6 +2882,142 @@ pub async fn open_photo_project() -> Result<PhotoProjectOpenResult> {
 }
 
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemStats {
+    pub cpu_percent: f32,
+    pub ram_percent: f32,
+    pub ram_used_mb: u64,
+    pub ram_total_mb: u64,
+    pub cores: usize,
+}
+
+#[cfg(windows)]
+static PREV_CPU_TIMES: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+
+#[cfg(windows)]
+#[repr(C)]
+struct WinMemoryStatusEx {
+    dw_length: u32,
+    dw_memory_load: u32,
+    ull_total_phys: u64,
+    ull_avail_phys: u64,
+    ull_total_page_file: u64,
+    ull_avail_page_file: u64,
+    ull_total_virtual: u64,
+    ull_avail_virtual: u64,
+    ull_avail_extended_virtual: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct WinFileTime {
+    dw_low_date_time: u32,
+    dw_high_date_time: u32,
+}
+
+#[cfg(windows)]
+impl WinFileTime {
+    fn to_u64(self) -> u64 {
+        ((self.dw_high_date_time as u64) << 32) | (self.dw_low_date_time as u64)
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GlobalMemoryStatusEx(lp_buffer: *mut WinMemoryStatusEx) -> i32;
+    fn GetSystemTimes(
+        lp_idle_time: *mut WinFileTime,
+        lp_kernel_time: *mut WinFileTime,
+        lp_user_time: *mut WinFileTime,
+    ) -> i32;
+}
+
+#[tauri::command]
+pub fn get_system_stats() -> SystemStats {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+
+    #[cfg(windows)]
+    {
+        let mut mem = WinMemoryStatusEx {
+            dw_length: std::mem::size_of::<WinMemoryStatusEx>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_extended_virtual: 0,
+        };
+        let (ram_percent, ram_used_mb, ram_total_mb) = unsafe {
+            if GlobalMemoryStatusEx(&mut mem) != 0 && mem.ull_total_phys > 0 {
+                let total_mb = mem.ull_total_phys / (1024 * 1024);
+                let avail_mb = mem.ull_avail_phys / (1024 * 1024);
+                let used_mb = total_mb.saturating_sub(avail_mb);
+                let pct = ((used_mb as f64 / total_mb as f64) * 100.0).clamp(0.0, 100.0) as f32;
+                (pct, used_mb, total_mb)
+            } else {
+                (0.0, 0, 0)
+            }
+        };
+
+        let mut idle_ft = WinFileTime::default();
+        let mut kernel_ft = WinFileTime::default();
+        let mut user_ft = WinFileTime::default();
+        let cpu_percent = unsafe {
+            if GetSystemTimes(&mut idle_ft, &mut kernel_ft, &mut user_ft) != 0 {
+                let idle = idle_ft.to_u64();
+                let total = kernel_ft.to_u64().saturating_add(user_ft.to_u64());
+                if let Ok(mut guard) = PREV_CPU_TIMES.lock() {
+                    let result = if let Some((prev_idle, prev_total)) = *guard {
+                        let d_idle = idle.saturating_sub(prev_idle);
+                        let d_total = total.saturating_sub(prev_total);
+                        if d_total > 0 {
+                            let busy = d_total.saturating_sub(d_idle);
+                            ((busy as f64 / d_total as f64) * 100.0).clamp(0.0, 100.0) as f32
+                        } else {
+                            0.0
+                        }
+                    } else {
+                        0.0
+                    };
+                    *guard = Some((idle, total));
+                    result
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            }
+        };
+
+        SystemStats {
+            cpu_percent: cpu_percent.round(),
+            ram_percent: ram_percent.round(),
+            ram_used_mb,
+            ram_total_mb,
+            cores,
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        SystemStats {
+            cpu_percent: 0.0,
+            ram_percent: 0.0,
+            ram_used_mb: 0,
+            ram_total_mb: 0,
+            cores,
+        }
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

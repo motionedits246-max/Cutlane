@@ -366,6 +366,7 @@ import type { Caption, PluginAction } from "./plugin-schema";
 import { usePresetDownloads, type Preset, type PresetKind, type PresetLibrary } from "./preset-downloads";
 import { callToAction, callToActionTitles, emphasizeCaptions, readTitleCsv, tutorialProject } from "./title-workflows";
 import { WindowCaptionControls } from "./window-chrome";
+import { SystemMonitorPill } from "./system-monitor";
 import { ColorClipsPanel, ColorLooksPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
@@ -8159,6 +8160,7 @@ function App() {
               </nav>
             </div>
             <div className="project-actions">
+              <SystemMonitorPill compact />
               <IconButton label={`${t("Command palette")} (${shortcuts.commands})`} onClick={() => setDialog("commands")}><Command /></IconButton>
               <IconButton label={t("Open project")} shortcut={shortcuts.open} onClick={() => open()}>
                 <FolderOpen />

@@ -329,3 +329,13 @@ export const renameSavedProject = (path: string, name: string, revision?: string
   invoke<string>("rename_saved_project", { path, name, revision: revision ?? null });
 
 export const deleteSavedProject = (path: string) => invoke<void>("delete_saved_project", { path });
+
+export type SystemStats = {
+  cpuPercent: number;
+  ramPercent: number;
+  ramUsedMb: number;
+  ramTotalMb: number;
+  cores: number;
+};
+
+export const getSystemStats = () => invoke<SystemStats>("get_system_stats");
