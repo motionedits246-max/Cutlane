@@ -227,6 +227,7 @@
   display: grid;
   place-items: center;
   overflow: hidden;
+  container-type: size;
   background: var(--ps-app);
   user-select: none;
 }
@@ -238,6 +239,8 @@
 .photo-stage.tool-eyedropper,
 .photo-stage.tool-shape { cursor: crosshair; }
 .photo-stage.tool-text { cursor: text; }
+/* styles.css has a global .tool-text for a timeline button; keep the stage full size. */
+.photo-stage.tool-text { height: auto; min-height: 0; padding: 0; color: inherit; }
 
 .photo-canvas-frame {
   position: relative;
@@ -261,8 +264,9 @@
 .photo-main-canvas,
 .photo-before-overlay canvas {
   display: block;
-  max-width: min(82vw, 1120px);
-  max-height: calc(100vh - 130px);
+  /* Fit inside the stage (not the window), leaving room for the frame margin. */
+  max-width: min(calc(100cqw - 38px), 1120px);
+  max-height: calc(100cqh - 38px);
   width: auto;
   height: auto;
   touch-action: none;

@@ -203,6 +203,15 @@ export function PhotoEditor({
   const [cursorInfo, setCursorInfo] = useState<{ x: number; y: number; hex?: string }>();
   const [exportOpen, setExportOpen] = useState(false);
   const [openMenuOpen, setOpenMenuOpen] = useState(false);
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setExportOpen(false);
+      setOpenMenuOpen(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, []);
   const [inspectorWidth, setInspectorWidth] = useState(296);
   const [resizingInspector, setResizingInspector] = useState(false);
   const [tabDir, setTabDir] = useState<"left" | "right">("right");
@@ -2384,6 +2393,7 @@ export function PhotoEditor({
                               value={activeLayer.text.fontFamily}
                               onChange={(v) => patchActiveLayer({ text: { ...activeLayer.text!, fontFamily: v } }, "Change font")}
                             >
+                              <option value={'"Segoe UI Variable", "Segoe UI", system-ui, sans-serif'}>Segoe</option>
                               <option value="Inter, system-ui, sans-serif">Sans</option>
                               <option value="Georgia, serif">Serif</option>
                               <option value="'JetBrains Mono', monospace">Mono</option>

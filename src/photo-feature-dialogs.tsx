@@ -13,6 +13,16 @@ import {
 import { neutralAdjustments, photoPresets, renderPhotoDocument, createDocumentFromImage } from "./photo-engine";
 import { Select } from "./select";
 
+function useEscapeToClose(onClose: () => void) {
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [onClose]);
+}
+
 export function NewCanvasDialog({
   onCreate,
   onClose,
@@ -47,6 +57,8 @@ export function NewCanvasDialog({
             : bgColor;
     onCreate(width, height, name.trim() || "Untitled canvas", bg);
   }
+
+  useEscapeToClose(onClose);
 
   return (
     <div className="photo-dialog-backdrop" role="dialog" aria-modal="true" aria-label="New canvas">
@@ -152,6 +164,8 @@ export function ResizeImageDialog({
     if (lockAspect) setWidth(Math.max(16, Math.round(nextH * aspect)));
   }
 
+  useEscapeToClose(onClose);
+
   return (
     <div className="photo-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Resize image">
       <div className="photo-dialog-card">
@@ -215,6 +229,8 @@ export function CanvasSizeDialog({
   const [transparent, setTransparent] = useState(!currentBackground);
   const [bgColor, setBgColor] = useState(currentBackground || "#14171d");
 
+  useEscapeToClose(onClose);
+
   return (
     <div className="photo-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Canvas size">
       <div className="photo-dialog-card">
@@ -271,6 +287,8 @@ export function CanvasSizeDialog({
 }
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  useEscapeToClose(onClose);
+
   return (
     <div className="photo-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
       <div className="photo-dialog-card">
@@ -367,6 +385,8 @@ export function BatchExportDialog({ onClose }: { onClose: () => void }) {
     }
     setRunning(false);
   }
+
+  useEscapeToClose(onClose);
 
   return (
     <div className="photo-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Batch preset export">
