@@ -1,13 +1,15 @@
 import type { CanvasContext } from "./title-canvas";
 
-export type TitleSurface = OffscreenCanvas | HTMLCanvasElement;
+export type TitleSurface = (OffscreenCanvas | HTMLCanvasElement) & {
+  getContext(contextId: "2d", options?: CanvasRenderingContext2DSettings): CanvasContext | null;
+};
 
 export function titleSurface(width: number, height: number): TitleSurface {
-  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(width, height);
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(width, height) as TitleSurface;
   const surface = document.createElement("canvas");
   surface.width = width;
   surface.height = height;
-  return surface;
+  return surface as TitleSurface;
 }
 
 type Word = { text: string; x: number; y: number };

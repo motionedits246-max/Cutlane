@@ -2,20 +2,44 @@ import { Plus, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Select } from "./select";
 import type { Clip } from "./model";
+import {
+  COLOR_SLICE_META,
+  createResolveNodeTree,
+  DEFAULT_COLOR_SLICE,
+  DEFAULT_FILM_LOOK,
+  DEFAULT_POWER_WINDOW,
+  DEFAULT_QUALIFIER,
+  RESOLVE_CST_PRESETS,
+  resolveChannelTransfer,
+  type ColorSliceState,
+  type FilmLookSettings,
+  type HslQualifierSettings,
+  type PowerWindowSettings,
+} from "./resolve-color";
 
 export type CurvePoint = [number, number];
 export type Grade = {
   id: string;
+  label?: string;
   enabled: boolean;
   lift: [number, number, number];
   gamma: [number, number, number];
   gain: [number, number, number];
   exposure: number;
   contrast?: number;
+  pivot?: number;
+  offset?: number;
+  shadows?: number;
+  highlights?: number;
+  colorBoost?: number;
   temperature?: number;
   tint?: number;
   saturation: number;
   hue: number;
+  colorSlice?: ColorSliceState;
+  filmLook?: FilmLookSettings;
+  qualifier?: HslQualifierSettings;
+  powerWindow?: PowerWindowSettings;
   curves: {
     all: CurvePoint[];
     red: CurvePoint[];
@@ -62,9 +86,9 @@ export function gradeTables(grade: Grade) {
         1 - (grade.tint ?? 0) * 0.2,
         1 - (grade.temperature ?? 0) * 0.25,
       ][index];
-      const contrast = (i / 255 - 0.5) * (grade.contrast ?? 1) + 0.5;
+      const resolved = resolveChannelTransfer(i / 255, index, grade);
       const input = clip01(
-        contrast * 2 ** grade.exposure * balanced + grade.lift[index],
+        resolved * 2 ** grade.exposure * balanced + grade.lift[index],
       );
       const primary = clip01(
         input ** (1 / grade.gamma[index]) * grade.gain[index],
@@ -344,7 +368,7 @@ export const filmLookEffects = {
   e474: "Vignette", e175: "Gate weave", e035: "Lens flare",
 } as const;
 
-const colorTools = ["Primaries", "Curves", "Scopes", "Looks"] as const;
+const colorTools = ["Primaries", "Curves", "ColorSlice", "Film Look", "Windows", "Scopes", "Looks"] as const;
 type ColorTool = (typeof colorTools)[number];
 const wheelRanges = { lift: "Shadows", gamma: "Midtones", gain: "Highlights" };
 
@@ -458,7 +482,7 @@ export function ColorWorkspace({
         </button>
       </header>
       <div className="color-tool-tabs" role="group" aria-label="Color tools">
-        {(docked ? colorTools.slice(0, 2) : colorTools).map((tool) => (
+        {(docked ? colorTools.slice(0, 4) : colorTools).map((tool) => (
           <button key={tool} type="button" aria-pressed={tool === tab} onClick={() => setTab(tool)}>
             {tool}
           </button>
@@ -472,6 +496,18 @@ export function ColorWorkspace({
         <div className="color-section-heading color-grade-heading">
           <h3>Grade stack</h3>
           <div className="color-action-group">
+            <button
+              type="button"
+              disabled={!clip || locked}
+              title="Build DaVinci Resolve 4-node serial tree (CST -> Contrast -> ColorSlice -> Film Look)"
+              onClick={() => {
+                const tree = createResolveNodeTree(freshGrade, "kodak-2383");
+                edit(tree);
+                setStageId(tree[0].id);
+              }}
+            >
+              Resolve 4-Node Tree
+            </button>
             <button type="button" onClick={gallery}>Grade gallery</button>
             {addTimelineGrade && <button type="button" onClick={addTimelineGrade}>Add timeline grade</button>}
           </div>
@@ -485,7 +521,7 @@ export function ColorWorkspace({
               aria-pressed={existingStage === item}
               onClick={() => setStageId(item.id)}
             >
-              Grade {index + 1}{!item.enabled && <small>Off</small>}
+              {item.label || `Node ${index + 1}`}{!item.enabled && <small>Off</small>}
             </button>
           ))}
           <button
@@ -607,8 +643,173 @@ export function ColorWorkspace({
                       patch({ hue: v }),
                     )}
                   </label>
+                  <label>
+                    Pivot{" "}
+                    {number("Contrast pivot", stage.pivot ?? 0.435, 0.1, 0.9, 0.01, (v) =>
+                      patch({ pivot: v }),
+                    )}
+                  </label>
+                  <label>
+                    Offset{" "}
+                    {number("Master offset", stage.offset ?? 0, -0.5, 0.5, 0.01, (v) =>
+                      patch({ offset: v }),
+                    )}
+                  </label>
+                  <label>
+                    Shadows{" "}
+                    {number("HDR shadows", stage.shadows ?? 0, -1, 1, 0.02, (v) =>
+                      patch({ shadows: v }),
+                    )}
+                  </label>
+                  <label>
+                    Highlights{" "}
+                    {number("HDR highlights", stage.highlights ?? 0, -1, 1, 0.02, (v) =>
+                      patch({ highlights: v }),
+                    )}
+                  </label>
+                  <label>
+                    Color Boost{" "}
+                    {number("Color boost", stage.colorBoost ?? 0, -1, 1, 0.02, (v) =>
+                      patch({ colorBoost: v }),
+                    )}
+                  </label>
                   </div>
                 </div>
+              </div>
+            ) : tab === "ColorSlice" ? (
+              <div className="resolve-panel-section">
+                <div className="color-section-heading">
+                  <h3>ColorSlice 6-Vector Subtractive Grading</h3>
+                  <button type="button" onClick={() => patch({ colorSlice: structuredClone(DEFAULT_COLOR_SLICE) })}>Reset Slice</button>
+                </div>
+                <div className="resolve-slice-grid">
+                  {COLOR_SLICE_META.map((vec) => {
+                    const cs = stage.colorSlice ?? DEFAULT_COLOR_SLICE;
+                    const curr = cs[vec.id];
+                    return (
+                      <div key={vec.id} className="resolve-slice-card">
+                        <div className="resolve-slice-head">
+                          <span className="resolve-slice-dot" style={{ background: vec.color }} />
+                          <span>{vec.label}</span>
+                        </div>
+                        <label className="resolve-slider-row">
+                          <span>Sat</span>
+                          <input
+                            type="range"
+                            min={-1}
+                            max={1}
+                            step={0.05}
+                            value={curr.sat}
+                            onChange={(e) =>
+                              patch({
+                                colorSlice: {
+                                  ...cs,
+                                  [vec.id]: { ...curr, sat: +e.currentTarget.value },
+                                },
+                              })
+                            }
+                          />
+                          <output>{curr.sat.toFixed(2)}</output>
+                        </label>
+                        <label className="resolve-slider-row">
+                          <span>Density</span>
+                          <input
+                            type="range"
+                            min={-1}
+                            max={1}
+                            step={0.05}
+                            value={curr.density}
+                            onChange={(e) =>
+                              patch({
+                                colorSlice: {
+                                  ...cs,
+                                  [vec.id]: { ...curr, density: +e.currentTarget.value },
+                                },
+                              })
+                            }
+                          />
+                          <output>{curr.density.toFixed(2)}</output>
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : tab === "Film Look" ? (
+              <div className="resolve-panel-section">
+                <div className="color-section-heading">
+                  <h3>Film Look Creator &amp; Camera CST</h3>
+                  <button type="button" onClick={() => patch({ filmLook: { ...DEFAULT_FILM_LOOK } })}>Clean Slate</button>
+                </div>
+                <div className="resolve-preset-grid">
+                  {RESOLVE_CST_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="resolve-preset-btn"
+                      title={preset.description}
+                      onClick={() => patch(preset.patch)}
+                    >
+                      <strong>{preset.name}</strong>
+                      <small>{preset.category}</small>
+                    </button>
+                  ))}
+                </div>
+                {(() => {
+                  const fl = stage.filmLook ?? DEFAULT_FILM_LOOK;
+                  const setFl = (delta: Partial<FilmLookSettings>) =>
+                    patch({ filmLook: { ...fl, stock: fl.stock === "none" ? "kodak-2383" : fl.stock, ...delta } });
+                  return (
+                    <div className="grade-values">
+                      <label>Look Blend {number("Film blend", fl.blend, 0, 1, 0.05, (v) => setFl({ blend: v }))}</label>
+                      <label>Split Tone {number("Split tone", fl.splitTone, -1, 1, 0.05, (v) => setFl({ splitTone: v }))}</label>
+                      <label>Halation {number("Halation", fl.halation, 0, 1, 0.05, (v) => setFl({ halation: v }))}</label>
+                      <label>Film Glow {number("Film glow", fl.glow, 0, 1, 0.05, (v) => setFl({ glow: v }))}</label>
+                      <label>Film Grain {number("Film grain", fl.grain, 0, 1, 0.05, (v) => setFl({ grain: v }))}</label>
+                      <label>Vignette {number("Film vignette", fl.vignette, 0, 1, 0.05, (v) => setFl({ vignette: v }))}</label>
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : tab === "Windows" ? (
+              <div className="resolve-panel-section">
+                {(() => {
+                  const pw = stage.powerWindow ?? DEFAULT_POWER_WINDOW;
+                  const q = stage.qualifier ?? DEFAULT_QUALIFIER;
+                  const setPw = (delta: Partial<PowerWindowSettings>) => patch({ powerWindow: { ...pw, ...delta } });
+                  const setQ = (delta: Partial<HslQualifierSettings>) => patch({ qualifier: { ...q, ...delta } });
+                  return (
+                    <>
+                      <div className="color-section-heading">
+                        <h3>Power Window Mask</h3>
+                        <Select aria-label="Power window shape" value={pw.shape} onChange={(v) => setPw({ shape: v as PowerWindowSettings["shape"] })}>
+                          <option value="off">Off</option>
+                          <option value="circle">Circular Window</option>
+                          <option value="linear">Linear Gradient</option>
+                          <option value="vignette">Vignette</option>
+                        </Select>
+                      </div>
+                      <div className="grade-values">
+                        <label>Center X {number("Window X", pw.x, 0, 1, 0.02, (v) => setPw({ x: v }))}</label>
+                        <label>Center Y {number("Window Y", pw.y, 0, 1, 0.02, (v) => setPw({ y: v }))}</label>
+                        <label>Size {number("Window size", pw.size, 0.1, 1.5, 0.05, (v) => setPw({ size: v }))}</label>
+                        <label>Softness {number("Window softness", pw.softness, 0, 1, 0.05, (v) => setPw({ softness: v }))}</label>
+                      </div>
+                      <div className="color-section-heading" style={{ marginTop: 8 }}>
+                        <h3>HSL Qualifier (Secondary Key)</h3>
+                        <button type="button" onClick={() => setQ({ enabled: !q.enabled })}>
+                          {q.enabled ? "Qualifier On" : "Enable Qualifier"}
+                        </button>
+                      </div>
+                      <div className="grade-values">
+                        <label>Hue Center° {number("Hue center", q.hueCenter, 0, 360, 2, (v) => setQ({ hueCenter: v, enabled: true }))}</label>
+                        <label>Hue Width° {number("Hue width", q.hueWidth, 5, 180, 2, (v) => setQ({ hueWidth: v, enabled: true }))}</label>
+                        <label>Sat Low {number("Sat low", q.satLow, 0, 1, 0.05, (v) => setQ({ satLow: v, enabled: true }))}</label>
+                        <label>Lum Low {number("Lum low", q.lumLow, 0, 1, 0.05, (v) => setQ({ lumLow: v, enabled: true }))}</label>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             ) : (
               <div className="grade-curves">

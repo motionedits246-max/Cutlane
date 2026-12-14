@@ -251,6 +251,7 @@ import {
   Link2,
   Flag,
   Repeat,
+  Bot,
   Brackets,
   PanelTopOpen,
   LoaderCircle,
@@ -367,6 +368,20 @@ import { usePresetDownloads, type Preset, type PresetKind, type PresetLibrary } 
 import { callToAction, callToActionTitles, emphasizeCaptions, readTitleCsv, tutorialProject } from "./title-workflows";
 import { WindowCaptionControls } from "./window-chrome";
 import { SystemMonitorPill } from "./system-monitor";
+import {
+  loadAiControlConfig,
+  planAiEdits,
+  saveAiControlConfig,
+  type AiControlConfig,
+} from "./ai-providers";
+import {
+  CUTLANE_AI_TOOLS,
+  executeAiTool,
+  formatToolSchemasForPrompt,
+  summarizeProjectForAi,
+  type AiToolExecutionLog,
+} from "./ai-agent-tools";
+import { AiStudioModal, AiWorkingBlocker } from "./ai-studio-panel";
 import { ColorClipsPanel, ColorLooksPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
@@ -2051,6 +2066,14 @@ function App() {
   const isLaunching = useLaunchAnimation(motionSettings.level);
   useEffect(() => { applyMotionSettings(motionSettings); saveMotionSettings(motionSettings); }, [motionSettings]);
   useEffect(() => { applyCursorSettings(cursorSettings); saveCursorSettings(cursorSettings); }, [cursorSettings]);
+  const [aiStudioOpen, setAiStudioOpen] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiControlConfig>(() => loadAiControlConfig());
+  const [aiLogs, setAiLogs] = useState<AiToolExecutionLog[]>([]);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiSummary, setAiSummary] = useState("");
+  const [aiProviderLabel, setAiProviderLabel] = useState("");
+  const aiAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => { saveAiControlConfig(aiConfig); }, [aiConfig]);
   const [highContrast, setHighContrast] = useState(() => localStorage.getItem("cutlane.high-contrast") === "true");
   useEffect(() => {
     document.documentElement.dataset.contrast = highContrast ? "high" : "standard";
@@ -3535,6 +3558,106 @@ function App() {
       }
     })();
   }
+
+  async function importAiGeneratedFile(file: File): Promise<string> {
+    const imported = await probeBrowserFiles([file]);
+    if (!imported.length) return "Could not probe generated file.";
+    addAssets(imported);
+    return `Imported "${file.name}" to Media Library & Timeline.`;
+  }
+
+  function makeAiRuntime() {
+    return {
+      getProject: () => project,
+      getSelectedClipId: () => selected ?? undefined,
+      getPlayhead: () => position.current,
+      commitProject: (updater: (p: Project) => Project) => commit(updater),
+      splitAtPlayhead: (clipId?: string) => {
+        if (clipId) setClipSelection(clipId);
+        split(false);
+      },
+      duplicateSelected: (clipId?: string) => {
+        if (clipId) setClipSelection(clipId);
+        duplicate();
+      },
+      importGeneratedFile: importAiGeneratedFile,
+      getAiConfig: () => aiConfig,
+    };
+  }
+
+  async function runAiSingleTool(tool: string, args: Record<string, unknown>, reason?: string) {
+    const logId = uid();
+    const startedAt = Date.now();
+    setAiLogs((prev) => [...prev, { id: logId, tool, args, reason, status: "running", startedAt }]);
+    try {
+      const output = await executeAiTool(tool, args, makeAiRuntime());
+      setAiLogs((prev) =>
+        prev.map((item) =>
+          item.id === logId ? { ...item, status: "done", output, finishedAt: Date.now() } : item,
+        ),
+      );
+      return output;
+    } catch (err) {
+      const output = errorMessage(err);
+      setAiLogs((prev) =>
+        prev.map((item) =>
+          item.id === logId ? { ...item, status: "error", output, finishedAt: Date.now() } : item,
+        ),
+      );
+      return output;
+    }
+  }
+
+  async function runAiPromptSession(promptText: string) {
+    if (aiBusy) return;
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
+    setAiBusy(true);
+    setAiSummary(`Planning edits for "${promptText.slice(0, 72)}"…`);
+    const activeProv = aiConfig.providers[aiConfig.activeProvider];
+    setAiProviderLabel(`${activeProv.name} (${activeProv.model})`);
+    try {
+      const stateJson = summarizeProjectForAi(project, selected ?? undefined, position.current);
+      const plan = await planAiEdits(
+        promptText,
+        stateJson,
+        formatToolSchemasForPrompt(),
+        aiConfig,
+        ctrl.signal,
+      );
+      setAiProviderLabel(plan.source);
+      setAiSummary(plan.summary);
+      for (const call of plan.calls) {
+        if (ctrl.signal.aborted) break;
+        await runAiSingleTool(call.tool, call.args, call.reason);
+        await new Promise((r) => window.setTimeout(r, 120));
+      }
+      setNotice(ctrl.signal.aborted ? "AI editing stopped by user." : `AI finished: ${plan.summary}`);
+    } catch (err) {
+      if (!ctrl.signal.aborted) setNotice(`AI error: ${errorMessage(err)}`);
+    } finally {
+      aiAbortRef.current = null;
+      setAiBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    const win = window as Window & {
+      __CUTLANE_AI__?: {
+        listTools: () => typeof CUTLANE_AI_TOOLS;
+        getState: () => string;
+        exec: (tool: string, args?: Record<string, unknown>) => Promise<string>;
+      };
+    };
+    win.__CUTLANE_AI__ = {
+      listTools: () => CUTLANE_AI_TOOLS,
+      getState: () => summarizeProjectForAi(project, selected ?? undefined, position.current),
+      exec: (tool: string, args: Record<string, unknown> = {}) => runAiSingleTool(tool, args, "External CLI / Agent"),
+    };
+    return () => {
+      delete win.__CUTLANE_AI__;
+    };
+  });
 
   function applyVideoMotionGraphic(preset: VideoMotionGraphicPreset) {
     const fallbackPreset = presets.catalog.entries.find((e) => e.kind === "text");
@@ -8171,6 +8294,14 @@ function App() {
               <button
                 type="button"
                 className="shortcut-pill"
+                title="Cutlane AI Studio, BYOK Providers & Coding Agents"
+                onClick={() => setAiStudioOpen(true)}
+              >
+                <Bot size={14} /> <span>AI</span>
+              </button>
+              <button
+                type="button"
+                className="shortcut-pill"
                 title={t("Settings, Shortcuts, Jobs & Plugins")}
                 onClick={() => openSettingsModal("general")}
               >
@@ -12152,6 +12283,34 @@ function App() {
           </section>
         </div>
       )}
+      <AiStudioModal
+        open={aiStudioOpen}
+        onClose={() => setAiStudioOpen(false)}
+        config={aiConfig}
+        onChangeConfig={setAiConfig}
+        logs={aiLogs}
+        busy={aiBusy}
+        projectPath={projectPath}
+        onRunPrompt={(p) => void runAiPromptSession(p)}
+        onRunSingleTool={(tool, args) => {
+          setAiBusy(true);
+          setAiProviderLabel("Manual Tool Runner");
+          setAiSummary(`Running ${tool}…`);
+          void runAiSingleTool(tool, args, "Manual run from Tools Catalog").finally(() => setAiBusy(false));
+        }}
+        onUndoLast={undo}
+        onClearLogs={() => setAiLogs([])}
+      />
+      <AiWorkingBlocker
+        active={aiBusy && aiConfig.blockAppWhileWorking}
+        providerLabel={aiProviderLabel}
+        summary={aiSummary}
+        logs={aiLogs}
+        onStop={() => {
+          aiAbortRef.current?.abort();
+          setAiBusy(false);
+        }}
+      />
       <ScreenTransitionOverlay transition={screenTransition} />
     </main>
   );
