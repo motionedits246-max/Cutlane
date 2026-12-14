@@ -10,6 +10,10 @@
   --ps-accent: #4f8cff;
   --ps-accent-bg: rgba(79, 140, 255, 0.2);
   --ps-focus: #7ab0ff;
+  --ps-r-sm: 6px;
+  --ps-r-md: 10px;
+  --ps-inspector-width: 296px;
+  font-size: 12.5px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -130,7 +134,7 @@
 
 .photo-body {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 292px;
+  grid-template-columns: 48px minmax(0, 1fr) var(--ps-inspector-width, 296px);
   min-height: 0;
   flex: 1;
 }
@@ -649,6 +653,232 @@
   outline: 2px solid var(--ps-focus);
   outline-offset: 1px;
   box-shadow: 0 0 0 1px var(--ps-app);
+}
+
+
+/* === Step 2: Clean Canvas-First Top Bar, Dedicated Options Bar, Resizable Inspector & Empty Card === */
+.photo-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ps-accent);
+  display: inline-block;
+  flex: none;
+}
+
+.photo-bar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.photo-options-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 12px;
+  min-height: 36px;
+  background: var(--ps-panel);
+  border-bottom: 1px solid var(--ps-border);
+  overflow-x: auto;
+}
+
+.photo-options-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.photo-options-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ps-muted);
+  white-space: nowrap;
+}
+
+.photo-open-wrap {
+  position: relative;
+}
+
+.photo-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 25;
+  min-width: 210px;
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  background: var(--ps-toolbar);
+  border: 1px solid var(--ps-border);
+  border-radius: var(--ps-r-sm);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+}
+
+.photo-popover button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: var(--ps-r-sm);
+}
+
+.photo-inspector {
+  position: relative;
+}
+
+.photo-inspector-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 10;
+  transition: background-color 120ms ease-out;
+}
+
+.photo-inspector-resizer:hover,
+.photo-inspector-resizer.dragging {
+  background: var(--ps-accent);
+}
+
+.photo-tabs {
+  position: relative;
+}
+
+.photo-tabs-indicator {
+  position: absolute;
+  left: 8px;
+  bottom: 2px;
+  width: calc((100% - 16px) / 3);
+  height: 2px;
+  background: var(--ps-accent);
+  border-radius: 2px;
+  pointer-events: none;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.photo-group summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+}
+
+.photo-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.photo-group-reset {
+  font-size: 11px;
+  min-height: 20px;
+  padding: 1px 6px;
+  color: var(--ps-muted);
+  border-radius: var(--ps-r-sm);
+}
+
+.photo-group-reset:hover:not(:disabled) {
+  color: var(--ps-text);
+  background: var(--ps-surface);
+}
+
+.photo-empty-card {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+  width: min(100% - 32px, 420px);
+  padding: 32px 28px 36px;
+  border-radius: var(--ps-r-md);
+  background: var(--ps-panel);
+  border: 1px solid var(--ps-border);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.photo-empty-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ps-text);
+}
+
+.photo-empty-card p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ps-muted);
+}
+
+.photo-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  position: relative;
+  z-index: 1;
+}
+
+.photo-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(6, 9, 14, 0.65);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.photo-dialog-card {
+  width: min(100%, 440px);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--ps-toolbar);
+  border: 1px solid var(--ps-border);
+  border-radius: var(--ps-r-md);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.65);
+}
+
+.photo-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.photo-dialog-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.photo-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.photo-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.photo-inline-row > * {
+  flex: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

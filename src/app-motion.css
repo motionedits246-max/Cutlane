@@ -1,0 +1,336 @@
+/* Whole-app animations, water transition, launch choreography & micro-motion (Steps 3 & 3b) */
+:root {
+  --cutlane-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* === Screen Transition Overlay (never blocks clicks) === */
+.cutlane-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Layered SVG Water Transition (~650ms total) */
+.cutlane-water-sheet {
+  position: absolute;
+  inset: -140px 0 0 0;
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+
+.cutlane-transition-water.phase-cover .cutlane-water-sheet {
+  animation: cutlane-water-rise 310ms var(--cutlane-ease) forwards;
+}
+
+.cutlane-transition-water.phase-reveal .cutlane-water-sheet {
+  animation: cutlane-water-drain 340ms var(--cutlane-ease) forwards;
+}
+
+.cutlane-wave {
+  position: absolute;
+  top: 0;
+  left: -15%;
+  width: 130%;
+  height: 150px;
+  display: block;
+}
+
+.cutlane-wave.wave-back {
+  fill: rgba(79, 140, 255, 0.45);
+  transform: translate3d(-4%, -18px, 0);
+  animation: cutlane-wave-sway-a 650ms ease-in-out infinite alternate;
+}
+
+.cutlane-wave.wave-mid {
+  fill: rgba(45, 196, 182, 0.72);
+  transform: translate3d(3%, -8px, 0);
+  animation: cutlane-wave-sway-b 560ms ease-in-out infinite alternate;
+}
+
+.cutlane-wave.wave-front {
+  fill: #1c5ed6;
+  transform: translate3d(0, 0, 0);
+}
+
+.cutlane-water-fill {
+  position: absolute;
+  top: 146px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, #1c5ed6 0%, #0f2c66 60%, #0d1629 100%);
+}
+
+@keyframes cutlane-water-rise {
+  from { transform: translate3d(0, 108%, 0); }
+  to { transform: translate3d(0, 0%, 0); }
+}
+
+@keyframes cutlane-water-drain {
+  from { transform: translate3d(0, 0%, 0); }
+  to { transform: translate3d(0, 112%, 0); }
+}
+
+@keyframes cutlane-wave-sway-a {
+  from { transform: translate3d(-4%, -18px, 0); }
+  to { transform: translate3d(4%, -14px, 0); }
+}
+
+@keyframes cutlane-wave-sway-b {
+  from { transform: translate3d(3%, -8px, 0); }
+  to { transform: translate3d(-4%, -4px, 0); }
+}
+
+/* Ripple transition */
+.cutlane-ripple-circle {
+  position: absolute;
+  left: var(--ripple-x, 50%);
+  top: var(--ripple-y, 50%);
+  width: 120vmax;
+  height: 120vmax;
+  margin-left: -60vmax;
+  margin-top: -60vmax;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(79, 140, 255, 0.92), rgba(20, 44, 96, 0.96));
+  will-change: transform, opacity;
+}
+
+.cutlane-transition-ripple.phase-cover .cutlane-ripple-circle {
+  animation: cutlane-ripple-in 260ms var(--cutlane-ease) forwards;
+}
+
+.cutlane-transition-ripple.phase-reveal .cutlane-ripple-circle {
+  animation: cutlane-ripple-out 280ms var(--cutlane-ease) forwards;
+}
+
+@keyframes cutlane-ripple-in {
+  from { transform: scale(0.02); opacity: 0.7; }
+  to { transform: scale(1.45); opacity: 1; }
+}
+
+@keyframes cutlane-ripple-out {
+  from { transform: scale(1.45); opacity: 1; }
+  to { transform: scale(1.65); opacity: 0; }
+}
+
+/* Slide transition */
+.cutlane-transition-slide {
+  background: linear-gradient(90deg, rgba(16, 22, 34, 0.96), rgba(28, 94, 214, 0.85));
+  will-change: transform, opacity;
+}
+
+.cutlane-transition-slide.phase-cover {
+  animation: cutlane-slide-in 170ms var(--cutlane-ease) forwards;
+}
+
+.cutlane-transition-slide.phase-reveal {
+  animation: cutlane-slide-out 180ms var(--cutlane-ease) forwards;
+}
+
+@keyframes cutlane-slide-in {
+  from { transform: translate3d(-100%, 0, 0); opacity: 0.85; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+
+@keyframes cutlane-slide-out {
+  from { transform: translate3d(0, 0, 0); opacity: 1; }
+  to { transform: translate3d(100%, 0, 0); opacity: 0; }
+}
+
+/* Fade transition */
+.cutlane-transition-fade {
+  background: rgba(14, 16, 21, 0.92);
+  will-change: opacity;
+}
+
+.cutlane-transition-fade.phase-cover {
+  animation: cutlane-fade-in 170ms var(--cutlane-ease) forwards;
+}
+
+.cutlane-transition-fade.phase-reveal {
+  animation: cutlane-fade-out 180ms var(--cutlane-ease) forwards;
+}
+
+@keyframes cutlane-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cutlane-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* === Piece-by-piece Launch Animation (<= 1.2s, skippable) === */
+.app.is-launching .home-header,
+.app.is-launching .home-brand,
+.app.is-launching .home-sidebar,
+.app.is-launching .home-create,
+.app.is-launching .home-hero,
+.app.is-launching .home-tool-card,
+.app.is-launching .home-project-card,
+.app.is-launching .project-bar {
+  animation: cutlane-launch-rise 420ms var(--cutlane-ease) both;
+}
+
+.app.is-launching .home-brand { animation-delay: 40ms; }
+.app.is-launching .home-header { animation-delay: 90ms; }
+.app.is-launching .home-sidebar { animation-delay: 140ms; }
+.app.is-launching .home-create { animation-delay: 190ms; }
+.app.is-launching .home-hero { animation-delay: 240ms; }
+.app.is-launching .home-tool-card:nth-child(1) { animation-delay: 280ms; }
+.app.is-launching .home-tool-card:nth-child(2) { animation-delay: 330ms; }
+.app.is-launching .home-tool-card:nth-child(3) { animation-delay: 380ms; }
+.app.is-launching .home-tool-card:nth-child(4) { animation-delay: 430ms; }
+.app.is-launching .home-project-card:nth-child(1) { animation-delay: 460ms; }
+.app.is-launching .home-project-card:nth-child(2) { animation-delay: 510ms; }
+.app.is-launching .home-project-card:nth-child(3) { animation-delay: 560ms; }
+.app.is-launching .home-project-card:nth-child(4) { animation-delay: 610ms; }
+
+@keyframes cutlane-launch-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* === Micro-motion on buttons, cards, dialogs & tabs (Motion Full) === */
+:root[data-motion="full"] button:not(:disabled):active {
+  transform: scale(0.96);
+  transition: transform 90ms var(--cutlane-ease);
+}
+
+:root[data-motion="full"] .home-tool-card,
+:root[data-motion="full"] .home-project-card,
+:root[data-motion="full"] .settings-card {
+  transition: transform 180ms var(--cutlane-ease), border-color 180ms var(--cutlane-ease), box-shadow 180ms var(--cutlane-ease);
+}
+
+:root[data-motion="full"] .home-tool-card:hover,
+:root[data-motion="full"] .home-project-card:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+:root[data-motion="full"] .settings-panel-body,
+:root[data-motion="full"] .photo-tab-panel {
+  animation: cutlane-tab-enter 180ms var(--cutlane-ease) both;
+}
+
+:root[data-motion="full"] .photo-tab-panel.dir-left {
+  animation: cutlane-tab-enter-left 180ms var(--cutlane-ease) both;
+}
+
+:root[data-motion="full"] .photo-tab-panel.dir-right {
+  animation: cutlane-tab-enter-right 180ms var(--cutlane-ease) both;
+}
+
+:root[data-motion="full"] .photo-options-content {
+  animation: cutlane-fade-in 120ms var(--cutlane-ease) both;
+}
+
+:root[data-motion="full"] .photo-popover,
+:root[data-motion="full"] .photo-export-popover,
+:root[data-motion="full"] .photo-dialog-card {
+  animation: cutlane-pop-in 150ms var(--cutlane-ease) both;
+}
+
+:root[data-motion="full"] .photo-layer-row {
+  animation: cutlane-layer-slide 180ms var(--cutlane-ease) both;
+}
+
+:root[data-motion="full"] .photo-status-error {
+  animation: cutlane-error-shake 280ms var(--cutlane-ease);
+}
+
+@keyframes cutlane-tab-enter {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cutlane-tab-enter-right {
+  from { opacity: 0; transform: translate3d(8px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cutlane-tab-enter-left {
+  from { opacity: 0; transform: translate3d(-8px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cutlane-pop-in {
+  from { opacity: 0; transform: scale(0.97) translate3d(0, -3px, 0); }
+  to { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
+}
+
+@keyframes cutlane-layer-slide {
+  from { opacity: 0; transform: translate3d(0, -6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cutlane-error-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-4px, 0, 0); }
+  50% { transform: translate3d(4px, 0, 0); }
+  75% { transform: translate3d(-2px, 0, 0); }
+}
+
+/* Gentle ambient water shimmer in empty state (paused when hidden/busy) */
+.photo-empty-wave {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: -4px;
+  height: 54px;
+  opacity: 0.22;
+  pointer-events: none;
+  fill: var(--ps-accent, #4f8cff);
+}
+
+:root[data-motion="full"] .photo-empty-wave {
+  animation: cutlane-empty-wave-drift 8s ease-in-out infinite alternate;
+}
+
+:root[data-ambient-paused="true"] .photo-empty-wave,
+:root[data-motion="subtle"] .photo-empty-wave,
+:root[data-motion="off"] .photo-empty-wave {
+  animation-play-state: paused;
+}
+
+@keyframes cutlane-empty-wave-drift {
+  from { transform: translate3d(-3%, 0, 0); }
+  to { transform: translate3d(3%, 4px, 0); }
+}
+
+/* Subtle mode: short fades only */
+:root[data-motion="subtle"] .photo-tab-panel,
+:root[data-motion="subtle"] .photo-popover,
+:root[data-motion="subtle"] .photo-export-popover,
+:root[data-motion="subtle"] .photo-dialog-card {
+  animation: cutlane-fade-in 120ms ease-out both;
+}
+
+/* Motion Off or OS prefers-reduced-motion: instant */
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) *,
+  :root:not([data-motion="full"]) *::before,
+  :root:not([data-motion="full"]) *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

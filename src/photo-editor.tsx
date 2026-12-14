@@ -7,6 +7,7 @@ import {
   X, ZoomIn,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { makeBrushCursor } from "./cursor-themes";
 import { desktop, openPhotoProject, savePhoto, savePhotoProject } from "./desktop";
 import {
   base64ToBytes, blendModeLabels, clampNum, computeHistogram, createBlankDocument,
@@ -158,6 +159,10 @@ export function PhotoEditor({
   const [histogram, setHistogram] = useState<HistogramData>();
   const [cursorInfo, setCursorInfo] = useState<{ x: number; y: number; hex?: string }>();
   const [exportOpen, setExportOpen] = useState(false);
+  const [openMenuOpen, setOpenMenuOpen] = useState(false);
+  const [inspectorWidth, setInspectorWidth] = useState(296);
+  const [resizingInspector, setResizingInspector] = useState(false);
+  const [tabDir, setTabDir] = useState<"left" | "right">("right");
   const [exportFormat, setExportFormat] = useState<ExportFormat>("image/png");
   const [exportQuality, setExportQuality] = useState(92);
   const [renamingId, setRenamingId] = useState<string>();
@@ -769,8 +774,55 @@ export function PhotoEditor({
     }
   }
 
+  const tabOrder: RightTab[] = ["adjust", "layers", "history"];
+  const activeTabIndex = tabOrder.indexOf(rightTab);
+  function switchRightTab(next: RightTab) {
+    if (next === rightTab) return;
+    setTabDir(tabOrder.indexOf(next) > tabOrder.indexOf(rightTab) ? "right" : "left");
+    setRightTab(next);
+  }
+
+  function startInspectorResize(event: PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startW = inspectorWidth;
+    setResizingInspector(true);
+    const onMove = (e: globalThis.PointerEvent) => {
+      const delta = startX - e.clientX;
+      setInspectorWidth(clampNum(Math.round(startW + delta), 260, 380));
+    };
+    const onUp = () => {
+      setResizingInspector(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function resetAdjustmentKeys(keys: (keyof PhotoAdjustments)[], label: string) {
+    if (!doc) return;
+    const next = { ...doc.adjustments };
+    for (const k of keys) {
+      (next as Record<string, unknown>)[k] = neutralAdjustments[k];
+    }
+    commitDoc({ ...doc, adjustments: next }, `Reset ${label}`);
+  }
+
+  const stageBrushCursor = useMemo(() => {
+    if (tool === "brush" || tool === "eraser") {
+      return makeBrushCursor(brushSize * zoom, tool === "eraser" ? "#ff9b9b" : fgColor);
+    }
+    return undefined;
+  }, [tool, brushSize, zoom, fgColor]);
+
   return (
-    <section className="photo-workspace" aria-label="Photo editor">
+    <section
+      className="photo-workspace"
+      aria-label="Photo editor"
+      style={{ ["--ps-inspector-width" as string]: `${inspectorWidth}px` }}
+      data-busy={busy ? "true" : undefined}
+    >
       <input
         type="file"
         accept="image/*,.clphoto"
@@ -794,21 +846,32 @@ export function PhotoEditor({
         }}
       />
 
-      {/* Top Studio Header & Contextual Tool Options */}
+      {/* Top Studio Header Bar — 3 clean groups (Step 2) */}
       <header className="photo-bar">
+        {/* Left: Home, File Name, Unsaved Dot */}
         <div className="photo-bar-group">
-          <button className="subtle" type="button" onClick={handleGoHome}>
+          <button
+            className="subtle"
+            type="button"
+            title="Back to Home"
+            onClick={handleGoHome}
+          >
             <ArrowLeft size={15} /> Home
           </button>
-          <strong className="photo-doc-title">
-            {doc ? `${doc.name}${isDirty ? " •" : ""}` : "Photo Studio"}
-          </strong>
-          <div className="photo-bar-sep" aria-hidden="true" />
+          <span className="photo-bar-sep" aria-hidden="true" />
+          <span className="photo-doc-title" title={doc?.name ?? "Cutlane Photo Studio"}>
+            {doc ? doc.name : "Cutlane Photo Studio"}
+          </span>
+          {isDirty && <span className="photo-dirty-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
+        </div>
+
+        {/* Middle: Undo, Redo, Zoom, Compare */}
+        <div className="photo-bar-center">
           <button
-            type="button"
             className="icon-button"
-            title="Undo (Ctrl+Z)"
+            type="button"
             aria-label="Undo"
+            title="Undo (Ctrl+Z)"
             disabled={!canUndo}
             onClick={() => {
               setLiveDoc(undefined);
@@ -818,10 +881,10 @@ export function PhotoEditor({
             <Undo2 size={15} />
           </button>
           <button
-            type="button"
             className="icon-button"
-            title="Redo (Ctrl+Shift+Z)"
+            type="button"
             aria-label="Redo"
+            title="Redo (Ctrl+Y)"
             disabled={!canRedo}
             onClick={() => {
               setLiveDoc(undefined);
@@ -830,10 +893,166 @@ export function PhotoEditor({
           >
             <Redo2 size={15} />
           </button>
+          <div className="photo-zoom-group" role="group" aria-label="Canvas zoom">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Zoom out"
+              disabled={!doc}
+              onClick={() => setZoom((z) => clampNum(z / 1.25, 0.25, 4))}
+            >
+              <Minus size={14} />
+            </button>
+            <button
+              type="button"
+              className="subtle photo-zoom-readout"
+              title="Reset zoom & pan (Ctrl+0)"
+              disabled={!doc}
+              onClick={() => {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+              }}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Zoom in"
+              disabled={!doc}
+              onClick={() => setZoom((z) => clampNum(z * 1.25, 0.25, 4))}
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+          <button
+            type="button"
+            className={`subtle${compare ? " on" : ""}`}
+            aria-pressed={compare}
+            disabled={!doc?.baseImage}
+            title="Toggle before/after split (\)"
+            onClick={() => setCompare((c) => !c)}
+          >
+            <Columns2 size={15} /> Compare
+          </button>
         </div>
 
-        {/* Contextual Tool Options */}
-        <div className="photo-tool-options" role="region" aria-label="Active tool options">
+        {/* Right: New, single Open menu, Save, primary Export */}
+        <div className="photo-bar-group">
+          <button
+            className="subtle"
+            type="button"
+            title="New blank canvas"
+            onClick={newBlankCanvas}
+          >
+            <FilePlus2 size={15} /> New
+          </button>
+          <div className="photo-open-wrap">
+            <button
+              className="subtle"
+              type="button"
+              disabled={busy}
+              aria-expanded={openMenuOpen}
+              title="Open image or .clphoto project"
+              onClick={() => {
+                setExportOpen(false);
+                setOpenMenuOpen((o) => !o);
+              }}
+            >
+              <FolderOpen size={15} /> Open <ChevronDown size={13} />
+            </button>
+            {openMenuOpen && (
+              <div className="photo-popover" role="menu" aria-label="Open menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="subtle"
+                  onClick={() => {
+                    setOpenMenuOpen(false);
+                    handleOpenFile();
+                  }}
+                >
+                  <ImagePlus size={14} /> Open image (PNG / JPEG / WebP)
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="subtle"
+                  onClick={() => {
+                    setOpenMenuOpen(false);
+                    void handleOpenProject();
+                  }}
+                >
+                  <FolderOpen size={14} /> Open .clphoto project
+                </button>
+              </div>
+            )}
+          </div>
+          <button
+            className="subtle"
+            type="button"
+            disabled={!doc || busy}
+            title="Save photo project (.clphoto) (Ctrl+S)"
+            onClick={() => void saveProject()}
+          >
+            <Save size={15} /> Save
+          </button>
+          <div className="photo-export-wrap">
+            <button
+              className="primary"
+              type="button"
+              disabled={!doc || busy}
+              aria-expanded={exportOpen}
+              onClick={() => {
+                setOpenMenuOpen(false);
+                setExportOpen((o) => !o);
+              }}
+            >
+              <Download size={15} /> Export
+            </button>
+            {exportOpen && doc && (
+              <div className="photo-export-popover" role="dialog" aria-label="Export photo">
+                <label className="field">
+                  <span>Format</span>
+                  <Select
+                    aria-label="Export format"
+                    value={exportFormat}
+                    onChange={(v) => setExportFormat(v as ExportFormat)}
+                  >
+                    <option value="image/png">PNG (Lossless + Alpha)</option>
+                    <option value="image/jpeg">JPEG (Compact)</option>
+                    <option value="image/webp">WebP (Modern Web)</option>
+                  </Select>
+                </label>
+                {exportFormat !== "image/png" && (
+                  <label className="photo-adjustment">
+                    <span>
+                      Quality<output>{exportQuality}%</output>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="Export quality"
+                      min={40}
+                      max={100}
+                      value={exportQuality}
+                      onChange={(e) => setExportQuality(+e.currentTarget.value)}
+                    />
+                  </label>
+                )}
+                <button type="button" className="primary wide" onClick={() => void exportImage()}>
+                  <Download size={14} /> Save {exportFormat.split("/")[1].toUpperCase()}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Dedicated Active Tool Options Bar (Step 2) */}
+      <div className="photo-options-bar" role="region" aria-label="Active tool options">
+        <div className="photo-options-content" key={tool}>
+          <span className="photo-options-label">{tools.find((t) => t.id === tool)?.label ?? tool}</span>
+
           {(tool === "brush" || tool === "eraser") && (
             <>
               <label className="photo-opt">
@@ -966,152 +1185,28 @@ export function PhotoEditor({
               </label>
             </>
           )}
+        
         </div>
-
-        {/* Right Header Actions: Zoom, Compare, Open, Export */}
-        <div className="photo-bar-group">
-          <div className="photo-zoom-group" role="group" aria-label="Canvas zoom">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Zoom out"
-              disabled={!doc}
-              onClick={() => setZoom((z) => clampNum(z / 1.25, 0.25, 4))}
-            >
-              <Minus size={14} />
-            </button>
-            <button
-              type="button"
-              className="subtle photo-zoom-readout"
-              title="Reset zoom & pan (Ctrl+0)"
-              disabled={!doc}
-              onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Zoom in"
-              disabled={!doc}
-              onClick={() => setZoom((z) => clampNum(z * 1.25, 0.25, 4))}
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-          <button
-            type="button"
-            className={`subtle${compare ? " on" : ""}`}
-            aria-pressed={compare}
-            disabled={!doc?.baseImage}
-            title="Toggle before/after split (\)"
-            onClick={() => setCompare((c) => !c)}
-          >
-            <Columns2 size={15} /> Compare
-          </button>
-          <button
-            className="subtle"
-            type="button"
-            title="New blank canvas"
-            onClick={newBlankCanvas}
-          >
-            <FilePlus2 size={15} /> New canvas
-          </button>
-          <button
-            className="subtle"
-            type="button"
-            title="Open image or .clphoto project"
-            onClick={handleOpenFile}
-          >
-            <ImagePlus size={15} /> Open
-          </button>
-          {desktop && (
-            <button
-              className="subtle"
-              type="button"
-              disabled={busy}
-              title="Open .clphoto project"
-              onClick={() => void handleOpenProject()}
-            >
-              <FolderOpen size={15} /> Open project
-            </button>
-          )}
-          <button
-            className="subtle"
-            type="button"
-            disabled={!doc || busy}
-            title="Save photo project (.clphoto) (Ctrl+S)"
-            onClick={() => void saveProject()}
-          >
-            <Save size={15} /> Save
-          </button>
-          <div className="photo-export-wrap">
-            <button
-              className="primary"
-              type="button"
-              disabled={!doc || busy}
-              aria-expanded={exportOpen}
-              onClick={() => setExportOpen((o) => !o)}
-            >
-              <Download size={15} /> Export
-            </button>
-            {exportOpen && doc && (
-              <div className="photo-export-popover" role="dialog" aria-label="Export photo">
-                <label className="field">
-                  <span>Format</span>
-                  <Select
-                    aria-label="Export format"
-                    value={exportFormat}
-                    onChange={(v) => setExportFormat(v as ExportFormat)}
-                  >
-                    <option value="image/png">PNG (Lossless + Alpha)</option>
-                    <option value="image/jpeg">JPEG (Compact)</option>
-                    <option value="image/webp">WebP (Modern Web)</option>
-                  </Select>
-                </label>
-                {exportFormat !== "image/png" && (
-                  <label className="photo-adjustment">
-                    <span>
-                      Quality<output>{exportQuality}%</output>
-                    </span>
-                    <input
-                      type="range"
-                      aria-label="Export quality"
-                      min={40}
-                      max={100}
-                      value={exportQuality}
-                      onChange={(e) => setExportQuality(+e.currentTarget.value)}
-                    />
-                  </label>
-                )}
-                <button type="button" className="primary wide" onClick={() => void exportImage()}>
-                  <Download size={14} /> Save {exportFormat.split("/")[1].toUpperCase()}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+      </div>
 
       {/* Main 3-Column Studio Body */}
       <div className="photo-body">
         {/* Left Vertical Photoshop Tool Rail */}
         <nav className="photo-tool-rail" aria-label="Photo tools">
-          {tools.map(({ id, label, key, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className={`photo-tool-btn${tool === id ? " active" : ""}`}
-              aria-label={`${label} (${key})`}
-              aria-pressed={tool === id}
-              title={`${label} (${key})`}
-              onClick={() => setTool(id)}
-            >
-              <Icon size={17} />
-            </button>
+          {tools.map(({ id, label, key, icon: Icon }, idx) => (
+            <span key={id} style={{ display: "contents" }}>
+              {(idx === 3 || idx === 6) && <span className="photo-rail-sep" aria-hidden="true" />}
+              <button
+                type="button"
+                className={`photo-tool-btn${tool === id ? " active" : ""}`}
+                aria-label={`${label} (${key})`}
+                aria-pressed={tool === id}
+                title={`${label} (${key})`}
+                onClick={() => setTool(id)}
+              >
+                <Icon size={17} />
+              </button>
+            </span>
           ))}
           <div className="photo-rail-sep" aria-hidden="true" />
           <label className="photo-color-well" title="Foreground color">
@@ -1140,6 +1235,7 @@ export function PhotoEditor({
         {/* Center Checkerboard Viewport */}
         <div
           className={`photo-stage tool-${tool}`}
+          style={stageBrushCursor ? { cursor: stageBrushCursor } : undefined}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => {
             event.preventDefault();
@@ -1203,31 +1299,44 @@ export function PhotoEditor({
               )}
             </div>
           ) : (
-            <div className="photo-empty">
-              <button type="button" className="photo-import" onClick={handleOpenFile}>
-                <ImagePlus size={28} />
-                <strong>Open an image or project</strong>
-                <span>Drag & drop or browse JPEG, PNG, WebP, or .clphoto</span>
-              </button>
-              {desktop && (
-                <button
-                  type="button"
-                  className="subtle photo-blank-btn"
-                  disabled={busy}
-                  onClick={() => void handleOpenProject()}
-                >
-                  <FolderOpen size={16} /> Open .clphoto project
+            <div className="photo-empty-card">
+              <ImagePlus size={30} color="var(--ps-accent)" />
+              <h2>Start editing a photo</h2>
+              <p>Drop a PNG, JPEG, WebP, or .clphoto file anywhere on the canvas, or pick an option below.</p>
+              <div className="photo-empty-actions">
+                <button type="button" className="primary" onClick={handleOpenFile}>
+                  <ImagePlus size={15} /> Open image or project
                 </button>
-              )}
-              <button type="button" className="subtle photo-blank-btn" onClick={newBlankCanvas}>
-                <FilePlus2 size={16} /> New blank canvas (1600 × 1000)
-              </button>
+                {desktop && (
+                  <button
+                    type="button"
+                    className="subtle"
+                    disabled={busy}
+                    onClick={() => void handleOpenProject()}
+                  >
+                    <FolderOpen size={15} /> Open .clphoto
+                  </button>
+                )}
+                <button type="button" className="subtle" onClick={newBlankCanvas}>
+                  <FilePlus2 size={15} /> New canvas
+                </button>
+              </div>
+              <svg className="photo-empty-wave" viewBox="0 0 600 60" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0,28 C120,54 240,4 360,30 C460,50 540,14 600,26 L600,60 L0,60 Z" />
+              </svg>
             </div>
           )}
         </div>
 
-        {/* Right Docked Studio Inspector */}
+        {/* Right Docked Studio Inspector (Resizable 260-380px) */}
         <aside className="photo-inspector" aria-label="Photo inspector">
+          <div
+            className={`photo-inspector-resizer${resizingInspector ? " dragging" : ""}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize inspector"
+            onPointerDown={startInspectorResize}
+          />
           <HistogramChart data={doc ? histogram : undefined} />
           <div className="photo-tabs" role="tablist" aria-label="Inspector panels">
             <button
@@ -1235,7 +1344,7 @@ export function PhotoEditor({
               role="tab"
               aria-selected={rightTab === "adjust"}
               className={rightTab === "adjust" ? "active" : ""}
-              onClick={() => setRightTab("adjust")}
+              onClick={() => switchRightTab("adjust")}
             >
               <SlidersHorizontal size={14} /> Adjust
             </button>
@@ -1244,7 +1353,7 @@ export function PhotoEditor({
               role="tab"
               aria-selected={rightTab === "layers"}
               className={rightTab === "layers" ? "active" : ""}
-              onClick={() => setRightTab("layers")}
+              onClick={() => switchRightTab("layers")}
             >
               <Layers size={14} /> Layers {doc ? `(${doc.layers.length})` : ""}
             </button>
@@ -1253,13 +1362,19 @@ export function PhotoEditor({
               role="tab"
               aria-selected={rightTab === "history"}
               className={rightTab === "history" ? "active" : ""}
-              onClick={() => setRightTab("history")}
+              onClick={() => switchRightTab("history")}
             >
               <History size={14} /> History
             </button>
+            <span
+              className="photo-tabs-indicator"
+              aria-hidden="true"
+              style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
+            />
           </div>
 
           <div className="photo-inspector-scroll">
+            <div key={rightTab} className={`photo-tab-panel dir-${tabDir}`}>
             {rightTab === "adjust" && (
               <fieldset disabled={!doc || busy}>
                 <div className="photo-section-label">Looks & Presets</div>
@@ -1283,7 +1398,21 @@ export function PhotoEditor({
                 </div>
 
                 <details open className="photo-group">
-                  <summary>Light</summary>
+                  <summary>
+                    <span>Light</span>
+                    <button
+                      type="button"
+                      className="subtle photo-group-reset"
+                      disabled={!doc}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        resetAdjustmentKeys(["exposure", "contrast", "highlights", "shadows", "whites", "blacks"], "Light");
+                      }}
+                    >
+                      Reset
+                    </button>
+                  </summary>
                   {lightSliders.map(({ id, label, min, max }) => (
                     <label className="photo-adjustment" key={id}>
                       <span>
@@ -1297,6 +1426,7 @@ export function PhotoEditor({
                         max={max}
                         value={doc ? (doc.adjustments[id] as number) : 0}
                         onChange={(e) => patchAdjustments({ [id]: +e.currentTarget.value })}
+                        onDoubleClick={() => doc && commitDoc({ ...doc, adjustments: { ...doc.adjustments, [id]: neutralAdjustments[id] } }, `Reset ${label}`)}
                         onPointerUp={() => commitLiveIfNeeded(`Adjust ${label}`)}
                         onKeyUp={() => commitLiveIfNeeded(`Adjust ${label}`)}
                       />
@@ -1305,7 +1435,21 @@ export function PhotoEditor({
                 </details>
 
                 <details open className="photo-group">
-                  <summary>Color</summary>
+                  <summary>
+                    <span>Color</span>
+                    <button
+                      type="button"
+                      className="subtle photo-group-reset"
+                      disabled={!doc}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        resetAdjustmentKeys(["warmth", "tint", "vibrance", "saturation", "hue"], "Color");
+                      }}
+                    >
+                      Reset
+                    </button>
+                  </summary>
                   {colorSliders.map(({ id, label, min, max }) => (
                     <label className="photo-adjustment" key={id}>
                       <span>
@@ -1319,6 +1463,7 @@ export function PhotoEditor({
                         max={max}
                         value={doc ? (doc.adjustments[id] as number) : 0}
                         onChange={(e) => patchAdjustments({ [id]: +e.currentTarget.value })}
+                        onDoubleClick={() => doc && commitDoc({ ...doc, adjustments: { ...doc.adjustments, [id]: neutralAdjustments[id] } }, `Reset ${label}`)}
                         onPointerUp={() => commitLiveIfNeeded(`Adjust ${label}`)}
                         onKeyUp={() => commitLiveIfNeeded(`Adjust ${label}`)}
                       />
@@ -1341,6 +1486,7 @@ export function PhotoEditor({
                         max={max}
                         value={doc ? (doc.adjustments[id] as number) : 0}
                         onChange={(e) => patchAdjustments({ [id]: +e.currentTarget.value })}
+                        onDoubleClick={() => doc && commitDoc({ ...doc, adjustments: { ...doc.adjustments, [id]: neutralAdjustments[id] } }, `Reset ${label}`)}
                         onPointerUp={() => commitLiveIfNeeded(`Adjust ${label}`)}
                         onKeyUp={() => commitLiveIfNeeded(`Adjust ${label}`)}
                       />
@@ -1692,6 +1838,7 @@ export function PhotoEditor({
                 {!history && <p className="minor-copy">Open an image or create a canvas to record edit history.</p>}
               </div>
             )}
+            </div>
           </div>
         </aside>
       </div>

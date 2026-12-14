@@ -256,7 +256,7 @@ try {
   assert.ok(colsMatch, ".photo-body must declare grid-template-columns");
   assert.match(
     colsMatch[1].trim(),
-    /^48px\s+minmax\(0,\s*1fr\)\s+\S+$/,
+    /^48px\s+minmax\(0,\s*1fr\)\s+(?:var\([^)]+\)|\S+)$/,
     `Expected 3-column Photo Studio layout (48px rail, flexible canvas, right inspector); got: ${colsMatch[1].trim()}`,
   );
 

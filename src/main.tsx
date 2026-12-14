@@ -368,6 +368,24 @@ import { WindowCaptionControls } from "./window-chrome";
 import { ColorClipsPanel, ColorLooksPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
+import "./app-motion.css";
+import "./cursor-themes.css";
+import {
+  applyMotionSettings,
+  loadMotionSettings,
+  saveMotionSettings,
+  ScreenTransitionOverlay,
+  useLaunchAnimation,
+  usePauseAmbientMotion,
+  useScreenTransition,
+  type MotionSettings,
+} from "./app-motion";
+import {
+  applyCursorSettings,
+  loadCursorSettings,
+  saveCursorSettings,
+  type CursorSettings,
+} from "./cursor-themes";
 import { AppUpdatePrompt, AppUpdateSettings, useAppUpdates } from "./app-updates";
 import { MissingMediaOpenDialog, type PendingProjectOpen } from "./missing-media-dialog";
 import "./styles.css";
@@ -2025,6 +2043,12 @@ function App() {
   const [favoriteCut, setFavoriteCut] = useState(0);
   const [busy, setBusy] = useState("");
   const [interfaceScale, setInterfaceScale] = useState(() => savedPreference("cutlane.interface-scale", 100, 80, 130));
+  const [motionSettings, setMotionSettings] = useState<MotionSettings>(() => loadMotionSettings());
+  const [cursorSettings, setCursorSettings] = useState<CursorSettings>(() => loadCursorSettings());
+  const { transition: screenTransition, runTransition } = useScreenTransition(motionSettings);
+  const isLaunching = useLaunchAnimation(motionSettings.level);
+  useEffect(() => { applyMotionSettings(motionSettings); saveMotionSettings(motionSettings); }, [motionSettings]);
+  useEffect(() => { applyCursorSettings(cursorSettings); saveCursorSettings(cursorSettings); }, [cursorSettings]);
   const [highContrast, setHighContrast] = useState(() => localStorage.getItem("cutlane.high-contrast") === "true");
   useEffect(() => {
     document.documentElement.dataset.contrast = highContrast ? "high" : "standard";
@@ -2437,6 +2461,7 @@ function App() {
   const activeWorkspace = useRef({ home, installingUpdate: false, photoMode: false, returnHome: () => {} });
   const photoCloseHandler = useRef<(() => void) | null>(null);
   const activeJob = jobs.some((job) => job.state === "running");
+  usePauseAmbientMotion(playing || Boolean(busy) || activeJob);
   const currentJob = jobs.find((job) => job.state === "running");
   const [cacheBytes, setCacheBytes] = useState<number>();
   useEffect(() => {
@@ -3452,12 +3477,13 @@ function App() {
     });
   }
   function launchTool(tool: HomeTool) {
-    setHome(false);
-    setMode(tool === "Photo" || tool === "Color" ? tool : "Edit");
-
-    setPanel(tool === "Color" ? "Color" : tool === "Cutout" ? "Cutout" : "Video");
-    setTab(tool === "Motion" ? "Animations" : "Media");
-    setQuery("");
+    runTransition(() => {
+      setHome(false);
+      setMode(tool === "Photo" || tool === "Color" ? tool : "Edit");
+      setPanel(tool === "Color" ? "Color" : tool === "Cutout" ? "Cutout" : "Video");
+      setTab(tool === "Motion" ? "Animations" : "Media");
+      setQuery("");
+    });
   }
   function returnHome() {
     transitionPreviewEnd.current = null;
@@ -3468,13 +3494,16 @@ function App() {
       window.clearTimeout(backupTimer.current);
       backupTimer.current = undefined;
     }
-    setHome(true);
-    setPlaying(false);
-    setDialog(null);
-    setFileMenu(false);
-    setTrackMenu(false);
-    setContext(undefined);
-    if (mode === "Photo") setMode("Edit");
+    const leavingPhoto = mode === "Photo";
+    runTransition(() => {
+      setHome(true);
+      setPlaying(false);
+      setDialog(null);
+      setFileMenu(false);
+      setTrackMenu(false);
+      setContext(undefined);
+      if (leavingPhoto) setMode("Edit");
+    });
     if (dirty && mode !== "Photo" && suppressBackupHistory.current !== history) {
       const slotId = activeDraftId.current;
       const epoch = projectEpoch.current;
@@ -7825,7 +7854,7 @@ function App() {
 
   return (
     <main
-      className={`app ${home ? "home-mode" : ""} ${mode === "Color" ? "grading-mode" : ""} ${mode === "Photo" && !home ? "photo-mode" : ""} ${timelineMaximized ? "timeline-maximized" : ""} ${timelineCollapsed ? "timeline-collapsed" : ""} ${timelineFloated ? "timeline-floated" : ""}`}
+      className={`app ${isLaunching ? "is-launching" : ""} ${home ? "home-mode" : ""} ${mode === "Color" ? "grading-mode" : ""} ${mode === "Photo" && !home ? "photo-mode" : ""} ${timelineMaximized ? "timeline-maximized" : ""} ${timelineCollapsed ? "timeline-collapsed" : ""} ${timelineFloated ? "timeline-floated" : ""}`}
       onContextMenu={(event) => event.preventDefault()}
       style={
         { "--timeline-height": `${timelineHeight}vh` } as React.CSSProperties
@@ -10369,6 +10398,10 @@ function App() {
                   setInterfaceScale={setInterfaceScale}
                   highContrast={highContrast}
                   setHighContrast={setHighContrast}
+                  motionSettings={motionSettings}
+                  onChangeMotionSettings={setMotionSettings}
+                  cursorSettings={cursorSettings}
+                  onChangeCursorSettings={setCursorSettings}
                   autoProxy={autoProxy}
                   onToggleAutoProxy={(enabled) => {
                     setAutoProxy(enabled);
@@ -11879,6 +11912,7 @@ function App() {
           </section>
         </div>
       )}
+      <ScreenTransitionOverlay transition={screenTransition} />
     </main>
   );
 }
