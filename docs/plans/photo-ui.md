@@ -1,4 +1,4 @@
-# Photo Studio UI, motion and cursor plan
+# UI, motion and cursor plan
 
 Written by Claude for Gemini. **Do this before the 60-feature list.**
 
@@ -41,6 +41,45 @@ The owner rejected the 0.29.0 Photo Studio screen. It must be clean, easy for a 
 - Easing `cubic-bezier(.2,.8,.2,1)`. Animate only `transform` and `opacity` where possible, for small PCs.
 - Never animate the canvas while painting, dragging or moving a slider. Never make the user wait for an animation.
 - Turn motion off under `prefers-reduced-motion`, and add **Settings > Appearance > Animations: on/off**.
+
+## Step 3b: screen transitions, launch and motion graphics (whole app)
+
+The owner wants much more motion. Same pull-request rules as above; one PR per part.
+
+**A. Water transition between Home, Photo and Video**
+- A wave in the app's accent colour rises over the workspace, the screen changes while it is covered, then the water drains away and reveals the new screen.
+- 2-3 layered SVG wave shapes moving with `transform`, so it stays smooth without video or WebGL. About 650ms in total.
+- Used for Home to Photo, Home to Video, and back.
+- The new screen loads while covered. If loading takes longer, hold the covered state with a small moving wave. Never flash a blank screen.
+- Ask about unsaved photo changes **before** the wave starts. Cancel means no animation.
+
+**B. Panel and tab switching**
+- Panels (media, presets, inspector, Color tabs, Photo tabs, Settings pages): content slides in from the side of the chosen tab while the old one fades out, with a sliding indicator. About 220ms.
+- Panel open and close: slide and fade. Dialogs: rise and fade, background dims.
+- A second style, "ripple" (a circle growing from the clicked button), for dialogs and tool switches.
+
+**C. Launch animation**
+- The app builds itself: logo draws in, then top bar, sidebar, the **New project** button, the cards and recent projects fade and rise one after another (40-60ms apart).
+- About 1.2s at most. Any click or key skips it. Don't delay startup to show it.
+- Only on app launch, not every return to Home (Home gets a shorter 300ms version).
+
+**D. Small motion graphics**
+- Cards lift on hover; buttons ripple on click; icons move on hover (folder opens, plus turns).
+- Gentle moving water in the Home header and in empty states.
+- Animated progress for export, captions and downloads; a drawn check mark on success; a small shake on errors.
+- Numbers and sliders glide when a preset changes them.
+
+**E. Settings > Appearance**
+- **Motion: Full / Subtle / Off.** Subtle = short fades only. Off = instant.
+- **Transition style: Water / Ripple / Slide / Fade.**
+- Follow `prefers-reduced-motion` by default.
+
+**Limits**
+- Smooth on a small PC: `transform` and `opacity` only, no new heavy library.
+- Pause looping animations when the window is hidden, and during playback, export and painting.
+- Animations never block clicks or shortcuts, and never touch the video preview, photo canvas or exported files.
+
+**Accept when:** a screen recording of launch, each screen switch and each panel switch is attached to the PR; Motion Off gives no animation; 20 quick switches in a row leave no stuck overlay.
 
 ## Step 4: custom mouse pointer with themes (whole app)
 
