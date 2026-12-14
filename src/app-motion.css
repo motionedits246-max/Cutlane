@@ -334,3 +334,175 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Enhanced piece-by-piece launch build (clearly visible staggered assembly) */
+.app.is-launching > header,
+.app.is-launching .window-titlebar,
+.app.is-launching .photo-bar {
+  animation: ct-piece-down 420ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+.app.is-launching .dash-nav,
+.app.is-launching .photo-tool-rail,
+.app.is-launching .sidebar {
+  animation: ct-piece-left 480ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+}
+
+.app.is-launching .dash-main,
+.app.is-launching .photo-stage,
+.app.is-launching .stage {
+  animation: ct-piece-bloom 520ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
+}
+
+.app.is-launching .photo-inspector,
+.app.is-launching .inspector,
+.app.is-launching .dash-grid > *:nth-child(odd) {
+  animation: ct-piece-right 500ms cubic-bezier(0.22, 1, 0.36, 1) 380ms both;
+}
+
+.app.is-launching .dash-grid > *:nth-child(even),
+.app.is-launching .photo-status {
+  animation: ct-piece-up 460ms cubic-bezier(0.22, 1, 0.36, 1) 500ms both;
+}
+
+@keyframes ct-piece-down {
+  from { opacity: 0; transform: translateY(-22px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ct-piece-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ct-piece-left {
+  from { opacity: 0; transform: translateX(-26px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes ct-piece-right {
+  from { opacity: 0; transform: translateX(26px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes ct-piece-bloom {
+  from { opacity: 0; transform: scale(0.95) translateY(14px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* Custom Cutlane Alert Bars & Confirmation Modals */
+.cutlane-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(7, 10, 16, 0.68);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.cutlane-modal-card {
+  width: min(420px, 94vw);
+  background: #141820;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 16px;
+  color: #eef2f6;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cutlane-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cutlane-modal-head h3 {
+  margin: 0;
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cutlane-modal-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(79, 140, 255, 0.16);
+  color: #4f8cff;
+}
+
+.cutlane-modal-icon.danger {
+  background: rgba(244, 93, 109, 0.16);
+  color: #f45d6d;
+}
+
+.cutlane-modal-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #b6c0cf;
+}
+
+.cutlane-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.cutlane-btn-danger {
+  background: #e54858;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cutlane-alert-bar {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(18, 22, 30, 0.96);
+  border: 1px solid rgba(79, 140, 255, 0.45);
+  color: #eef2f6;
+  font-size: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  max-width: min(560px, 92vw);
+}
+
+.cutlane-alert-bar.tone-warning {
+  border-color: rgba(245, 176, 65, 0.55);
+}
+
+.cutlane-alert-bar.tone-error {
+  border-color: rgba(244, 93, 109, 0.6);
+}
+
+.cutlane-alert-bar.tone-success {
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+.cutlane-alert-text {
+  flex: 1;
+}
+
+.cutlane-alert-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+}

@@ -1007,6 +1007,192 @@
   margin-left: 14px;
 }
 
+
+/* Active Tool Indicator Pill (Owner Fix #3) */
+.photo-active-tool-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(79, 140, 255, 0.16);
+  border: 1px solid rgba(79, 140, 255, 0.45);
+  color: var(--ps-text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.photo-active-tool-pill kbd {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #cfe0ff;
+}
+
+/* PF22: On-Canvas Freeform Crop Handles */
+.photo-free-crop-box {
+  position: absolute;
+  z-index: 10;
+  border: 1.5px solid #4f8cff;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+  cursor: move;
+}
+
+.photo-crop-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: #ffffff;
+  border: 2px solid #4f8cff;
+  z-index: 12;
+}
+.photo-crop-handle.nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.photo-crop-handle.ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.photo-crop-handle.sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.photo-crop-handle.se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+
+/* PF30: On-Canvas Move / Scale / Rotate Transform Box */
+.photo-transform-box {
+  position: absolute;
+  width: 140px;
+  height: 92px;
+  border: 1.5px dashed #38bdf8;
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.photo-transform-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #38bdf8;
+  pointer-events: auto;
+  cursor: nwse-resize;
+}
+.photo-transform-handle.nw { top: -5px; left: -5px; }
+.photo-transform-handle.ne { top: -5px; right: -5px; cursor: nesw-resize; }
+.photo-transform-handle.sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
+.photo-transform-handle.se { bottom: -5px; right: -5px; }
+
+.photo-transform-rotate {
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2px solid #0e1218;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.photo-transform-del {
+  position: absolute;
+  top: -26px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #e54858;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  padding: 0;
+}
+
+/* Inline on-canvas text editor */
+.photo-inline-canvas-text {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 15;
+  min-width: 160px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1.5px solid #4f8cff;
+  background: rgba(14, 18, 24, 0.92);
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* Claude #6: Prevent Font & Align dropdown text truncation */
+.photo-stacked-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.photo-stacked-fields .field {
+  width: 100%;
+  min-width: 0;
+}
+
+/* 30 Photo Motion Graphics drawer */
+.photo-graphics-drawer {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--ps-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.photo-graphics-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.photo-preset-chip.active {
+  background: rgba(79, 140, 255, 0.25);
+  border-color: #4f8cff;
+}
+
+.photo-graphics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.photo-graphic-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--ps-border);
+  color: var(--ps-text);
+  font-size: 11px;
+  text-align: left;
+}
+
+.photo-graphic-card:hover {
+  border-color: #4f8cff;
+  background: rgba(79, 140, 255, 0.12);
+}
+
+.photo-graphic-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .photo-workspace * {
     transition: none !important;

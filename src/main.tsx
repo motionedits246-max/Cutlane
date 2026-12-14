@@ -359,6 +359,7 @@ import {
 } from "./mask";
 import { Viewer, type ViewerGuide, type ViewerBackground, type ViewerZoom } from "./viewer";
 import { PhotoEditor } from "./photo-editor";
+import { VIDEO_MOTION_GRAPHICS, type VideoMotionGraphicPreset } from "./motion-graphics-catalog";
 import { CutoutPanel } from "./cutout-panel";
 import { PluginManager, PluginPanel, loadPlugins, savePlugins, type OpenPluginPanel } from "./plugins";
 import type { Caption, PluginAction } from "./plugin-schema";
@@ -2460,6 +2461,7 @@ function App() {
   };
   const activeWorkspace = useRef({ home, installingUpdate: false, photoMode: false, returnHome: () => {} });
   const photoCloseHandler = useRef<(() => void) | null>(null);
+  const [photoLaunch, setPhotoLaunch] = useState<{ image?: { url: string; name: string }; draftId?: string } | null>(null);
   const activeJob = jobs.some((job) => job.state === "running");
   usePauseAmbientMotion(playing || Boolean(busy) || activeJob);
   const currentJob = jobs.find((job) => job.state === "running");
@@ -3485,6 +3487,79 @@ function App() {
       setQuery("");
     });
   }
+  function openImageInPhotoStudio(asset: Asset) {
+    const url = io.mediaUrl(asset.path) ?? asset.path;
+    setPhotoLaunch({ image: { url, name: asset.name } });
+    runTransition(() => {
+      setHome(false);
+      setMode("Photo");
+    }, "photo", "forward");
+  }
+
+  function openPhotoDraftFromHome(id: string) {
+    setPhotoLaunch({ draftId: id });
+    runTransition(() => {
+      setHome(false);
+      setMode("Photo");
+    }, "photo", "forward");
+  }
+
+  function handleSendPhotoToVideo(dataUrl: string, name: string, target: "current" | "new" | string) {
+    void (async () => {
+      try {
+        const resp = await fetch(dataUrl);
+        const blob = await resp.blob();
+        const file = new File([blob], name, { type: "image/png" });
+        const imported = await probeBrowserFiles([file]);
+        if (!imported.length) return;
+        const applyImport = () => {
+          addAssets(imported);
+          setNotice(`Added "${name}" from Photo Studio to Video Editor.`);
+        };
+        if (target === "new") {
+          newProject();
+          window.setTimeout(applyImport, 260);
+        } else if (target !== "current") {
+          await open(target);
+          window.setTimeout(applyImport, 260);
+        } else {
+          runTransition(() => {
+            setHome(false);
+            setMode("Edit");
+            applyImport();
+          }, "video", "forward");
+        }
+      } catch (err) {
+        setNotice(errorMessage(err));
+      }
+    })();
+  }
+
+  function applyVideoMotionGraphic(preset: VideoMotionGraphicPreset) {
+    const fallbackPreset = presets.catalog.entries.find((e) => e.kind === "text");
+    if (fallbackPreset) addText(fallbackPreset.id);
+    commit((p) => {
+      const last = p.clips[p.clips.length - 1];
+      if (!last) return p;
+      return {
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === last.id
+            ? {
+                ...c,
+                name: preset.name,
+                duration: preset.durationSec,
+                text: preset.text,
+                textColor: preset.accent,
+                textSize: preset.fontSize,
+              }
+            : c,
+        ),
+      };
+    });
+    setNotice(`Added motion graphic: ${preset.name}`);
+  }
+
   function returnHome() {
     transitionPreviewEnd.current = null;
     audioPreviewHub.pause();
@@ -3553,8 +3628,15 @@ function App() {
     setVisualDraft(undefined);
     if (p.name !== "Learn Cutlane") setTutorialStep(undefined);
     setHistory(restoreHistory(p, edits));
-    setHome(false);
-    setMode("Edit");
+    if (home) {
+      runTransition(() => {
+        setHome(false);
+        setMode("Edit");
+      }, "video", "forward");
+    } else {
+      setHome(false);
+      setMode("Edit");
+    }
 
     setDialog(null);
     if (path && didSave) remember(path, p);
@@ -7903,21 +7985,34 @@ function App() {
           renameRecent={renameRecentProject}
           deleteRecent={deleteRecentProject}
           openDraft={openSavedDraft}
+          openPhotoDraft={openPhotoDraftFromHome}
           renameDraft={renameSavedDraft}
           deleteDraft={deleteSavedDraft}
           restore={() => {
             if (recover) loadRecovery();
           }}
           continueEdit={() => {
-            if (mode === "Photo") setMode("Edit");
-            setHome(false);
+            runTransition(() => {
+              if (mode === "Photo") setMode("Edit");
+              setHome(false);
+            }, "video", "forward");
           }}
           settings={() => openSettingsModal("general")}
           shortcuts={() => openSettingsModal("shortcuts")}
           tool={launchTool}
         />
       ) : mode === "Photo" ? (
-        <PhotoEditor close={returnHome} registerClose={(handler) => { photoCloseHandler.current = handler; }} />
+        <PhotoEditor
+          close={() => {
+            setPhotoLaunch(null);
+            returnHome();
+          }}
+          registerClose={(handler) => { photoCloseHandler.current = handler; }}
+          initialImage={photoLaunch?.image ?? null}
+          initialDraftId={photoLaunch?.draftId ?? null}
+          recentVideoProjects={recent.map((r) => ({ name: r.name, path: r.path }))}
+          onSendToVideo={handleSendPhotoToVideo}
+        />
       ) : (
         <>
           <header className="project-bar">
@@ -8483,6 +8578,14 @@ function App() {
                                   >
                                     <MonitorPlay />
                                   </IconButton>
+                                  {a.kind === "image" && (
+                                    <IconButton
+                                      label={`Edit ${a.name} in Photo Studio`}
+                                      onClick={() => openImageInPhotoStudio(a)}
+                                    >
+                                      <ImageIcon />
+                                    </IconButton>
+                                  )}
                                   <IconButton
                                     label={`Add ${a.name} to timeline`}
                                     onClick={() => addAsset(a.id)}
@@ -8719,6 +8822,26 @@ function App() {
                           else addEffect(id, kind === "filter");
                         })}
                       />
+                      {tab === "Animations" && (
+                        <div className="video-mg-section" style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+                          <div className="section-label">Motion Graphics Pack ({VIDEO_MOTION_GRAPHICS.length})</div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, marginTop: 6 }}>
+                            {VIDEO_MOTION_GRAPHICS.map((mg) => (
+                              <button
+                                key={mg.id}
+                                type="button"
+                                className="subtle"
+                                style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-start", textAlign: "left", padding: "6px 8px", fontSize: 11 }}
+                                title={`${mg.category} · ${mg.durationSec}s · ${mg.animation}`}
+                                onClick={() => applyVideoMotionGraphic(mg)}
+                              >
+                                <span style={{ width: 8, height: 8, borderRadius: 99, background: mg.accent, flexShrink: 0 }} />
+                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mg.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       </>
                     )}
                   </div>

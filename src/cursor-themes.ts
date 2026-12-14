@@ -1,4 +1,20 @@
-export type CursorTheme = "system" | "cutlane" | "high-contrast" | "neon";
+export type CursorTheme =
+  | "system"
+  | "cutlane"
+  | "high-contrast"
+  | "neon"
+  | "aurora"
+  | "crimson"
+  | "emerald"
+  | "amber"
+  | "cyber-violet"
+  | "frost"
+  | "minimal-dot"
+  | "crosshair-pro"
+  | "studio-arrow"
+  | "sunset"
+  | "monochrome";
+
 export type CursorSize = "normal" | "large";
 
 export interface CursorSettings {
@@ -6,26 +22,38 @@ export interface CursorSettings {
   size: CursorSize;
 }
 
-const THEME_KEY = "cutlane.cursor-theme";
-const SIZE_KEY = "cutlane.cursor-size";
-const STYLE_ELEMENT_ID = "cutlane-cursor-theme-style";
+const STORAGE_KEY = "cutlane-cursor-settings-v1";
 
 export const CURSOR_THEMES: { id: CursorTheme; label: string; description: string }[] = [
-  { id: "system", label: "System", description: "Default OS mouse pointers" },
-  { id: "cutlane", label: "Cutlane", description: "Clean dark graphite pointer with teal edge" },
-  { id: "high-contrast", label: "High contrast", description: "Bold black and white high-visibility pointer" },
-  { id: "neon", label: "Neon", description: "Luminous cyan & electric blue pointer" },
+  { id: "system", label: "System", description: "Default Windows pointer" },
+  { id: "cutlane", label: "Cutlane", description: "Clean studio pointer with blue accent" },
+  { id: "high-contrast", label: "High contrast", description: "Bold black & white outline for high visibility" },
+  { id: "neon", label: "Neon", description: "Electric cyan glow pointer" },
+  { id: "aurora", label: "Aurora", description: "Teal & mint northern lights pointer" },
+  { id: "crimson", label: "Crimson", description: "Sharp studio red pointer" },
+  { id: "emerald", label: "Emerald", description: "Vivid green editing pointer" },
+  { id: "amber", label: "Amber Gold", description: "Warm gold & charcoal pointer" },
+  { id: "cyber-violet", label: "Cyber Violet", description: "Ultraviolet purple accent pointer" },
+  { id: "frost", label: "Frost", description: "Crisp ice-white glass pointer" },
+  { id: "minimal-dot", label: "Minimal Dot", description: "Compact precision dot pointer" },
+  { id: "crosshair-pro", label: "Crosshair Pro", description: "Always-ready precision reticle" },
+  { id: "studio-arrow", label: "Studio Arrow", description: "Sleek angled dark-slate pointer" },
+  { id: "sunset", label: "Sunset", description: "Coral-orange warm accent pointer" },
+  { id: "monochrome", label: "Monochrome", description: "Pure silver & obsidian minimalist pointer" },
 ];
+
+const VALID_THEMES = new Set<string>(CURSOR_THEMES.map((t) => t.id));
 
 export function loadCursorSettings(): CursorSettings {
   try {
-    const rawTheme = localStorage.getItem(THEME_KEY);
-    const rawSize = localStorage.getItem(SIZE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { theme: "system", size: "normal" };
+    const parsed = JSON.parse(raw) as Partial<CursorSettings>;
     const theme: CursorTheme =
-      rawTheme === "cutlane" || rawTheme === "high-contrast" || rawTheme === "neon" || rawTheme === "system"
-        ? rawTheme
+      typeof parsed.theme === "string" && VALID_THEMES.has(parsed.theme)
+        ? (parsed.theme as CursorTheme)
         : "system";
-    const size: CursorSize = rawSize === "large" ? "large" : "normal";
+    const size: CursorSize = parsed.size === "large" ? "large" : "normal";
     return { theme, size };
   } catch {
     return { theme: "system", size: "normal" };
@@ -34,108 +62,141 @@ export function loadCursorSettings(): CursorSettings {
 
 export function saveCursorSettings(settings: CursorSettings): void {
   try {
-    localStorage.setItem(THEME_KEY, settings.theme);
-    localStorage.setItem(SIZE_KEY, settings.size);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {
-    // Ignore storage errors in restricted environments.
+    // Ignore storage quota / private mode errors
   }
 }
 
-interface ThemePalette {
+interface Palette {
   fill: string;
   stroke: string;
   accent: string;
   strokeWidth: number;
+  variant?: "arrow" | "dot" | "crosshair";
 }
 
-function getPalette(theme: Exclude<CursorTheme, "system">): ThemePalette {
+function getPalette(theme: Exclude<CursorTheme, "system">): Palette {
   switch (theme) {
-    case "cutlane":
-      return { fill: "#161b24", stroke: "#5eead4", accent: "#4f8cff", strokeWidth: 1.75 };
     case "high-contrast":
-      return { fill: "#000000", stroke: "#ffffff", accent: "#ffea00", strokeWidth: 2.2 };
+      return { fill: "#ffffff", stroke: "#000000", accent: "#000000", strokeWidth: 2.2 };
     case "neon":
-      return { fill: "#0b1220", stroke: "#00f5ff", accent: "#7c3aed", strokeWidth: 2 };
+      return { fill: "#0a1019", stroke: "#22d3ee", accent: "#38bdf8", strokeWidth: 1.8 };
+    case "aurora":
+      return { fill: "#071a18", stroke: "#34d399", accent: "#2dd4bf", strokeWidth: 1.7 };
+    case "crimson":
+      return { fill: "#1a090d", stroke: "#f43f5e", accent: "#fb7185", strokeWidth: 1.7 };
+    case "emerald":
+      return { fill: "#081910", stroke: "#22c55e", accent: "#4ade80", strokeWidth: 1.7 };
+    case "amber":
+      return { fill: "#1c1507", stroke: "#f59e0b", accent: "#fbbf24", strokeWidth: 1.7 };
+    case "cyber-violet":
+      return { fill: "#140c24", stroke: "#a855f7", accent: "#c084fc", strokeWidth: 1.8 };
+    case "frost":
+      return { fill: "#f8fafc", stroke: "#38bdf8", accent: "#0ea5e9", strokeWidth: 1.5 };
+    case "minimal-dot":
+      return { fill: "#4f8cff", stroke: "#ffffff", accent: "#4f8cff", strokeWidth: 1.6, variant: "dot" };
+    case "crosshair-pro":
+      return { fill: "#22d3ee", stroke: "#0b0f17", accent: "#22d3ee", strokeWidth: 1.6, variant: "crosshair" };
+    case "studio-arrow":
+      return { fill: "#1e293b", stroke: "#e2e8f0", accent: "#60a5fa", strokeWidth: 1.5 };
+    case "sunset":
+      return { fill: "#1f0e08", stroke: "#fb923c", accent: "#f472b6", strokeWidth: 1.7 };
+    case "monochrome":
+      return { fill: "#111318", stroke: "#e5e7eb", accent: "#9ca3af", strokeWidth: 1.6 };
+    case "cutlane":
+    default:
+      return { fill: "#0e1218", stroke: "#eef2f6", accent: "#4f8cff", strokeWidth: 1.6 };
   }
 }
 
-function toCursorUrl(svg: string, hotX: number, hotY: number, fallback: string): string {
+function svgToCursor(svg: string, hotX: number, hotY: number, fallback: string): string {
   const encoded = encodeURIComponent(svg.replace(/\s+/g, " ").trim());
   return `url("data:image/svg+xml,${encoded}") ${hotX} ${hotY}, ${fallback}`;
 }
 
-function buildThemeCursors(theme: Exclude<CursorTheme, "system">, px: number): Record<string, string> {
-  const p = getPalette(theme);
-  const s = px / 32;
-  const h = (v: number) => Math.max(0, Math.min(px - 1, Math.round(v * s)));
-
-  const arrowSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M4 3 L4 26 L10.2 20.4 L14.5 28.5 L18.2 26.6 L13.8 18.5 L22.5 18.5 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
+function makeArrow(size: number, p: Palette): string {
+  if (p.variant === "dot") {
+    const c = Math.round(size / 2);
+    const r = Math.max(4, Math.round(size * 0.2));
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+      <circle cx="${c}" cy="${c}" r="${r + 2}" fill="none" stroke="${p.stroke}" stroke-width="1.5" opacity="0.9"/>
+      <circle cx="${c}" cy="${c}" r="${r}" fill="${p.fill}"/>
+    </svg>`;
+    return svgToCursor(svg, c, c, "default");
+  }
+  if (p.variant === "crosshair") {
+    const c = Math.round(size / 2);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+      <path d="M16 3v8M16 21v8M3 16h8M21 16h8" stroke="${p.stroke}" stroke-width="3.6" stroke-linecap="round"/>
+      <path d="M16 3v8M16 21v8M3 16h8M21 16h8" stroke="${p.fill}" stroke-width="1.8" stroke-linecap="round"/>
+      <circle cx="16" cy="16" r="2.2" fill="${p.accent}"/>
+    </svg>`;
+    return svgToCursor(svg, c, c, "crosshair");
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <path d="M5 3 L5 24 L10.5 18.8 L14.8 27.5 L18.2 25.8 L14 17.3 L21.5 17.3 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
+    <circle cx="8.2" cy="8.2" r="1.7" fill="${p.accent}"/>
   </svg>`;
+  return svgToCursor(svg, Math.round(size * (5 / 32)), Math.round(size * (3 / 32)), "default");
+}
 
-  const handSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M12 4 C12 2.8 14.5 2.8 14.5 4 L14.5 13 L16.5 11.8 C17.7 11.2 19 12.1 19 13.4 L19 14 L20.8 13.2 C22 12.7 23.2 13.6 23.2 14.9 L23.2 16 L24.6 15.6 C25.8 15.3 26.8 16.2 26.8 17.5 L26.2 23.5 C25.7 27 23 29 19.5 29 L13.5 29 C10.5 29 8.5 26.8 7.4 23.8 L5.3 18.4 C4.8 17.1 5.7 15.8 7 16 L12 17 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
+function makePointer(size: number, p: Palette): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <path d="M12 4 C10.8 4 10 4.9 10 6 L10 15.5 L7.7 13.4 C6.8 12.6 5.4 12.7 4.7 13.6 C4 14.5 4.2 15.8 5 16.6 L11.6 24.4 C12.8 25.8 14.5 26.6 16.4 26.6 L20 26.6 C23.2 26.6 25.6 24.2 25.6 21 L25.6 14.2 C25.6 13 24.7 12.2 23.6 12.2 C22.9 12.2 22.3 12.5 22 13 C21.8 11.9 20.9 11.2 19.8 11.2 C19.1 11.2 18.5 11.5 18.2 12 C18 10.9 17.1 10.2 16 10.2 C15.2 10.2 14.5 10.6 14 11.2 L14 6 C14 4.9 13.2 4 12 4 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
+    <circle cx="12" cy="6.6" r="1.4" fill="${p.accent}"/>
   </svg>`;
+  return svgToCursor(svg, Math.round(size * (12 / 32)), Math.round(size * (4 / 32)), "pointer");
+}
 
-  const grabSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M10 14 L10 8.5 C10 7.2 12.4 7.2 12.4 8.5 L12.4 13 M12.4 12 L12.4 6.5 C12.4 5.2 15.2 5.2 15.2 6.5 L15.2 12 M15.2 12 L15.2 7 C15.2 5.7 18 5.7 18 7 L18 12.5 M18 12.5 L18 9 C18 7.7 20.6 7.7 20.6 9 L20.6 14 L23 12.2 C24.2 11.5 25.4 12.6 24.8 13.8 L22.5 22 C21.8 25.5 19.2 27.5 15.8 27.5 L12.5 27.5 C9.5 27.5 7.4 25.2 7 22 L6.5 16.5 C6.3 15.2 8.2 14.6 9.2 15.4 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
+function makeText(size: number, p: Palette): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <path d="M11 6 H21 M16 6 V26 M11 26 H21" fill="none" stroke="${p.stroke}" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M11 6 H21 M16 6 V26 M11 26 H21" fill="none" stroke="${p.accent}" stroke-width="1.8" stroke-linecap="round"/>
   </svg>`;
+  return svgToCursor(svg, Math.round(size / 2), Math.round(size / 2), "text");
+}
 
-  const grabbingSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M9 14.5 C9 12.5 11.8 12.5 11.8 14.2 L11.8 13.5 C11.8 11.8 14.8 11.8 14.8 13.5 C14.8 11.8 17.8 11.8 17.8 13.5 C17.8 12.2 20.6 12.2 20.6 14 L21 15 L23 14.2 C24.2 13.8 25 14.8 24.6 16 L22.8 22.5 C22 25.5 19.4 27.5 16 27.5 L13 27.5 C9.8 27.5 7.6 25.2 7.2 22 L7 17 C6.9 15.5 8 14.5 9 14.5 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
+function makeCrosshair(size: number, p: Palette): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <path d="M16 4 V12 M16 20 V28 M4 16 H12 M20 16 H28" stroke="${p.stroke}" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M16 4 V12 M16 20 V28 M4 16 H12 M20 16 H28" stroke="${p.accent}" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="16" cy="16" r="1.8" fill="${p.accent}"/>
   </svg>`;
+  return svgToCursor(svg, Math.round(size / 2), Math.round(size / 2), "crosshair");
+}
 
-  const textSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M11 6 L21 6 M11 26 L21 26 M16 6 L16 26" stroke="${p.fill}" stroke-width="${p.strokeWidth + 2.4}" stroke-linecap="round"/>
-    <path d="M11 6 L21 6 M11 26 L21 26 M16 6 L16 26" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linecap="round"/>
+function makeGrab(size: number, p: Palette, closed: boolean): string {
+  const body = closed
+    ? "M9 13 C9 11.4 10.2 10.4 11.6 10.4 L20.4 10.4 C21.8 10.4 23 11.6 23 13.2 L23 19.6 C23 22.8 20.6 25.2 17.4 25.2 L14.4 25.2 C11.4 25.2 9 22.8 9 19.8 Z"
+    : "M9 11 C9 9.8 10 9 11 9 C12 9 12.8 9.8 12.8 11 L12.8 8.6 C12.8 7.5 13.6 6.8 14.6 6.8 C15.6 6.8 16.4 7.5 16.4 8.6 L16.4 8.2 C16.4 7.1 17.2 6.4 18.2 6.4 C19.2 6.4 20 7.1 20 8.2 L20 10.6 C20 9.6 20.8 9 21.8 9 C22.8 9 23.6 9.8 23.6 11 L23.6 19.4 C23.6 22.8 21 25.4 17.6 25.4 L14.2 25.4 C11 25.4 8.6 23 8.6 19.8 L8.6 14.5 Z";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <path d="${body}" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
   </svg>`;
+  return svgToCursor(svg, Math.round(size / 2), Math.round(size / 2), closed ? "grabbing" : "grab");
+}
 
-  const crosshairSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M16 4 L16 12 M16 20 L16 28 M4 16 L12 16 M20 16 L28 16" stroke="${p.fill}" stroke-width="${p.strokeWidth + 2}" stroke-linecap="round"/>
-    <path d="M16 4 L16 12 M16 20 L16 28 M4 16 L12 16 M20 16 L28 16" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linecap="round"/>
-    <circle cx="16" cy="16" r="1.8" fill="${p.accent}" stroke="${p.stroke}" stroke-width="1"/>
+function makeEwResize(size: number, p: Palette): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <path d="M5 16 L11 11 V14 H21 V11 L27 16 L21 21 V18 H11 V21 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
   </svg>`;
+  return svgToCursor(svg, Math.round(size / 2), Math.round(size / 2), "ew-resize");
+}
 
-  const ewSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M3 16 L10 10 L10 14 L22 14 L22 10 L29 16 L22 22 L22 18 L10 18 L10 22 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
+function makeNotAllowed(size: number, p: Palette): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="10" fill="${p.fill}" stroke="#f45d6d" stroke-width="2.4"/>
+    <line x1="9.5" y1="9.5" x2="22.5" y2="22.5" stroke="#f45d6d" stroke-width="2.4" stroke-linecap="round"/>
   </svg>`;
+  return svgToCursor(svg, Math.round(size / 2), Math.round(size / 2), "not-allowed");
+}
 
-  const nsSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M16 3 L22 10 L18 10 L18 22 L22 22 L16 29 L10 22 L14 22 L14 10 L10 10 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
+function makeBusy(size: number, p: Palette): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="10" fill="${p.fill}" stroke="${p.stroke}" stroke-width="1.8" opacity="0.85"/>
+    <path d="M16 6 A10 10 0 0 1 26 16" fill="none" stroke="${p.accent}" stroke-width="3" stroke-linecap="round"/>
   </svg>`;
-
-  const nwseSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M6 6 L15 6 L12 9 L23 20 L26 17 L26 26 L17 26 L20 23 L9 12 L6 15 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
-  </svg>`;
-
-  const neswSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <path d="M26 6 L26 15 L23 12 L12 23 L15 26 L6 26 L6 17 L9 20 L20 9 L17 6 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linejoin="round"/>
-  </svg>`;
-
-  const notAllowedSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <circle cx="16" cy="16" r="10" fill="${p.fill}" stroke="#ff5c6c" stroke-width="${p.strokeWidth + 0.5}"/>
-    <line x1="9" y1="9" x2="23" y2="23" stroke="#ff5c6c" stroke-width="${p.strokeWidth + 0.5}" stroke-linecap="round"/>
-  </svg>`;
-
-  const busySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 32 32">
-    <circle cx="16" cy="16" r="10" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}"/>
-    <path d="M16 10 L16 16 L20.5 18.5" fill="none" stroke="${p.accent}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>`;
-
-  return {
-    arrow: toCursorUrl(arrowSvg, h(4), h(3), "default"),
-    pointer: toCursorUrl(handSvg, h(13), h(4), "pointer"),
-    grab: toCursorUrl(grabSvg, h(15), h(14), "grab"),
-    grabbing: toCursorUrl(grabbingSvg, h(15), h(15), "grabbing"),
-    text: toCursorUrl(textSvg, h(16), h(16), "text"),
-    crosshair: toCursorUrl(crosshairSvg, h(16), h(16), "crosshair"),
-    ew: toCursorUrl(ewSvg, h(16), h(16), "ew-resize"),
-    ns: toCursorUrl(nsSvg, h(16), h(16), "ns-resize"),
-    nwse: toCursorUrl(nwseSvg, h(16), h(16), "nwse-resize"),
-    nesw: toCursorUrl(neswSvg, h(16), h(16), "nesw-resize"),
-    notAllowed: toCursorUrl(notAllowedSvg, h(16), h(16), "not-allowed"),
-    busy: toCursorUrl(busySvg, h(16), h(16), "wait"),
-  };
+  return svgToCursor(svg, Math.round(size / 2), Math.round(size / 2), "wait");
 }
 
 export function applyCursorSettings(settings: CursorSettings): void {
@@ -144,50 +205,46 @@ export function applyCursorSettings(settings: CursorSettings): void {
   root.dataset.cursorTheme = settings.theme;
   root.dataset.cursorSize = settings.size;
 
-  let styleEl = document.getElementById(STYLE_ELEMENT_ID) as HTMLStyleElement | null;
+  const vars = [
+    "--cutlane-cursor-arrow",
+    "--cutlane-cursor-pointer",
+    "--cutlane-cursor-text",
+    "--cutlane-cursor-crosshair",
+    "--cutlane-cursor-grab",
+    "--cutlane-cursor-grabbing",
+    "--cutlane-cursor-ew",
+    "--cutlane-cursor-not-allowed",
+    "--cutlane-cursor-busy",
+  ];
+
   if (settings.theme === "system") {
-    if (styleEl) styleEl.textContent = "";
+    for (const v of vars) root.style.removeProperty(v);
     return;
   }
 
-  const px = settings.size === "large" ? 48 : 32;
-  const c = buildThemeCursors(settings.theme, px);
-  if (!styleEl) {
-    styleEl = document.createElement("style");
-    styleEl.id = STYLE_ELEMENT_ID;
-    document.head.appendChild(styleEl);
-  }
-  styleEl.textContent = `
-:root[data-cursor-theme="${settings.theme}"] {
-  --cutlane-cursor-arrow: ${c.arrow};
-  --cutlane-cursor-pointer: ${c.pointer};
-  --cutlane-cursor-grab: ${c.grab};
-  --cutlane-cursor-grabbing: ${c.grabbing};
-  --cutlane-cursor-text: ${c.text};
-  --cutlane-cursor-crosshair: ${c.crosshair};
-  --cutlane-cursor-ew: ${c.ew};
-  --cutlane-cursor-ns: ${c.ns};
-  --cutlane-cursor-nwse: ${c.nwse};
-  --cutlane-cursor-nesw: ${c.nesw};
-  --cutlane-cursor-not-allowed: ${c.notAllowed};
-  --cutlane-cursor-busy: ${c.busy};
-}
-`;
+  const px = settings.size === "large" ? 44 : 30;
+  const p = getPalette(settings.theme);
+
+  root.style.setProperty("--cutlane-cursor-arrow", makeArrow(px, p));
+  root.style.setProperty("--cutlane-cursor-pointer", makePointer(px, p));
+  root.style.setProperty("--cutlane-cursor-text", makeText(px, p));
+  root.style.setProperty("--cutlane-cursor-crosshair", makeCrosshair(px, p));
+  root.style.setProperty("--cutlane-cursor-grab", makeGrab(px, p, false));
+  root.style.setProperty("--cutlane-cursor-grabbing", makeGrab(px, p, true));
+  root.style.setProperty("--cutlane-cursor-ew", makeEwResize(px, p));
+  root.style.setProperty("--cutlane-cursor-not-allowed", makeNotAllowed(px, p));
+  root.style.setProperty("--cutlane-cursor-busy", makeBusy(px, p));
 }
 
-/**
- * Generates an SVG cursor matching the exact diameter of a brush/eraser at the current zoom.
- * Capped at 128px (browser cursor limit); larger brushes fall back to a crosshair with ring.
- */
 export function makeBrushCursor(diameterPx: number, accent = "#ffffff"): string {
-  const clamped = Math.max(8, Math.min(124, Math.round(diameterPx)));
-  const size = clamped + 4;
-  const r = clamped / 2;
-  const center = size / 2;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-    <circle cx="${center}" cy="${center}" r="${r}" fill="none" stroke="#000000" stroke-width="2.4" stroke-opacity="0.7"/>
-    <circle cx="${center}" cy="${center}" r="${r}" fill="none" stroke="${accent}" stroke-width="1.2"/>
-    <circle cx="${center}" cy="${center}" r="1.2" fill="${accent}"/>
+  const clamped = Math.max(8, Math.min(96, Math.round(diameterPx)));
+  const box = clamped + 6;
+  const c = Math.round(box / 2);
+  const r = Math.max(3, Math.round(clamped / 2));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}" viewBox="0 0 ${box} ${box}">
+    <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="rgba(0,0,0,0.85)" stroke-width="2.6"/>
+    <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${accent}" stroke-width="1.2"/>
+    <circle cx="${c}" cy="${c}" r="1.2" fill="${accent}"/>
   </svg>`;
-  return toCursorUrl(svg, Math.round(center), Math.round(center), "crosshair");
+  return svgToCursor(svg, c, c, "crosshair");
 }

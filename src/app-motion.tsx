@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  getCachedPerformanceProfile,
+  resolveEffectiveMotionMode,
+  sampleSystemPerformance,
+  type AnimationSetting,
+  type SystemPerformanceProfile,
+} from "./system-performance";
+import "./app-motion.css";
 
-export type MotionLevel = "full" | "subtle" | "off";
+export type MotionLevel = "auto" | "full" | "subtle" | "off";
 export type TransitionStyle = "water" | "ripple" | "slide" | "fade";
 
 export interface MotionSettings {
@@ -8,144 +16,181 @@ export interface MotionSettings {
   transitionStyle: TransitionStyle;
 }
 
-const MOTION_KEY = "cutlane.motion-level";
-const STYLE_KEY = "cutlane.transition-style";
+const STORAGE_KEY = "cutlane-motion-settings-v1";
+const LAUNCH_PLAYED_KEY = "cutlane-launch-played";
 
 export function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function toAnimationSetting(level: MotionLevel): AnimationSetting {
+  if (level === "off") return "disable";
+  if (level === "full" || level === "subtle") return "enable";
+  return "auto";
 }
 
 export function loadMotionSettings(): MotionSettings {
   try {
-    const rawLevel = localStorage.getItem(MOTION_KEY);
-    const rawStyle = localStorage.getItem(STYLE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return { level: prefersReducedMotion() ? "off" : "auto", transitionStyle: "water" };
+    }
+    const parsed = JSON.parse(raw) as Partial<MotionSettings>;
     const level: MotionLevel =
-      rawLevel === "full" || rawLevel === "subtle" || rawLevel === "off"
-        ? rawLevel
-        : prefersReducedMotion()
-          ? "off"
-          : "full";
+      parsed.level === "auto" || parsed.level === "full" || parsed.level === "subtle" || parsed.level === "off"
+        ? parsed.level
+        : "auto";
     const transitionStyle: TransitionStyle =
-      rawStyle === "water" || rawStyle === "ripple" || rawStyle === "slide" || rawStyle === "fade"
-        ? rawStyle
+      parsed.transitionStyle === "water" || parsed.transitionStyle === "ripple" || parsed.transitionStyle === "slide" || parsed.transitionStyle === "fade"
+        ? parsed.transitionStyle
         : "water";
     return { level, transitionStyle };
   } catch {
-    return { level: prefersReducedMotion() ? "off" : "full", transitionStyle: "water" };
+    return { level: "auto", transitionStyle: "water" };
   }
 }
 
 export function saveMotionSettings(settings: MotionSettings): void {
   try {
-    localStorage.setItem(MOTION_KEY, settings.level);
-    localStorage.setItem(STYLE_KEY, settings.transitionStyle);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {
-    // Ignore storage errors.
+    // Ignore storage restrictions
   }
 }
 
-export function applyMotionSettings(settings: MotionSettings): void {
-  if (typeof document === "undefined") return;
-  document.documentElement.dataset.motion = settings.level;
-  document.documentElement.dataset.transitionStyle = settings.transitionStyle;
+export function applyMotionSettings(
+  settings: MotionSettings,
+  profile?: SystemPerformanceProfile,
+): "full" | "subtle" | "off" {
+  const perf = profile ?? getCachedPerformanceProfile();
+  const effective: "full" | "subtle" | "off" =
+    settings.level === "subtle"
+      ? (prefersReducedMotion() ? "off" : "subtle")
+      : resolveEffectiveMotionMode(toAnimationSetting(settings.level), perf);
+  if (typeof document !== "undefined") {
+    document.documentElement.dataset.motion = effective;
+    document.documentElement.dataset.motionSetting = settings.level;
+    document.documentElement.dataset.perfTier = perf.tier;
+    document.documentElement.dataset.transitionStyle = settings.transitionStyle;
+  }
+  return effective;
+}
+
+export function usePerformanceProfile(): SystemPerformanceProfile {
+  const [profile, setProfile] = useState<SystemPerformanceProfile>(() => getCachedPerformanceProfile());
+  useEffect(() => {
+    let active = true;
+    void sampleSystemPerformance().then((measured) => {
+      if (active) setProfile(measured);
+    });
+    return () => { active = false; };
+  }, []);
+  return profile;
 }
 
 export interface ActiveTransition {
   id: number;
   style: TransitionStyle;
-  phase: "cover" | "reveal";
-  originX: number;
-  originY: number;
+  direction: "forward" | "back";
+  accent: string;
 }
 
-/**
- * Manages screen transitions between Home, Photo, and Video.
- * Rapid repeated switches cancel previous timers cleanly so no overlay can ever stick.
- */
+const ACCENTS: Record<string, string> = {
+  home: "#4f8cff",
+  photo: "#38bdf8",
+  video: "#a855f7",
+};
+
 export function useScreenTransition(settings: MotionSettings) {
-  const [transition, setTransition] = useState<ActiveTransition | null>(null);
-  const seqRef = useRef(0);
+  const [active, setActive] = useState<ActiveTransition | null>(null);
   const timersRef = useRef<number[]>([]);
+  const seqRef = useRef(0);
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) window.clearTimeout(id);
     timersRef.current = [];
   }, []);
 
-  useEffect(() => () => clearTimers(), [clearTimers]);
+  useEffect(() => clearTimers, [clearTimers]);
 
   const runTransition = useCallback(
-    (swapScreen: () => void, origin?: { x: number; y: number }) => {
+    (
+      commit: () => void,
+      target: "home" | "photo" | "video" = "video",
+      direction: "forward" | "back" = "forward",
+    ) => {
       clearTimers();
-      if (settings.level === "off") {
-        setTransition(null);
-        swapScreen();
+      const effective = applyMotionSettings(settings);
+      if (effective === "off") {
+        setActive(null);
+        commit();
         return;
       }
-
+      const style: TransitionStyle = effective === "subtle" ? "fade" : settings.transitionStyle;
+      const duration = style === "water" ? 560 : style === "ripple" ? 480 : style === "slide" ? 380 : 280;
+      const mid = Math.round(duration * 0.44);
       const id = ++seqRef.current;
-      const effectiveStyle: TransitionStyle = settings.level === "subtle" ? "fade" : settings.transitionStyle;
-      const coverMs = effectiveStyle === "water" ? 310 : effectiveStyle === "ripple" ? 260 : 170;
-      const revealMs = effectiveStyle === "water" ? 340 : effectiveStyle === "ripple" ? 280 : 180;
 
-      setTransition({
+      setActive({
         id,
-        style: effectiveStyle,
-        phase: "cover",
-        originX: origin?.x ?? (typeof window !== "undefined" ? window.innerWidth / 2 : 640),
-        originY: origin?.y ?? (typeof window !== "undefined" ? window.innerHeight / 2 : 360),
+        style,
+        direction,
+        accent: ACCENTS[target] ?? "#4f8cff",
       });
 
       const t1 = window.setTimeout(() => {
-        if (seqRef.current !== id) return;
-        swapScreen();
-        setTransition((prev) => (prev && prev.id === id ? { ...prev, phase: "reveal" } : null));
-        const t2 = window.setTimeout(() => {
-          if (seqRef.current !== id) return;
-          setTransition((prev) => (prev && prev.id === id ? null : prev));
-        }, revealMs);
-        timersRef.current.push(t2);
-      }, coverMs);
-      timersRef.current.push(t1);
+        commit();
+      }, mid);
+
+      const t2 = window.setTimeout(() => {
+        setActive((curr) => (curr && curr.id === id ? null : curr));
+      }, duration);
+
+      timersRef.current.push(t1, t2);
     },
-    [clearTimers, settings.level, settings.transitionStyle],
+    [clearTimers, settings],
   );
 
-  return { transition, runTransition };
+  return { transition: active, runTransition, active, trigger: runTransition };
 }
 
-/**
- * Runs a skippable piece-by-piece launch animation once on initial app mount (<= 1.2s).
- * Any pointer click or key press skips it immediately.
- */
 export function useLaunchAnimation(motionLevel: MotionLevel): boolean {
-  const [launching, setLaunching] = useState(() => motionLevel === "full");
+  const [launching, setLaunching] = useState<boolean>(() => {
+    const effective = applyMotionSettings({ level: motionLevel, transitionStyle: "water" });
+    if (effective === "off") return false;
+    try {
+      if (sessionStorage.getItem(LAUNCH_PLAYED_KEY) === "1") return false;
+      sessionStorage.setItem(LAUNCH_PLAYED_KEY, "1");
+      return true;
+    } catch {
+      return true;
+    }
+  });
 
   useEffect(() => {
     if (!launching) return;
-    const finish = () => setLaunching(false);
-    const timer = window.setTimeout(finish, 1150);
-    window.addEventListener("pointerdown", finish, { once: true, capture: true });
-    window.addEventListener("keydown", finish, { once: true, capture: true });
+    const stop = () => setLaunching(false);
+    const timer = window.setTimeout(stop, 1180);
+    window.addEventListener("pointerdown", stop, { once: true });
+    window.addEventListener("keydown", stop, { once: true });
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("pointerdown", finish, { capture: true });
-      window.removeEventListener("keydown", finish, { capture: true });
+      window.removeEventListener("pointerdown", stop);
+      window.removeEventListener("keydown", stop);
     };
   }, [launching]);
 
-  return launching && motionLevel === "full";
+  return launching;
 }
 
-/**
- * Tracks page visibility so ambient looping animations pause when hidden or busy.
- */
 export function usePauseAmbientMotion(paused: boolean): void {
   useEffect(() => {
     if (typeof document === "undefined") return;
     const sync = () => {
-      document.documentElement.dataset.ambientPaused = document.hidden || paused ? "true" : "false";
+      document.documentElement.dataset.ambientPaused =
+        paused || document.hidden ? "true" : "false";
     };
     sync();
     document.addEventListener("visibilitychange", sync);
@@ -155,48 +200,30 @@ export function usePauseAmbientMotion(paused: boolean): void {
 
 export function ScreenTransitionOverlay({ transition }: { transition: ActiveTransition | null }) {
   if (!transition) return null;
-
-  if (transition.style === "water") {
-    return (
-      <div
-        className={`cutlane-transition cutlane-transition-water phase-${transition.phase}`}
-        aria-hidden="true"
-      >
-        <div className="cutlane-water-sheet">
-          <svg className="cutlane-wave wave-back" viewBox="0 0 1440 160" preserveAspectRatio="none">
-            <path d="M0,72 C240,140 480,10 720,76 C960,142 1200,24 1440,84 L1440,160 L0,160 Z" />
-          </svg>
-          <svg className="cutlane-wave wave-mid" viewBox="0 0 1440 160" preserveAspectRatio="none">
-            <path d="M0,92 C260,28 520,142 780,82 C1040,22 1240,126 1440,68 L1440,160 L0,160 Z" />
-          </svg>
-          <svg className="cutlane-wave wave-front" viewBox="0 0 1440 160" preserveAspectRatio="none">
-            <path d="M0,104 C280,54 560,148 840,94 C1120,40 1280,124 1440,86 L1440,160 L0,160 Z" />
-          </svg>
-          <div className="cutlane-water-fill" />
-        </div>
-      </div>
-    );
-  }
-
-  if (transition.style === "ripple") {
-    return (
-      <div
-        className={`cutlane-transition cutlane-transition-ripple phase-${transition.phase}`}
-        style={{
-          ["--ripple-x" as string]: `${transition.originX}px`,
-          ["--ripple-y" as string]: `${transition.originY}px`,
-        }}
-        aria-hidden="true"
-      >
-        <span className="cutlane-ripple-circle" />
-      </div>
-    );
-  }
-
+  const { style, direction, accent } = transition;
   return (
     <div
-      className={`cutlane-transition cutlane-transition-${transition.style} phase-${transition.phase}`}
+      key={transition.id}
+      className={`cutlane-transition style-${style} dir-${direction}`}
+      style={{ ["--ct-accent" as string]: accent }}
       aria-hidden="true"
-    />
+    >
+      {style === "water" && (
+        <div className="ct-water-sheet">
+          <svg className="ct-wave-back" viewBox="0 0 1440 320" preserveAspectRatio="none">
+            <path d="M0,192 C240,96 480,288 720,176 C960,64 1200,240 1440,144 L1440,320 L0,320 Z" />
+          </svg>
+          <svg className="ct-wave-mid" viewBox="0 0 1440 320" preserveAspectRatio="none">
+            <path d="M0,160 C280,270 520,70 840,180 C1100,260 1280,110 1440,170 L1440,320 L0,320 Z" />
+          </svg>
+          <svg className="ct-wave-front" viewBox="0 0 1440 320" preserveAspectRatio="none">
+            <path d="M0,210 C320,120 620,275 960,150 C1180,85 1330,190 1440,130 L1440,320 L0,320 Z" />
+          </svg>
+        </div>
+      )}
+      {style === "ripple" && <div className="ct-ripple-ring" />}
+      {style === "slide" && <div className="ct-slide-veil" />}
+      {style === "fade" && <div className="ct-fade-veil" />}
+    </div>
   );
 }

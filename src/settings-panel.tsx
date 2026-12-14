@@ -1,5 +1,5 @@
 import { Clapperboard, Download, FolderOpen, HardDrive, Keyboard, Layers, MousePointer2, Puzzle, RotateCcw, Settings2, Sparkles, Upload } from "lucide-react";
-import type { MotionLevel, MotionSettings, TransitionStyle } from "./app-motion";
+import { usePerformanceProfile, type MotionLevel, type MotionSettings, type TransitionStyle } from "./app-motion";
 import { CURSOR_THEMES, type CursorSettings, type CursorSize, type CursorTheme } from "./cursor-themes";
 import { useRef, useState, type ReactNode } from "react";
 import { installLanguagePack, parseLanguagePack, type InterfaceLanguage, type LanguagePack } from "./interface-language";
@@ -113,6 +113,7 @@ export function SettingsModal({
   onDone: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const perfProfile = usePerformanceProfile();
   const [packName, setPackName] = useState("");
   const packInputRef = useRef<HTMLInputElement>(null);
 
@@ -274,9 +275,10 @@ export function SettingsModal({
                       onChangeMotionSettings({ ...motionSettings, level: value as MotionLevel })
                     }
                   >
-                    <option value="full">Full (waves, panels &amp; launch)</option>
+                    <option value="auto">Auto (adapts to system power)</option>
+                    <option value="full">Enable (full waves, panels &amp; launch)</option>
                     <option value="subtle">Subtle (short fades only)</option>
-                    <option value="off">Off (instant)</option>
+                    <option value="off">Disable (instant)</option>
                   </Select>
                 </div>
                 <div className="settings-row">
@@ -299,6 +301,9 @@ export function SettingsModal({
                     <option value="fade">Fade</option>
                   </Select>
                 </div>
+                <small className="minor-copy" style={{ display: "block", marginTop: 6 }}>
+                  System profile: <strong>{perfProfile.tier.toUpperCase()}</strong> ({perfProfile.reason})
+                </small>
               </div>
 
               <div className="settings-card">

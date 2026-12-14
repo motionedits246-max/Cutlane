@@ -3,7 +3,7 @@ import {
   AlignCenter, AlignLeft, AlignRight, ArrowLeft, Bandage, Blend, Brush,
   ChevronDown, ChevronRight, ChevronUp, ClipboardCopy, Columns2, Copy, Crop,
   Download, Eraser, Eye, EyeOff, FilePlus2, FlipHorizontal, FlipVertical,
-  Folder, FolderOpen, FolderPlus, Grid3x3, Hand, HelpCircle, History,
+  Film, Folder, FolderOpen, FolderPlus, Grid3x3, Hand, HelpCircle, History,
   ImagePlus, Lasso, Layers, Lock, Magnet, Maximize2, Merge, Minus,
   MousePointer2, PaintBucket, Pipette, Plus, Redo2, RotateCcw, RotateCw,
   Ruler, Save, Scissors, SlidersHorizontal, Sparkles, Square, SquareDashed,
@@ -38,6 +38,13 @@ import {
   NewCanvasDialog, ResizeImageDialog, ShortcutsDialog,
 } from "./photo-feature-dialogs";
 import { Select } from "./select";
+import { WindowCaptionControls } from "./window-chrome";
+import { CustomAlertBar, CustomConfirmModal, type AlertTone, type ConfirmDialogState } from "./custom-dialog";
+import {
+  clearLargePhotoAutosave, loadLargePhotoAutosave, loadPhotoDraft,
+  saveLargePhotoAutosave, savePhotoDraft,
+} from "./photo-drafts";
+import { PHOTO_MOTION_GRAPHICS, type PhotoMotionGraphicPreset } from "./motion-graphics-catalog";
 
 type ToolId =
   | "move"
@@ -177,9 +184,17 @@ function HistogramChart({ data }: { data?: HistogramData }) {
 export function PhotoEditor({
   close,
   registerClose,
+  initialImage,
+  initialDraftId,
+  recentVideoProjects,
+  onSendToVideo,
 }: {
   close: () => void;
   registerClose?: (handler: (() => void) | null) => void;
+  initialImage?: { url: string; name: string } | null;
+  initialDraftId?: string | null;
+  recentVideoProjects?: { name: string; path: string }[];
+  onSendToVideo?: (dataUrl: string, name: string, target: "current" | "new" | string) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const layerImagePicker = useRef<HTMLInputElement>(null);
@@ -208,6 +223,8 @@ export function PhotoEditor({
       if (event.key !== "Escape") return;
       setExportOpen(false);
       setOpenMenuOpen(false);
+      setSendVideoOpen(false);
+      setInlineTextId(null);
     };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
@@ -248,6 +265,23 @@ export function PhotoEditor({
   const [gradientType, setGradientType] = useState<"linear" | "radial">("linear");
   const [cloneSource, setCloneSource] = useState<{ x: number; y: number } | null>(null);
   const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState<string>(() => initialDraftId || photoUid("pdraft"));
+  const [confirmModal, setConfirmModal] = useState<ConfirmDialogState | null>(null);
+  const [alertBar, setAlertBar] = useState<{ message: string; tone: AlertTone } | null>(null);
+  const [sendVideoOpen, setSendVideoOpen] = useState(false);
+  const [inlineTextId, setInlineTextId] = useState<string | null>(null);
+  const [graphicsOpen, setGraphicsOpen] = useState(false);
+  const [graphicsCategory, setGraphicsCategory] = useState<string>("All");
+  const handleDragRef = useRef<{
+    mode: "crop-nw" | "crop-ne" | "crop-sw" | "crop-se" | "crop-move" | "layer-scale" | "layer-rotate";
+    startX: number;
+    startY: number;
+    origCrop?: { x: number; y: number; w: number; h: number };
+    origScale?: number;
+    origRotation?: number;
+    centerX?: number;
+    centerY?: number;
+  } | null>(null);
 
   // Active pointer interaction refs
   const activeStrokeRef = useRef<{ layerId: string; stroke: BrushStroke } | null>(null);
@@ -312,10 +346,43 @@ export function PhotoEditor({
     return () => window.clearTimeout(timer);
   }, [doc, compare]);
 
-  const confirmDiscardIfDirty = useCallback((actionLabel: string) => {
-    if (!latestCanvasRef.current.isDirty) return true;
-    return window.confirm(`You have unsaved Photo Studio changes. Discard them and ${actionLabel}?`);
-  }, []);
+  const saveCurrentAsSilentDraft = useCallback(async (targetDoc?: PhotoDocument) => {
+    const d = targetDoc ?? latestCanvasRef.current.doc;
+    if (!d) return;
+    try {
+      let cover: string | undefined;
+      if (canvasRef.current) {
+        const thumb = document.createElement("canvas");
+        const scale = Math.min(1, 320 / Math.max(1, canvasRef.current.width));
+        thumb.width = Math.max(1, Math.round(canvasRef.current.width * scale));
+        thumb.height = Math.max(1, Math.round(canvasRef.current.height * scale));
+        const tctx = thumb.getContext("2d");
+        if (tctx) {
+          tctx.drawImage(canvasRef.current, 0, 0, thumb.width, thumb.height);
+          cover = thumb.toDataURL("image/jpeg", 0.72);
+        }
+      }
+      await savePhotoDraft({
+        id: draftId,
+        name: d.name || "Untitled Photo",
+        updatedAt: Date.now(),
+        width: d.width,
+        height: d.height,
+        cover,
+        payload: serializePhotoProject(d),
+      });
+    } catch {
+      // Best-effort silent draft save
+    }
+  }, [draftId]);
+
+  // Silent auto-save draft instead of nagging browser window.confirm popups
+  const confirmDiscardIfDirty = useCallback((_actionLabel: string) => {
+    if (latestCanvasRef.current.isDirty && latestCanvasRef.current.doc) {
+      void saveCurrentAsSilentDraft(latestCanvasRef.current.doc);
+    }
+    return true;
+  }, [saveCurrentAsSilentDraft]);
 
   const saveProject = useCallback(async (): Promise<boolean> => {
     if (!doc || busy) return false;
@@ -338,6 +405,7 @@ export function PhotoEditor({
         setSavedDoc(targetDoc);
         setProjectPath(result.path);
         clearPhotoAutosave();
+        void clearLargePhotoAutosave();
         setAutosaveBanner(null);
         setStatus(`Saved project ${result.path}`);
         return true;
@@ -406,23 +474,65 @@ export function PhotoEditor({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [isDirty]);
 
-  // PF10: Check for autosaved recovery draft on mount & autosave every 15s while dirty
+  // PF10: Check for IndexedDB autosaved recovery draft on mount & autosave large projects every 12s
   useEffect(() => {
-    const recovered = loadPhotoAutosave();
-    if (recovered) setAutosaveBanner(recovered);
+    let active = true;
+    void loadLargePhotoAutosave().then((recovered) => {
+      if (active && recovered) setAutosaveBanner(recovered);
+    });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
     if (!doc || !isDirty) return;
     const timer = window.setTimeout(() => {
-      try {
-        savePhotoAutosave(doc.name, serializePhotoProject(doc));
-      } catch {
-        // Ignore quota errors on large embedded projects
-      }
-    }, 15000);
+      void (async () => {
+        try {
+          const payload = serializePhotoProject(doc);
+          const res = await saveLargePhotoAutosave(doc.name, payload);
+          await saveCurrentAsSilentDraft(doc);
+          if (!res.ok) {
+            setAlertBar({
+              message: `Autosave skipped (${res.reason ?? "storage full"}). Use Save (Ctrl+S) to keep your project.`,
+              tone: "warning",
+            });
+          }
+        } catch {
+          setAlertBar({
+            message: "Autosave could not serialize this project. Use Save (Ctrl+S) to save to disk.",
+            tone: "warning",
+          });
+        }
+      })();
+    }, 12000);
     return () => window.clearTimeout(timer);
-  }, [doc, isDirty]);
+  }, [doc, isDirty, saveCurrentAsSilentDraft]);
+
+  // Open image sent from Video Editor or draft opened from Home Projects
+  useEffect(() => {
+    if (!initialDraftId) return;
+    setDraftId(initialDraftId);
+    void loadPhotoDraft(initialDraftId).then((rec) => {
+      if (rec) {
+        void loadProjectContent(rec.payload, rec.name, null, canvasSessionRef.current);
+      }
+    });
+  }, [initialDraftId]);
+
+  useEffect(() => {
+    if (!initialImage?.url) return;
+    void (async () => {
+      try {
+        const resp = await fetch(initialImage.url);
+        const blob = await resp.blob();
+        const file = new File([blob], initialImage.name || "frame.png", { type: blob.type || "image/png" });
+        await loadImageFile(file, false);
+        setAlertBar({ message: `Opened "${initialImage.name}" from Video Editor.`, tone: "info" });
+      } catch {
+        setAlertBar({ message: `Could not load "${initialImage.name}" into Photo Studio.`, tone: "error" });
+      }
+    })();
+  }, [initialImage]);
 
   // PF09: Clipboard paste image (Ctrl+V) as new layer or new document
   useEffect(() => {
@@ -782,11 +892,185 @@ export function PhotoEditor({
     commitDoc(flattenPhotoDocument(doc, img, source), "Flatten image");
   }
 
-  function handleResizeImage(width: number, height: number, _quality: ResampleQuality) {
+  async function resampleImageElement(
+    img: HTMLImageElement,
+    width: number,
+    height: number,
+    quality: ResampleQuality,
+  ): Promise<{ image: HTMLImageElement; source: PhotoImageSource }> {
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(width));
+    c.height = Math.max(1, Math.round(height));
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      ctx.imageSmoothingEnabled = quality !== "low";
+      ctx.imageSmoothingQuality = quality;
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+    }
+    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"));
+    if (!blob) throw new Error("Failed to resample image");
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const source = createImageSource(bytes, "image/png");
+    const decoded = await decodeImageAsset(source);
+    return { image: decoded, source };
+  }
+
+  function handleResizeImage(width: number, height: number, quality: ResampleQuality) {
     if (!doc) return;
-    commitDoc(resizeDocumentDimensions(doc, width, height), `Resize image (${width}×${height})`);
-    setResizeImageOpen(false);
-    setStatus(`Resized image to ${width} × ${height} px.`);
+    void (async () => {
+      setBusy(true);
+      try {
+        let next = resizeDocumentDimensions(doc, width, height);
+        if (doc.baseImage) {
+          const resampled = await resampleImageElement(doc.baseImage, width, height, quality);
+          next = { ...next, baseImage: resampled.image, baseImageSource: resampled.source };
+        }
+        commitDoc(next, `Resize image (${width}×${height}, ${quality})`);
+        setResizeImageOpen(false);
+        setAlertBar({ message: `Resized image to ${width} × ${height} px (${quality} resampling).`, tone: "success" });
+      } catch {
+        commitDoc(resizeDocumentDimensions(doc, width, height), `Resize image (${width}×${height})`);
+        setResizeImageOpen(false);
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }
+
+  function insertPhotoMotionGraphic(preset: PhotoMotionGraphicPreset) {
+    if (!doc) return;
+    let layer: PhotoLayer;
+    if (preset.layerKind === "text") {
+      layer = createTextLayer(
+        preset.text || preset.name,
+        0,
+        0,
+        preset.previewColor,
+        preset.fontSize ?? 64,
+      );
+      if (layer.text && preset.fontFamily) {
+        layer = { ...layer, name: preset.name, text: { ...layer.text, fontFamily: preset.fontFamily, shadow: true } };
+      }
+    } else if (preset.layerKind === "shape") {
+      layer = createShapeLayer(
+        preset.shapeVariant ?? "rounded",
+        0,
+        0,
+        preset.fill ?? "transparent",
+        preset.stroke ?? preset.previewColor,
+      );
+      layer = { ...layer, name: preset.name };
+    } else {
+      layer = createGradientLayer(
+        {
+          kind: preset.gradientKind ?? "linear",
+          x0: 0,
+          y0: 0,
+          x1: 1,
+          y1: 1,
+          startColor: preset.gradientStart ?? preset.previewColor,
+          endColor: preset.gradientEnd ?? "#0e1013",
+          endTransparent: true,
+        },
+        preset.name,
+      );
+      layer = { ...layer, opacity: 65 };
+    }
+    commitDoc({ ...doc, layers: [...doc.layers, layer], activeLayerId: layer.id }, `Add graphic: ${preset.name}`);
+    setRightTab("layers");
+    setTool("move");
+    setAlertBar({ message: `Added "${preset.name}" graphic layer.`, tone: "success" });
+  }
+
+  function handleSendCurrentPhotoToVideo(target: "current" | "new" | string) {
+    if (!doc || !onSendToVideo) return;
+    const out = document.createElement("canvas");
+    renderPhotoDocument(out, doc, { limit: Infinity });
+    const dataUrl = out.toDataURL("image/png");
+    setSendVideoOpen(false);
+    onSendToVideo(dataUrl, `${doc.name.replace(/\.[^.]+$/, "")}.png`, target);
+  }
+
+  function startCanvasHandleDrag(
+    event: PointerEvent<HTMLDivElement>,
+    mode: "crop-nw" | "crop-ne" | "crop-sw" | "crop-se" | "crop-move" | "layer-scale" | "layer-rotate",
+  ) {
+    if (!doc) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const frameRect = canvasRef.current?.getBoundingClientRect();
+    const origCrop = doc.transform.freeCrop ?? { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+    const cx = frameRect ? frameRect.left + frameRect.width * (0.5 + (activeLayer?.x ?? 0)) : event.clientX;
+    const cy = frameRect ? frameRect.top + frameRect.height * (0.5 + (activeLayer?.y ?? 0)) : event.clientY;
+    handleDragRef.current = {
+      mode,
+      startX: event.clientX,
+      startY: event.clientY,
+      origCrop,
+      origScale: activeLayer?.scale ?? 1,
+      origRotation: activeLayer?.rotation ?? 0,
+      centerX: cx,
+      centerY: cy,
+    };
+
+    const onMove = (e: globalThis.PointerEvent) => {
+      const h = handleDragRef.current;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const cur = latestCanvasRef.current.doc;
+      if (!h || !rect || !cur) return;
+      const dx = (e.clientX - h.startX) / Math.max(1, rect.width);
+      const dy = (e.clientY - h.startY) / Math.max(1, rect.height);
+
+      if (h.mode.startsWith("crop-") && h.origCrop) {
+        let { x, y, w, h: ch } = h.origCrop;
+        if (h.mode === "crop-move") {
+          x = clampNum(x + dx, 0, 1 - w);
+          y = clampNum(y + dy, 0, 1 - ch);
+        } else if (h.mode === "crop-nw") {
+          const nx = clampNum(x + dx, 0, x + w - 0.08);
+          const ny = clampNum(y + dy, 0, y + ch - 0.08);
+          w = w + (x - nx);
+          ch = ch + (y - ny);
+          x = nx;
+          y = ny;
+        } else if (h.mode === "crop-ne") {
+          const ny = clampNum(y + dy, 0, y + ch - 0.08);
+          w = clampNum(w + dx, 0.08, 1 - x);
+          ch = ch + (y - ny);
+          y = ny;
+        } else if (h.mode === "crop-sw") {
+          const nx = clampNum(x + dx, 0, x + w - 0.08);
+          w = w + (x - nx);
+          x = nx;
+          ch = clampNum(ch + dy, 0.08, 1 - y);
+        } else if (h.mode === "crop-se") {
+          w = clampNum(w + dx, 0.08, 1 - x);
+          ch = clampNum(ch + dy, 0.08, 1 - y);
+        }
+        previewDoc({ ...cur, transform: { ...cur.transform, freeCrop: { x, y, w, h: ch } } });
+      } else if (h.mode === "layer-scale" && activeLayer && h.origScale !== undefined) {
+        const delta = (dx + dy) * 1.4;
+        const nextScale = clampNum(h.origScale + delta, 0.1, 4);
+        previewDoc(updateLayer(cur, activeLayer.id, (l) => ({ ...l, scale: nextScale })));
+      } else if (h.mode === "layer-rotate" && activeLayer && h.centerX !== undefined && h.centerY !== undefined) {
+        const angle = (Math.atan2(e.clientY - h.centerY, e.clientX - h.centerX) * 180) / Math.PI + 90;
+        const snapped = e.shiftKey ? Math.round(angle / 15) * 15 : Math.round(angle);
+        previewDoc(updateLayer(cur, activeLayer.id, (l) => ({ ...l, rotation: clampNum(snapped, -180, 180) })));
+      }
+    };
+
+    const onUp = () => {
+      const h = handleDragRef.current;
+      handleDragRef.current = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (h?.mode.startsWith("crop-")) commitLiveIfNeeded("Adjust free crop");
+      else if (h?.mode === "layer-scale") commitLiveIfNeeded("Scale layer on canvas");
+      else if (h?.mode === "layer-rotate") commitLiveIfNeeded("Rotate layer on canvas");
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   }
 
   function handleResizeCanvas(width: number, height: number, anchor: Anchor9, bg: string | null) {
@@ -1259,7 +1543,7 @@ export function PhotoEditor({
       />
 
       {/* Top Studio Header Bar — 3 clean groups (Step 2) */}
-      <header className="photo-bar">
+      <header className="photo-bar" data-tauri-drag-region>
         {/* Left: Home, File Name, Unsaved Dot */}
         <div className="photo-bar-group">
           <button
@@ -1548,13 +1832,65 @@ export function PhotoEditor({
               </div>
             )}
           </div>
+          {onSendToVideo && (
+            <div className="photo-open-wrap">
+              <button
+                className="subtle"
+                type="button"
+                disabled={!doc || busy}
+                title="Send image to Video Editor"
+                onClick={() => {
+                  setOpenMenuOpen(false);
+                  setExportOpen(false);
+                  setSendVideoOpen((v) => !v);
+                }}
+              >
+                <Film size={14} /> To Video
+              </button>
+              {sendVideoOpen && doc && (
+                <div className="photo-popover" role="menu" aria-label="Send photo to Video Editor">
+                  <button type="button" role="menuitem" className="subtle" onClick={() => handleSendCurrentPhotoToVideo("current")}>
+                    <Film size={13} /> Add to current Video project
+                  </button>
+                  <button type="button" role="menuitem" className="subtle" onClick={() => handleSendCurrentPhotoToVideo("new")}>
+                    <FilePlus2 size={13} /> Send to new Video project
+                  </button>
+                  {(recentVideoProjects ?? []).slice(0, 5).map((proj) => (
+                    <button
+                      key={proj.path}
+                      type="button"
+                      role="menuitem"
+                      className="subtle"
+                      onClick={() => handleSendCurrentPhotoToVideo(proj.path)}
+                    >
+                      <FolderOpen size={13} /> Open &amp; add to {proj.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <span className="photo-bar-sep" aria-hidden="true" />
+          <WindowCaptionControls onClose={handleGoHome} />
         </div>
       </header>
 
       {/* Dedicated Active Tool Options Bar (Step 2) */}
       <div className="photo-options-bar" role="region" aria-label="Active tool options">
         <div className="photo-options-content" key={tool}>
-          <span className="photo-options-label">{tools.find((t) => t.id === tool)?.label ?? tool}</span>
+          <span className="photo-active-tool-pill" aria-live="polite" title="Currently selected tool">
+            {(() => {
+              const activeToolObj = tools.find((t) => t.id === tool);
+              const ActiveIcon = activeToolObj?.icon ?? MousePointer2;
+              return (
+                <>
+                  <ActiveIcon size={13} />
+                  <strong>{activeToolObj?.label ?? tool}</strong>
+                  <kbd>{activeToolObj?.key ?? ""}</kbd>
+                </>
+              );
+            })()}
+          </span>
 
           {(tool === "brush" || tool === "eraser") && (
             <>
@@ -1654,6 +1990,23 @@ export function PhotoEditor({
                 />
                 <output>{doc.transform.straighten}°</output>
               </label>
+              {doc.transform.freeCrop ? (
+                <button
+                  type="button"
+                  className="subtle"
+                  onClick={() => patchTransform({ freeCrop: undefined }, "Reset free crop")}
+                >
+                  Reset Crop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="subtle"
+                  onClick={() => patchTransform({ freeCrop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }, "Enable free crop")}
+                >
+                  Free Crop Box
+                </button>
+              )}
             </>
           )}
           {tool === "select" && (
@@ -1865,6 +2218,11 @@ export function PhotoEditor({
                 onPointerUp={onCanvasPointerUp}
                 onPointerCancel={onCanvasPointerUp}
                 onPointerLeave={() => setCursorInfo(undefined)}
+                onDoubleClick={() => {
+                  if (activeLayer?.kind === "text" && !activeLayer.locked) {
+                    setInlineTextId(activeLayer.id);
+                  }
+                }}
               />
               {compare && doc.baseImage && (
                 <div
@@ -1889,12 +2247,83 @@ export function PhotoEditor({
                 </div>
               )}
               {tool === "crop" && (
-                <div className="photo-crop-grid" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                  <span />
+                <div
+                  className="photo-free-crop-box"
+                  style={{
+                    left: `${(doc.transform.freeCrop?.x ?? 0.08) * 100}%`,
+                    top: `${(doc.transform.freeCrop?.y ?? 0.08) * 100}%`,
+                    width: `${(doc.transform.freeCrop?.w ?? 0.84) * 100}%`,
+                    height: `${(doc.transform.freeCrop?.h ?? 0.84) * 100}%`,
+                  }}
+                  onPointerDown={(e) => startCanvasHandleDrag(e, "crop-move")}
+                >
+                  <div className="photo-crop-grid" aria-hidden="true">
+                    <span /><span /><span /><span />
+                  </div>
+                  <div className="photo-crop-handle nw" title="Resize crop" onPointerDown={(e) => startCanvasHandleDrag(e, "crop-nw")} />
+                  <div className="photo-crop-handle ne" title="Resize crop" onPointerDown={(e) => startCanvasHandleDrag(e, "crop-ne")} />
+                  <div className="photo-crop-handle sw" title="Resize crop" onPointerDown={(e) => startCanvasHandleDrag(e, "crop-sw")} />
+                  <div className="photo-crop-handle se" title="Resize crop" onPointerDown={(e) => startCanvasHandleDrag(e, "crop-se")} />
                 </div>
+              )}
+              {tool === "move" && activeLayer && activeLayer.kind !== "background" && !activeLayer.locked && (
+                <div
+                  className="photo-transform-box"
+                  style={{
+                    left: `${(0.5 + activeLayer.x) * 100}%`,
+                    top: `${(0.5 + activeLayer.y) * 100}%`,
+                    transform: `translate(-50%, -50%) rotate(${activeLayer.rotation}deg)`,
+                  }}
+                >
+                  <div
+                    className="photo-transform-rotate"
+                    title="Drag to rotate (Shift snaps 15°)"
+                    onPointerDown={(e) => startCanvasHandleDrag(e, "layer-rotate")}
+                  />
+                  <div className="photo-transform-handle nw" title="Drag to scale" onPointerDown={(e) => startCanvasHandleDrag(e, "layer-scale")} />
+                  <div className="photo-transform-handle ne" title="Drag to scale" onPointerDown={(e) => startCanvasHandleDrag(e, "layer-scale")} />
+                  <div className="photo-transform-handle sw" title="Drag to scale" onPointerDown={(e) => startCanvasHandleDrag(e, "layer-scale")} />
+                  <div className="photo-transform-handle se" title="Drag to scale" onPointerDown={(e) => startCanvasHandleDrag(e, "layer-scale")} />
+                  <button
+                    type="button"
+                    className="photo-transform-del"
+                    title="Delete layer"
+                    aria-label="Delete selected layer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      commitDoc(removeLayer(doc, activeLayer.id), `Delete ${activeLayer.name}`);
+                    }}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              )}
+              {inlineTextId && activeLayer?.id === inlineTextId && activeLayer.kind === "text" && activeLayer.text && (
+                <input
+                  type="text"
+                  className="photo-inline-canvas-text"
+                  aria-label="Edit text directly on canvas"
+                  autoFocus
+                  value={activeLayer.text.content}
+                  style={{
+                    left: `${(0.5 + activeLayer.x) * 100}%`,
+                    top: `${(0.5 + activeLayer.y) * 100}%`,
+                    color: activeLayer.text.color,
+                    fontFamily: activeLayer.text.fontFamily,
+                  }}
+                  onChange={(e) =>
+                    patchActiveLayer({ text: { ...activeLayer.text!, content: e.currentTarget.value } })
+                  }
+                  onBlur={() => {
+                    commitLiveIfNeeded("Edit text on canvas");
+                    setInlineTextId(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === "Escape") {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                />
               )}
               {showGrid && <div className="photo-pixel-grid" aria-hidden="true" />}
               {(doc.guides ?? []).map((g) => (
@@ -2320,6 +2749,44 @@ export function PhotoEditor({
                     <Layers size={13} /> Flatten
                   </button>
                 </div>
+                <div style={{ marginBottom: 8 }}>
+                  <button
+                    type="button"
+                    className={`subtle wide${graphicsOpen ? " on" : ""}`}
+                    onClick={() => setGraphicsOpen((v) => !v)}
+                  >
+                    <Sparkles size={13} /> Motion Graphics &amp; Overlays ({PHOTO_MOTION_GRAPHICS.length})
+                  </button>
+                  {graphicsOpen && (
+                    <div className="photo-graphics-drawer">
+                      <div className="photo-graphics-cats">
+                        {["All", "Frames", "Typography", "Badges", "Gradients", "Social", "Cinematic"].map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            className={`photo-preset-chip${graphicsCategory === cat ? " active" : ""}`}
+                            onClick={() => setGraphicsCategory(cat)}
+                          >
+                            {cat}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="photo-graphics-grid">
+                        {PHOTO_MOTION_GRAPHICS.filter((g) => graphicsCategory === "All" || g.category === graphicsCategory).map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            className="photo-graphic-card"
+                            onClick={() => insertPhotoMotionGraphic(preset)}
+                          >
+                            <span className="photo-graphic-swatch" style={{ background: preset.previewColor }} />
+                            <span>{preset.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 {activeLayer && (
                   <div className="photo-layer-props">
@@ -2385,7 +2852,7 @@ export function PhotoEditor({
                             onPointerUp={() => commitLiveIfNeeded("Resize text")}
                           />
                         </label>
-                        <div className="photo-inline-row">
+                        <div className="photo-stacked-fields">
                           <label className="field">
                             <span>Font</span>
                             <Select
@@ -2706,6 +3173,14 @@ export function PhotoEditor({
       )}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       {batchExportOpen && <BatchExportDialog onClose={() => setBatchExportOpen(false)} />}
+      {alertBar && (
+        <CustomAlertBar
+          message={alertBar.message}
+          tone={alertBar.tone}
+          onDismiss={() => setAlertBar(null)}
+        />
+      )}
+      <CustomConfirmModal dialog={confirmModal} onClose={() => setConfirmModal(null)} />
     </section>
   );
 }
