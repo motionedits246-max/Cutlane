@@ -136,11 +136,11 @@ pub struct Asset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_digest: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    audio_codec: Option<String>,
+    pub(crate) audio_codec: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_timecode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    channels: Option<u64>,
+    pub(crate) channels: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) bytes: Option<u64>,
     pub poster: Option<PathBuf>,
