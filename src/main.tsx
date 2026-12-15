@@ -299,7 +299,7 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import * as io from "./desktop";
 import {
@@ -384,7 +384,12 @@ import {
   summarizeProjectForAi,
   type AiToolExecutionLog,
 } from "./ai-agent-tools";
+import { describeTimelineClipCount, isTimelineClipCountQuestion, runAiSession, type AiToolOutcome } from "./ai-session";
+import { requestsGeneratedVideo } from "./ai-plan-response";
+import { readAiChat, writeAiChat } from "./ai-chat-history";
+import type { GeneratedImportOptions } from "./ai-agent-tools";
 import { AiSidebar, AiWorkingBlocker, type AiChatTurn } from "./ai-studio-panel";
+import { validateCliProfileDraft, type CliProfileDraft } from "./ai-connections";
 import { ColorClipsPanel, ColorLooksPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
@@ -2108,7 +2113,16 @@ function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [home, mode]);
   const [aiConfig, setAiConfig] = useState<AiControlConfig>(() => loadAiControlConfig());
+  const [cliProfileDraft, setCliProfileDraft] = useState<CliProfileDraft | null>(null);
+  function offerAiCliProfile(args: Record<string, unknown>): string {
+    const draft = validateCliProfileDraft(args);
+    setCliProfileDraft(draft);
+    return `Prepared a profile for "${draft.name}". Review it and click Save coding agent. Nothing was saved or executed.`;
+  }
   const [aiTurns, setAiTurns] = useState<AiChatTurn[]>([]);
+  const activeDraftId = useRef<string>(uid());
+  const chatKey = projectPath ? `project:${projectPath}` : `draft:${activeDraftId.current}`;
+
   const displayedAiTurns = useMemo(() => aiTurns.map((turn) => ({
     ...turn,
     undoCount: turn.undone ? Math.max(1, turn.undoCount) : editGroupCount(history, turn.id),
@@ -2125,11 +2139,24 @@ function App() {
   const [aiProviderLabel, setAiProviderLabel] = useState("");
   const aiAbortRef = useRef<AbortController | null>(null);
   const aiLastPromptRef = useRef<string>("");
+  useEffect(() => {
+    if (aiBusy) return;
+    writeAiChat(localStorage, chatKey, aiTurns.filter((turn) => !turn.undone && !turn.error));
+  }, [aiBusy, aiTurns, chatKey]);
   useEffect(() => { saveAiControlConfig(aiConfig); }, [aiConfig]);
   useEffect(() => {
     let active = true;
     void hydrateProviderApiKeys(loadAiControlConfig()).then((hydrated) => {
-      if (active) setAiConfig((curr) => ({ ...curr, providers: hydrated.providers }));
+      if (active) setAiConfig((curr) => {
+        const providers = { ...curr.providers };
+        for (const entry of Object.values(hydrated.providers)) {
+          const current = providers[entry.id];
+          if (current?.baseUrl === entry.baseUrl && current.protocol === entry.protocol && !current.apiKey && entry.apiKey) {
+            providers[entry.id] = { ...current, apiKey: entry.apiKey };
+          }
+        }
+        return { ...curr, providers };
+      });
     });
     return () => { active = false; };
   }, []);
@@ -2156,7 +2183,6 @@ function App() {
   const [compatibilitySources, setCompatibilitySources] = useState<ReadonlySet<string>>(() => new Set());
   const [proxyBuilding, setProxyBuilding] = useState("");
   const [notice, setNotice] = useState("");
-  const activeDraftId = useRef<string>(uid());
   const deletedDraftIds = useRef(new Set<string>());
   const backupTimer = useRef<number | undefined>(undefined);
   const suppressBackupHistory = useRef<HistoryState | null>(null);
@@ -3605,7 +3631,18 @@ function App() {
   async function prepareGeneratedAsset(file: File, options?: { durationSeconds?: number }): Promise<Asset> {
     if (io.desktop) return io.saveGeneratedMedia(file);
     const [asset] = await probeBrowserFiles([file]);
-    if (!asset || !asset.width || !asset.height) throw new Error("Could not read the generated media.");
+    if (!asset) throw new Error("Could not read the generated media.");
+    if (asset.kind === "audio") {
+      if (!Number.isFinite(asset.duration) || asset.duration <= 0) {
+        URL.revokeObjectURL(asset.path);
+        throw new Error("The generated sound has no readable duration.");
+      }
+      return asset;
+    }
+    if (!asset.width || !asset.height) {
+      URL.revokeObjectURL(asset.path);
+      throw new Error("Could not read the generated media dimensions.");
+    }
     if (asset.kind === "video" && (!Number.isFinite(asset.duration) || asset.duration <= 0)) {
       const duration = options?.durationSeconds;
       if (!duration || !Number.isFinite(duration) || duration > 60) {
@@ -3669,10 +3706,10 @@ function App() {
     file: File,
     commitGenerated: (update: (root: Project) => Project) => void = commitRoot,
     isCurrent: () => boolean = () => true,
-    options?: { durationSeconds?: number },
+    options?: GeneratedImportOptions,
   ): Promise<string> {
     const epoch = projectEpoch.current;
-    const at = position.current;
+    const at = options?.atSeconds ?? position.current;
     const asset = await prepareGeneratedAsset(file, options);
     if (projectEpoch.current !== epoch || !isCurrent()) {
       if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
@@ -3680,8 +3717,20 @@ function App() {
     }
     const organized = { ...asset, organization: { addedAt: Date.now(), ...asset.organization } };
     const clipId = uid();
+    const place = (asset.kind === "video" || asset.kind === "audio") && options?.addToTimeline !== false;
     commitGenerated((root) => {
-      if (asset.kind !== "video") return { ...root, assets: [...root.assets, organized] };
+      if (!place) return { ...root, assets: [...root.assets, organized] };
+      if (asset.kind === "audio") {
+        return changeTimeline(root, activeAddress, (p) => {
+          const start = roundTime(Math.max(0, at), p.fps);
+          const editable = p.tracks.find((track) => track.kind === "audio" && !track.locked && !track.muted && !track.hidden && !p.clips.some(
+            (clip) => clip.trackId === track.id && clip.start < start + asset.duration - 0.001 && endOf(clip) > start + 0.001,
+          ));
+          const lane = editable ?? createTrack("audio", p.tracks.filter((track) => track.kind === "audio").length + 1);
+          const clip: Clip = { ...newClip(lane, start, organized), id: clipId, audioRole: "effects" };
+          return { ...p, assets: [...p.assets, organized], tracks: editable ? p.tracks : [...p.tracks, lane], clips: [...p.clips, clip] };
+        });
+      }
       return changeTimeline(root, activeAddress, (p) => {
         const canvas = p.matchFirstClip ? matchCanvas(asset, p.fps) : undefined;
         const start = roundTime(Math.max(0, at), canvas?.fps ?? p.fps);
@@ -3696,7 +3745,7 @@ function App() {
     });
     setMediaSelected(asset.id);
     setTab("Media");
-    return asset.kind === "video"
+    return place
       ? `Imported "${file.name}" to Media Library and placed it on the timeline.`
       : `Imported "${file.name}" to Media Library.`;
   }
@@ -3706,17 +3755,25 @@ function App() {
     const address = activeAddress;
     const scope = latestAiScope.current;
     const chosenId = selected ?? undefined;
+    let expectedRoot = latestProject.current;
     const getPlayhead = () => position.current;
     const getProject = () => timelineView(latestProject.current, address);
     const isCurrent = () => !signal?.aborted && projectEpoch.current === epoch && scope.key !== null && latestAiScope.current === scope;
+    const assertCurrent = () => {
+      if (!isCurrent() || (owner && latestProject.current !== expectedRoot)) {
+        throw new Error("The project or timeline changed. No further AI edits were applied.");
+      }
+    };
     const commitGenerated = (update: (root: Project) => Project) => {
-      if (!isCurrent()) throw new Error("The project or timeline changed. Run this edit again in the intended timeline.");
-      commitRoot((root) => isCurrent() ? update(root) : root, owner);
+      assertCurrent();
+      // Flush only AI tool commits so the next tool reads the actual updated timeline.
+      flushSync(() => commitRoot((root) => isCurrent() ? update(root) : root, owner));
+      expectedRoot = latestProject.current;
     };
     const commitProject = (update: (view: Project) => Project) =>
       commitGenerated((root) => changeTimeline(root, address, update));
     const persistGenerated: (
-      file: File, submit: typeof commitGenerated, isValid: typeof isCurrent, options?: { durationSeconds?: number },
+      file: File, submit: typeof commitGenerated, isValid: typeof isCurrent, options?: GeneratedImportOptions,
     ) => Promise<string> = importAiGeneratedFile;
     return {
       getProject,
@@ -3724,6 +3781,7 @@ function App() {
       getPlayhead,
       commitProject,
       isCurrent,
+      assertCurrent,
       signal,
       splitAtPlayhead: (clipId?: string) => {
         if (!clipId) throw new Error("Choose a clip to split.");
@@ -3750,10 +3808,10 @@ function App() {
           return placed.added.length ? { ...view, tracks: placed.tracks, assets: media.assets, clips: [...view.clips, ...placed.added] } : view;
         });
       },
-      importGeneratedFile: (file: File, options?: { durationSeconds?: number }) =>
+      importGeneratedFile: (file: File, options?: GeneratedImportOptions) =>
         persistGenerated(file, commitGenerated, isCurrent, options),
       getAiConfig: () => aiConfig,
-      getActivePermissions: () => aiConfig.agents[aiConfig.activeAgent]?.permissions,
+      getActivePermissions: () => owner ? undefined : aiConfig.agents[aiConfig.activeAgent]?.permissions,
     };
   }
 
@@ -3777,137 +3835,102 @@ function App() {
   }
 
   async function runAiPromptSession(promptText: string) {
-    if (aiAbortRef.current) return;
+    if (aiAbortRef.current || aiConfig.route === "cli") return;
     aiLastPromptRef.current = promptText;
     const ctrl = new AbortController();
     aiAbortRef.current = ctrl;
     const turnId = uid();
     const runtime = makeAiRuntime(turnId, ctrl.signal);
-    const originalProject = latestProject.current;
     const activeProv = aiConfig.providers[aiConfig.activeProvider];
     const providerLabel = hasConfiguredApiKey(activeProv)
       ? `${activeProv.name}${activeProv.model ? ` (${activeProv.model})` : ""}`
       : "Offline Planner";
+    const priorTurns = aiTurns.filter((turn) => turn.reply && !turn.error && !turn.undone).slice(-16);
+    const countQuestion = isTimelineClipCountQuestion(promptText);
+    const generateVideo = requestsGeneratedVideo(promptText);
+    const explicitAgentRegistration = (message: string) =>
+      /\b(?:add|register|save|set up|connect|configure)\b[\s\S]{0,100}\b(?:cli|coding agent|agent profile|mcp)\b/i.test(message)
+      && !/\b(?:do not|don’t|don't|never)\b/i.test(message);
+    const canProposeAgent = explicitAgentRegistration(promptText)
+      || Boolean(priorTurns.at(-1) && explicitAgentRegistration(priorTurns.at(-1)!.prompt)
+        && /\b(?:command|executable|path)\b/i.test(priorTurns.at(-1)!.reply));
+    let completedSteps = 0;
 
     setAiBusy(true);
     setAiLastError(null);
-    setAiCurrentStep("Thinking…");
-    setAiSummary("Thinking…");
+    setAiCurrentStep(countQuestion ? "Checking the timeline…" : "Planning edits…");
+    setAiSummary("");
     setAiProviderLabel(providerLabel);
-    setAiTurns((prev) => [
-      ...prev,
-      {
-        id: turnId,
-        prompt: promptText,
-        reply: "Thinking…",
-        source: providerLabel,
-        steps: [],
-        undoCount: 0,
-        createdAt: Date.now(),
-      },
-    ]);
+    setAiTurns((prev) => [...prev, {
+      id: turnId, prompt: promptText, reply: "", source: countQuestion ? "Cutlane" : providerLabel,
+      steps: [], undoCount: 0, createdAt: Date.now(),
+    }].slice(-64));
 
+    const stateJson = () => summarizeProjectForAi(runtime.getProject(), runtime.getSelectedClipId(), runtime.getPlayhead());
     try {
-      const stateJson = summarizeProjectForAi(project, selected ?? undefined, position.current);
-      const plan = await planAiEdits(
-        promptText,
-        stateJson,
-        formatToolSchemasForPrompt(),
-        aiConfig,
-        ctrl.signal,
-        aiTurns.filter((turn) => !turn.error && !turn.undone).slice(-4),
-      );
-      if (ctrl.signal.aborted) return;
-      if (!runtime.isCurrent() || latestProject.current !== originalProject) {
-        throw new Error("The project changed while the AI was planning. Run the request again on the current project.");
-      }
-      const renderingVideo = plan.calls.some((call) => call.tool === "assets.generate_video_code");
-      const pendingSummary = renderingVideo ? "Rendering your video…" : plan.summary;
-      setAiProviderLabel(plan.source);
-      setAiSummary(pendingSummary);
-      setAiTurns((prev) =>
-        prev.map((t) => (t.id === turnId ? { ...t, reply: pendingSummary, source: plan.source } : t)),
-      );
-
-      for (const call of plan.calls) {
-        if (ctrl.signal.aborted) break;
-        if (!runtime.isCurrent()) throw new Error("The project or timeline changed before the AI finished. No further edits were applied.");
-        const stepId = uid();
-        const stepLabel = call.reason || call.tool;
-        setAiCurrentStep(stepLabel);
-        const startedAt = Date.now();
-        setAiTurns((prev) =>
-          prev.map((t) =>
-            t.id === turnId
-              ? {
-                  ...t,
-                  steps: [
-                    ...t.steps,
-                    { id: stepId, tool: call.tool, args: call.args, reason: call.reason, status: "running", startedAt },
-                  ],
-                }
-              : t,
-          ),
-        );
-        try {
-          const output = await executeAiTool(call.tool, call.args, runtime);
-          setAiTurns((prev) =>
-            prev.map((t) =>
-              t.id === turnId
-                ? {
-                    ...t,
-                    steps: t.steps.map((s) =>
-                      s.id === stepId ? { ...s, status: "done", output, finishedAt: Date.now() } : s,
-                    ),
-                  }
-                : t,
-            ),
-          );
-        } catch (stepErr) {
-          const output = errorMessage(stepErr);
-          setAiTurns((prev) =>
-            prev.map((t) =>
-              t.id === turnId
-                ? {
-                    ...t,
-                    steps: t.steps.map((s) =>
-                      s.id === stepId ? { ...s, status: "error", output, finishedAt: Date.now() } : s,
-                    ),
-                  }
-                : t,
-            ),
-          );
-          if (renderingVideo) throw stepErr;
-        }
-        await new Promise((r) => window.setTimeout(r, 90));
-      }
-      if (ctrl.signal.aborted) {
-        setAiTurns((prev) =>
-          prev.map((t) => (t.id === turnId ? { ...t, reply: "Stopped." } : t)),
-        );
-      }
-      if (renderingVideo && !ctrl.signal.aborted) {
-        setAiSummary("Video added to Media and the timeline.");
-        setAiTurns((prev) => prev.map((turn) => turn.id === turnId
-          ? { ...turn, reply: "Video added to Media and the timeline." } : turn));
-      }
-      setNotice(ctrl.signal.aborted ? "AI stopped." : renderingVideo ? "Video added to Media and the timeline." : plan.summary);
-    } catch (err) {
+      const result = await runAiSession({
+        signal: ctrl.signal,
+        assertCurrent: runtime.assertCurrent,
+        plan: async (outcomes) => {
+          if (countQuestion) return outcomes.length
+            ? { calls: [], source: "Cutlane", summary: describeTimelineClipCount(runtime.getProject().clips.length) }
+            : { calls: [{ tool: "project.get_state", args: {} }], source: "Cutlane", summary: "Checking the timeline" };
+          setAiCurrentStep(outcomes.length ? "Reviewing tool results…" : "Planning edits…");
+          return planAiEdits(promptText, stateJson(), formatToolSchemasForPrompt(), aiConfig, ctrl.signal, priorTurns, outcomes);
+        },
+        onRound: (source) => {
+          setAiProviderLabel(source);
+          setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? { ...turn, source } : turn));
+        },
+        execute: async (call): Promise<AiToolOutcome> => {
+          const stepId = uid();
+          const startedAt = Date.now();
+          const title = call.tool === "assets.generate_video_code" ? "Rendering your video…" : "Running editor tools…";
+          setAiCurrentStep(title);
+          setAiSummary(title);
+          const record: AiToolExecutionLog = { id: stepId, tool: call.tool, args: call.args, status: "running", startedAt };
+          setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? { ...turn, steps: [...turn.steps, record] } : turn));
+          let outcome: AiToolOutcome;
+          try {
+            if (generateVideo && call.tool === "timeline.delete_clip") throw new Error("Original clips were kept while generating the video.");
+            if (call.tool === "settings.offer_cli_profile" && !canProposeAgent) {
+              throw new Error("Ask explicitly to add a CLI coding agent before suggesting a profile.");
+            }
+            const output = call.tool === "settings.offer_cli_profile"
+              ? offerAiCliProfile(call.args)
+              : await executeAiTool(call.tool, call.args, runtime);
+            outcome = { tool: call.tool, ok: true, output, detail: call.tool === "project.get_state" ? stateJson() : undefined };
+            completedSteps++;
+          } catch (error) {
+            outcome = { tool: call.tool, ok: false, output: errorMessage(error) };
+          }
+          setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? {
+            ...turn, steps: turn.steps.map((step) => step.id === stepId ? {
+              ...step, output: outcome.output, status: outcome.ok ? "done" : "error", finishedAt: Date.now(),
+            } : step),
+          } : turn));
+          return outcome;
+        },
+      });
       if (!ctrl.signal.aborted) {
-        const msg = errorMessage(err);
-        setAiLastError(msg);
-        setAiTurns((prev) =>
-          prev.map((t) => (t.id === turnId ? { ...t, reply: msg, error: msg } : t)),
-        );
-        setNotice(`AI error: ${msg}`);
+        setAiTurns((turns) => turns.map((turn) => turn.id === turnId
+          ? { ...turn, reply: result.reply, source: result.source } : turn));
+      }
+    } catch (error) {
+      if (!ctrl.signal.aborted) {
+        const msg = errorMessage(error);
+        // Retry is only safe before a successful tool has possibly edited the timeline.
+        if (!completedSteps) setAiLastError(msg);
+        setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? { ...turn, error: msg } : turn));
       }
     } finally {
-      if (ctrl.signal.aborted) setAiTurns((turns) => turns.map((turn) =>
-        turn.id === turnId ? { ...turn, reply: "Stopped." } : turn));
+      if (ctrl.signal.aborted) setAiTurns((turns) => turns.map((turn) => turn.id === turnId
+        ? { ...turn, reply: completedSteps ? "Stopped. Completed edits are kept unless you undo this reply." : "Stopped." } : turn));
       if (aiAbortRef.current === ctrl) {
         aiAbortRef.current = null;
         setAiBusy(false);
         setAiCurrentStep("");
+        setAiSummary("");
       }
     }
   }
@@ -3953,7 +3976,7 @@ function App() {
       setTrackMenu(false);
       setContext(undefined);
       if (leavingPhoto) setMode("Edit");
-    });
+    }, "home", "back");
     if (dirty && mode !== "Photo" && suppressBackupHistory.current !== history) {
       const slotId = activeDraftId.current;
       const epoch = projectEpoch.current;
@@ -3995,6 +4018,12 @@ function App() {
     setBatchTimelines([]);
     setRenderCache(undefined);
     projectEpoch.current++;
+    aiAbortRef.current?.abort();
+    aiLastPromptRef.current = "";
+    setCliProfileDraft(null);
+    const historyKey = path ? `project:${path}` : `draft:${activeDraftId.current}`;
+    setAiTurns(readAiChat(localStorage, historyKey).map((turn) => ({ ...turn, steps: [], undoCount: 0 })));
+    setAiLastError(null);
     setBeforePreset(undefined);
     setShowBeforePreset(false);
     proxyRequests.current.clear();
@@ -10552,6 +10581,8 @@ function App() {
             onClose={() => setAiStudioOpen(false)}
             config={aiConfig}
             onChangeConfig={setAiConfig}
+            cliProfileDraft={cliProfileDraft}
+            onDismissCliProfile={() => setCliProfileDraft(null)}
             turns={displayedAiTurns}
             busy={aiBusy}
             currentStep={aiCurrentStep}
@@ -10565,6 +10596,9 @@ function App() {
             onNewChat={() => {
               aiAbortRef.current?.abort();
               setAiTurns([]);
+              aiLastPromptRef.current = "";
+              writeAiChat(localStorage, chatKey, []);
+              setCliProfileDraft(null);
               setAiLastError(null);
             }}
             onUndoTurn={handleUndoAiTurn}

@@ -50,7 +50,7 @@ export const onnxVisionModel = async (id: "identity" | "plates" | "repair") =>
 export async function saveGeneratedMedia(file: File): Promise<Asset> {
   const extensionByType: Record<string, string> = {
     "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp",
-    "video/webm": "webm", "video/mp4": "mp4",
+    "video/webm": "webm", "video/mp4": "mp4", "audio/wav": "wav",
   };
   const container = extensionByType[file.type.split(";", 1)[0].trim().toLowerCase()];
   if (!container) throw new Error("Unsupported generated media type.");

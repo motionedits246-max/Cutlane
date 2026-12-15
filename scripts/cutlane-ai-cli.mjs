@@ -299,21 +299,40 @@ function executeTool(execTool, args = {}, fallbackProjectPath) {
     return { ok: false, tool: execTool, error: denied };
   }
 
+  // Profiles exported by the desktop app are bound to the saved project the
+  // owner selected. Resolve to a concrete path before any input or output.
+  const scopedInput = process.env.CUTLANE_PROJECT_PATH?.trim();
+  const scope = scopedInput ? fs.realpathSync(path.resolve(scopedInput)) : undefined;
+  if (scope && path.extname(scope).toLowerCase() !== ".cutlane") {
+    return { ok: false, tool: execTool, error: "A bridge profile must point to a saved .cutlane project." };
+  }
+  const requestedProject = args.projectPath || fallbackProjectPath;
+  if (scope && requestedProject && fs.realpathSync(path.resolve(String(requestedProject))) !== scope) {
+    return { ok: false, tool: execTool, error: "This bridge profile is limited to its selected Cutlane project." };
+  }
+
   if (execTool === "assets.generate_svg_asset") {
-    const out = path.resolve(String(args.outPath || "cutlane-ai-asset.svg"));
-    const w = Number(args.width || 1920);
-    const h = Number(args.height || 1080);
+    let out;
+    if (scope) {
+      const dir = path.dirname(scope);
+      const name = path.basename(String(args.outPath || "")).replace(/\.svg$/i, "").replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 64);
+      out = path.join(dir, `${name || "cutlane-ai-asset"}-${crypto.randomUUID().slice(0, 8)}.svg`);
+    } else {
+      out = path.resolve(String(args.outPath || "cutlane-ai-asset.svg"));
+    }
+    const w = Math.min(8192, Math.max(16, Number(args.width) || 1920));
+    const h = Math.min(8192, Math.max(16, Number(args.height) || 1080));
     const title = String(args.prompt || "CUTLANE STUDIO").replace(/[<>&"]/g, "");
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
   <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0b1220"/><stop offset="100%" stop-color="#1c3b6a"/></linearGradient></defs>
   <rect width="100%" height="100%" fill="url(#g)"/>
   <text x="50%" y="50%" text-anchor="middle" fill="#eef2f6" font-family="system-ui,sans-serif" font-size="${Math.round(h * 0.065)}" font-weight="700">${title}</text>
 </svg>`;
-    fs.writeFileSync(out, svg, "utf8");
+    fs.writeFileSync(out, svg, scope ? { encoding: "utf8", flag: "wx" } : "utf8");
     return { ok: true, tool: execTool, output: out };
   }
 
-  const projectPath = args.projectPath || fallbackProjectPath;
+  const projectPath = scope || args.projectPath || fallbackProjectPath;
   if (!projectPath) {
     return { ok: false, tool: execTool, error: "Provide --project <file.cutlane> (or projectPath arg)." };
   }

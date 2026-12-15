@@ -1,9 +1,16 @@
 import {
   AlertCircle,
   ArrowLeft,
+  AudioLines,
+  ListChecks,
+  WandSparkles,
   ChevronDown,
   ChevronRight,
   ClipboardCopy,
+  Cable,
+  Download,
+  SlidersHorizontal,
+  Terminal,
   Check,
   Plus,
   RefreshCw,
@@ -24,6 +31,7 @@ import {
   hasConfiguredApiKey,
   loadCachedProviderModels,
   persistProviderApiKey,
+  removeCachedProviderModels,
   saveCachedProviderModels,
   testProviderConnection,
   type AiControlConfig,
@@ -36,7 +44,13 @@ import { CUTLANE_AI_TOOLS, type AiToolExecutionLog } from "./ai-agent-tools";
 import { desktop } from "./desktop";
 import { LoadingBar } from "./loading-bar";
 import { Select } from "./select";
+import {
+  customAgentId, customProviderId, isCustomAgentId, isCustomProviderId, validateCliProfileDraft, validateProviderProfileDraft,
+  type CliProfileDraft, type ProviderProfileDraft,
+} from "./ai-connections";
 import "./ai-studio.css";
+import "./ai-connections.css";
+import cliBridgeSource from "../scripts/cutlane-ai-cli.mjs?raw";
 
 export interface AiChatTurn {
   id: string;
@@ -54,8 +68,16 @@ export interface AiChatTurn {
 const SUGGESTION_CHIPS = [
   { label: "Cinematic look", prompt: "Apply a cinematic Kodak 2383 color grade to the clip" },
   { label: "Add title", prompt: 'Add a title "CUTLANE STUDIO" at the playhead' },
-  { label: "Speed up", prompt: "Set clip speed to 1.5x" },
+  { label: "Whoosh", prompt: "Make a whoosh sound effect and add it to the timeline" },
 ];
+const STARTERS = [
+  { title: "Inspect timeline", detail: "Count the clips in this timeline", prompt: "How many clips are on the timeline?", Icon: ListChecks },
+  { title: "Make a sound effect", detail: "Create an audible whoosh at the playhead", prompt: "Make a whoosh sound effect and add it to the timeline", Icon: AudioLines },
+  { title: "Design an intro", detail: "Render a custom 3D Cutlane title", prompt: "Generate a four-second 3D intro video titled Cutlane", Icon: WandSparkles },
+];
+
+const toolLabel = (name: string) => CUTLANE_AI_TOOLS.find((tool) => tool.name === name)?.name
+  .split(".")[1].replace(/_/g, " ") ?? name.replace(/[._]/g, " ");
 
 export function AiWorkingBlocker({
   active,
@@ -127,6 +149,8 @@ export function AiSidebar({
   onNewChat,
   onUndoTurn,
   onRetryLast,
+  cliProfileDraft,
+  onDismissCliProfile,
 }: {
   open: boolean;
   width: number;
@@ -144,6 +168,8 @@ export function AiSidebar({
   onNewChat: () => void;
   onUndoTurn: (turnId: string) => void;
   onRetryLast: () => void;
+  cliProfileDraft?: CliProfileDraft | null;
+  onDismissCliProfile?: () => void;
 }) {
   const [view, setView] = useState<"chat" | "settings">("chat");
   const [slideDir, setSlideDir] = useState<"none" | "to-settings" | "to-chat">("none");
@@ -160,6 +186,15 @@ export function AiSidebar({
     status: "idle",
   });
   const [keyDraft, setKeyDraft] = useState("");
+  const [providerEditor, setProviderEditor] = useState<{ id?: ByokProviderId; draft: ProviderProfileDraft } | null>(null);
+  const [agentEditor, setAgentEditor] = useState<{ id?: CodingAgentId; name: string; command: string; argsText: string; description: string } | null>(null);
+  const [profileError, setProfileError] = useState("");
+  const [bridgeScriptPath, setBridgeScriptPath] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<"api" | "cli" | "general">("api");
+  const activeConfigRef = useRef(config);
+  activeConfigRef.current = config;
+  const refreshCounter = useRef(0);
   const [edgeWaveKey, setEdgeWaveKey] = useState(0);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
@@ -167,6 +202,11 @@ export function AiSidebar({
   const providerHasKey = hasConfiguredApiKey(activeProvider);
   const selectedAgent: CodingAgentId = config.activeAgent in config.agents ? config.activeAgent : "claude-code";
   const agent = config.agents[selectedAgent];
+  const usingCli = config.route === "cli";
+  const agentName = agent.name;
+  const activeRouteLabel = usingCli ? `CLI bridge · ${agentName}` : providerHasKey
+    ? `API · ${activeProvider.name}${activeProvider.model ? ` · ${activeProvider.model}` : ""}`
+    : "API · Offline planner";
 
   const cachedEntry = modelCache[activeProvider.id];
   const availableModels: ProviderModelInfo[] = cachedEntry?.models ?? [];
@@ -190,6 +230,11 @@ export function AiSidebar({
 
   useEffect(() => {
     setKeyDraft(activeProvider.apiKey);
+  }, [activeProvider.id, activeProvider.apiKey]);
+
+  useEffect(() => {
+    ++refreshCounter.current;
+    setModelsLoading(false);
     setTestState({ status: "idle" });
     setModelsError(null);
     setModelSearch("");
@@ -203,31 +248,33 @@ export function AiSidebar({
 
   async function refreshModels(providerOverride = activeProvider) {
     if (!hasConfiguredApiKey(providerOverride) && providerOverride.id !== "custom") {
-      setModelsError(null);
+      setModelsError("Save an API key or enable keyless access in the profile.");
       return;
     }
+    const requestId = ++refreshCounter.current;
     setModelsLoading(true);
     setModelsError(null);
     try {
       const list = await fetchProviderModels(providerOverride);
-      const updated = saveCachedProviderModels(providerOverride.id, list);
-      setModelCache(updated);
+      if (requestId !== refreshCounter.current) return;
+      setModelCache(saveCachedProviderModels(providerOverride.id, list));
     } catch (err) {
-      setModelsError(err instanceof Error ? err.message : String(err));
+      if (requestId === refreshCounter.current) setModelsError(err instanceof Error ? err.message : String(err));
     } finally {
-      setModelsLoading(false);
+      if (requestId === refreshCounter.current) setModelsLoading(false);
     }
   }
 
   useEffect(() => {
-    if (!open || view !== "settings") return;
+    if (!open || view !== "settings" || settingsSection !== "api") return;
     if (!hasConfiguredApiKey(activeProvider)) return;
     if (!cachedEntry || Date.now() - cachedEntry.fetchedAt > 10 * 60 * 1000) {
       void refreshModels(activeProvider);
     }
-  }, [open, view, activeProvider.id]);
+  }, [open, view, settingsSection, activeProvider.id]);
 
-  function openSettings() {
+  function openSettings(section: "api" | "cli" | "general" = usingCli ? "cli" : "api") {
+    setSettingsSection(section);
     setSlideDir("to-settings");
     setView("settings");
   }
@@ -238,17 +285,24 @@ export function AiSidebar({
   }
 
   function copyText(id: string, text: string) {
-    void navigator.clipboard?.writeText(text);
-    setCopiedId(id);
-    window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1600);
+    if (!navigator.clipboard?.writeText) {
+      setProfileError("Clipboard is unavailable on this device.");
+      return;
+    }
+    void navigator.clipboard.writeText(text).then(() => {
+      setProfileError("");
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1600);
+    }).catch(() => setProfileError("Could not copy to the clipboard."));
   }
 
   function updateProvider(id: ByokProviderId, patch: Partial<AiControlConfig["providers"][ByokProviderId]>) {
-    const nextProvider = { ...config.providers[id], ...patch };
+    const current = activeConfigRef.current;
+    const nextProvider = { ...current.providers[id], ...patch };
     const nextConfig: AiControlConfig = {
-      ...config,
+      ...current,
       providers: {
-        ...config.providers,
+        ...current.providers,
         [id]: nextProvider,
       },
     };
@@ -267,40 +321,191 @@ export function AiSidebar({
   }
 
   async function saveApiKey() {
+    const id = activeProvider.id;
     const trimmed = keyDraft.trim();
-    await persistProviderApiKey(activeProvider.id, trimmed);
-    const updated = updateProvider(activeProvider.id, { apiKey: trimmed });
-    setTestState({ status: "idle" });
-    if (trimmed) {
-      await refreshModels(updated);
+    try {
+      await persistProviderApiKey(id, trimmed);
+      if (!Object.hasOwn(activeConfigRef.current.providers, id)) return;
+      const updated = updateProvider(id, { apiKey: trimmed });
+      if (activeConfigRef.current.activeProvider === id) {
+        setTestState({ status: "idle" });
+        if (trimmed) await refreshModels(updated);
+      }
+    } catch (err) {
+      setTestState({ status: "error", message: err instanceof Error ? err.message : String(err) });
     }
   }
 
   async function removeApiKey() {
-    setKeyDraft("");
-    await persistProviderApiKey(activeProvider.id, "");
-    updateProvider(activeProvider.id, { apiKey: "" });
-    setTestState({ status: "idle" });
-    setModelsError(null);
+    const id = activeProvider.id;
+    try {
+      await persistProviderApiKey(id, "");
+      if (!Object.hasOwn(activeConfigRef.current.providers, id)) return;
+      updateProvider(id, { apiKey: "" });
+      if (activeConfigRef.current.activeProvider === id) {
+        setKeyDraft("");
+        setTestState({ status: "idle" });
+        setModelsError(null);
+      }
+    } catch (err) {
+      setTestState({ status: "error", message: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   async function runConnectionTest() {
+    const requestId = ++refreshCounter.current;
     setTestState({ status: "testing" });
     setModelsLoading(true);
     setModelsError(null);
     try {
       const target = { ...activeProvider, apiKey: keyDraft.trim() || activeProvider.apiKey };
       const { models } = await testProviderConnection(target);
-      const updated = saveCachedProviderModels(target.id, models);
-      setModelCache(updated);
+      if (requestId !== refreshCounter.current) return;
+      setModelCache(saveCachedProviderModels(target.id, models));
       setTestState({ status: "ok", message: `Connected (${models.length} models)` });
     } catch (err) {
+      if (requestId !== refreshCounter.current) return;
       const msg = err instanceof Error ? err.message : String(err);
       setTestState({ status: "error", message: msg });
       setModelsError(msg);
     } finally {
-      setModelsLoading(false);
+      if (requestId === refreshCounter.current) setModelsLoading(false);
     }
+  }
+
+  function selectRoute(route: "api" | "cli") {
+    if (busy) return;
+    onChangeConfig({ ...config, route });
+    setSettingsSection(route);
+  }
+
+  function newProvider() {
+    setProfileError("");
+    setProviderEditor({ draft: { name: "", protocol: "openai", baseUrl: "", model: "", noKeyRequired: false } });
+  }
+
+  function editProvider() {
+    setProfileError("");
+    setProviderEditor({
+      id: activeProvider.id,
+      draft: {
+        name: activeProvider.name,
+        protocol: activeProvider.protocol ?? "openai",
+        baseUrl: activeProvider.baseUrl,
+        model: activeProvider.model,
+        noKeyRequired: activeProvider.noKeyRequired === true,
+      },
+    });
+  }
+
+  function patchProviderDraft(patch: Partial<ProviderProfileDraft>) {
+    setProviderEditor((current) => current ? { ...current, draft: { ...current.draft, ...patch } } : current);
+  }
+
+  async function saveProviderProfile() {
+    if (!providerEditor || profileSaving || busy) return;
+    setProfileError("");
+    setProfileSaving(true);
+    try {
+      const draft = validateProviderProfileDraft(providerEditor.draft);
+      const id = providerEditor.id ?? customProviderId();
+      const existing = activeConfigRef.current.providers[id];
+      const changesConnection = !!existing && (existing.baseUrl !== draft.baseUrl || existing.protocol !== draft.protocol);
+      if (changesConnection) {
+        await persistProviderApiKey(id, "");
+        ++refreshCounter.current;
+        setModelsLoading(false);
+        setModelsError(null);
+        setTestState({ status: "idle" });
+        setModelCache(removeCachedProviderModels(id));
+      }
+      const current = activeConfigRef.current;
+      onChangeConfig({
+        ...current, activeProvider: id, route: "api",
+        providers: {
+          ...current.providers,
+          [id]: { ...draft, id, enabled: true, apiKey: changesConnection ? "" : existing?.apiKey ?? "" },
+        },
+      });
+      setProviderEditor(null);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProfileSaving(false);
+    }
+  }
+
+  async function removeProviderProfile() {
+    if (!isCustomProviderId(activeProvider.id) || profileSaving || busy) return;
+    const id = activeProvider.id;
+    setProfileSaving(true);
+    setProfileError("");
+    try {
+      await persistProviderApiKey(id, "");
+      setModelCache(removeCachedProviderModels(id));
+      const current = activeConfigRef.current;
+      const providers = { ...current.providers };
+      delete providers[id];
+      onChangeConfig({ ...current, providers, activeProvider: "gemini" });
+      setProviderEditor(null);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProfileSaving(false);
+    }
+  }
+
+  function editAgentProfile(draft?: CliProfileDraft, id?: CodingAgentId) {
+    setProfileError("");
+    setAgentEditor({
+      id, name: draft?.name ?? "", command: draft?.command ?? "",
+      argsText: JSON.stringify(draft?.args ?? []), description: draft?.description ?? "",
+    });
+  }
+
+  function saveAgentProfile() {
+    if (!agentEditor || busy) return;
+    setProfileError("");
+    try {
+      let args: unknown;
+      try { args = JSON.parse(agentEditor.argsText || "[]"); }
+      catch { throw new Error('Arguments must be a JSON array, such as ["--profile", "local"].'); }
+      const draft = validateCliProfileDraft({ ...agentEditor, args });
+      const id = agentEditor.id ?? customAgentId();
+      const current = activeConfigRef.current;
+      const existing = current.agents[id];
+      onChangeConfig({
+        ...current, activeAgent: id,
+        agents: {
+          ...current.agents,
+          [id]: {
+            ...draft, id, enabled: existing?.enabled ?? true, autoApproveEdits: false,
+            permissions: existing?.permissions ?? { editTimeline: false, colorGrade: false, generateAssets: false, exportProject: false },
+          },
+        },
+      });
+      setAgentEditor(null);
+      onDismissCliProfile?.();
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function downloadBridge() {
+    const url = URL.createObjectURL(new Blob([cliBridgeSource], { type: "text/javascript" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "cutlane-ai-cli.mjs";
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function removeAgentProfile() {
+    if (!isCustomAgentId(agent.id) || busy) return;
+    const agents = { ...config.agents };
+    delete agents[agent.id];
+    onChangeConfig({ ...config, activeAgent: "claude-code", agents });
+    setAgentEditor(null);
   }
 
   function handleResizeStart(e: React.MouseEvent) {
@@ -322,7 +527,7 @@ export function AiSidebar({
 
   function submitPrompt() {
     const trimmed = prompt.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || usingCli) return;
     setPrompt("");
     onRunPrompt(trimmed);
   }
@@ -365,13 +570,13 @@ export function AiSidebar({
           ) : (
             <>
               <strong className="ai-sidebar-title">
-                <Sparkles size={14} className="ai-spark-ico" /> AI
+                <Sparkles size={15} className="ai-spark-ico" /> AI Studio
               </strong>
               <span className="ai-spacer" />
-              <button type="button" className="ai-ico-btn" title="New chat" aria-label="New chat" onClick={onNewChat}>
+              <button type="button" className="ai-ico-btn" title="New chat" aria-label="New chat" disabled={busy} onClick={onNewChat}>
                 <Plus size={14} />
               </button>
-              <button type="button" className="ai-ico-btn" title="AI settings" aria-label="AI settings" onClick={openSettings}>
+              <button type="button" className="ai-ico-btn" title="AI settings" aria-label="AI settings" onClick={() => openSettings()}>
                 <Settings size={14} />
               </button>
               <button type="button" className="ai-ico-btn" title="Close AI sidebar (Ctrl+Shift+A)" aria-label="Close AI sidebar" onClick={onClose}>
@@ -381,66 +586,96 @@ export function AiSidebar({
           )}
         </header>
 
+        <div className="ai-connection-toolbar">
+          <div className="ai-connection-toggle" role="group" aria-label="Assistant connection">
+            <button type="button" aria-pressed={!usingCli} disabled={busy} onClick={() => selectRoute("api")}><Cable size={13} /> API</button>
+            <button type="button" aria-pressed={usingCli} disabled={busy} onClick={() => selectRoute("cli")}><Terminal size={13} /> CLI bridge</button>
+          </div>
+          <span className="ai-connection-active" title={activeRouteLabel}>{activeRouteLabel}</span>
+        </div>
+        {cliProfileDraft && !usingCli && view === "chat" && (
+          <div className="ai-connection-review" role="status">
+            <span><strong>Agent profile ready to review</strong><small>{cliProfileDraft.name} · Nothing installed or run.</small></span>
+            <button type="button" className="ai-subtle-btn" disabled={busy} onClick={() => { editAgentProfile(cliProfileDraft); openSettings("cli"); }}>Review</button>
+            <button type="button" className="ai-ico-btn" aria-label="Dismiss proposed agent profile" onClick={onDismissCliProfile}><X size={13} /></button>
+          </div>
+        )}
+
         {view === "chat" ? (
           <div className={`ai-view-pane${slideDir === "to-chat" ? " slide-in-left" : ""}`}>
-            <div ref={chatScrollRef} className={`ai-chat-body ai-stagger-2${showNoKeyHero ? " is-centered" : ""}`}>
-              {showNoKeyHero ? (
-                <div className="ai-no-key-card">
-                  <strong>Connect an AI</strong>
-                  <p>Add your own key, or use Ollama on this PC.</p>
-                  <button type="button" className="ai-primary-btn" onClick={openSettings}>
-                    Set up
-                  </button>
-                  <small>Simple edits work offline.</small>
-                </div>
-              ) : turns.length === 0 ? (
-                <div className="ai-no-key-card">
-                  <strong>Ready to edit</strong>
-                  <p>
-                    {activeProvider.model
-                      ? `${activeProvider.name} · ${activeProvider.model}`
-                      : `Choose a model for ${activeProvider.name} in settings.`}
-                  </p>
+            {usingCli ? (
+              <div className="ai-cli-landing">
+                <div className="ai-connection-symbol"><Terminal size={20} /></div>
+                <strong>{agent.name}</strong>
+                <p>This profile connects an external coding agent to a saved Cutlane project over MCP. Cutlane does not launch the agent or send chat messages to it.</p>
+                <button type="button" className="ai-primary-btn" onClick={() => openSettings("cli")}>Configure bridge</button>
+              </div>
+            ) : <>
+            <div ref={chatScrollRef} className="ai-chat-body ai-stagger-2">
+              {turns.length === 0 ? (
+                <div className="ai-studio-welcome">
+                  <span className="ai-studio-emblem"><Sparkles size={21} /></span>
+                  <span className="ai-studio-kicker">CUTLANE STUDIO</span>
+                  <h2>What are we editing?</h2>
+                  <p>Ask about the timeline, make an edit, or create media. Recent messages stay with this project.</p>
                   {!activeProvider.model && (
-                    <button type="button" className="ai-primary-btn" onClick={openSettings}>
-                      Choose model
+                    <button type="button" className="ai-studio-connect" onClick={() => openSettings("api")}>
+                      {showNoKeyHero ? "Connect a model" : "Choose a model"} <ChevronRight size={13} />
                     </button>
                   )}
+                  <div className="ai-studio-starters">
+                    {STARTERS.map(({ title, detail, prompt: command, Icon }) => (
+                      <button type="button" key={title} className="ai-starter" disabled={busy}
+                        onClick={() => setPrompt(command)}>
+                        <span className="ai-starter-icon"><Icon size={15} /></span>
+                        <span><strong>{title}</strong><small>{detail}</small></span>
+                        <ChevronRight size={14} className="ai-starter-arrow" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
-                turns.map((turn) => (
+                turns.map((turn, index) => {
+                  const thinking = busy && index === turns.length - 1 && !turn.reply && !turn.error;
+                  const stepCount = turn.steps.length;
+                  return (
                   <div key={turn.id} className="ai-turn">
                     <div className="ai-bubble-user">{turn.prompt}</div>
+                    {(thinking || (config.showToolTrace && stepCount > 0)) && (
+                      <details className="ai-tool-disclosure">
+                        <summary>
+                          {thinking ? <span className="ai-step-spinner" aria-hidden="true" /> : <ListChecks size={14} />}
+                          <span>{thinking ? "Thinking" : "Tool activity"}</span>
+                          {stepCount > 0 && <small>{stepCount} {stepCount === 1 ? "step" : "steps"}</small>}
+                          <ChevronDown className="ai-tool-chevron" size={13} />
+                        </summary>
+                        {thinking && !stepCount && <div className="ai-step-placeholder">Planning the next step…</div>}
+                        {stepCount > 0 && (
+                          <div className="ai-step-list">
+                            {turn.steps.map((step) => {
+                              const isExpanded = Boolean(expandedStepIds[step.id]);
+                              return (
+                                <div key={step.id} className="ai-step-item">
+                                  <button type="button" className="ai-step-row" aria-expanded={isExpanded}
+                                    onClick={() => setExpandedStepIds((prev) => ({ ...prev, [step.id]: !prev[step.id] }))}>
+                                    <span className="ai-step-label" title={step.output}>{step.output || toolLabel(step.tool)}</span>
+                                    <StepTick status={step.status} />
+                                  </button>
+                                  {isExpanded && <pre className="ai-step-json">{step.output || toolLabel(step.tool)}</pre>}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </details>
+                    )}
+                    {(turn.error || turn.reply) && (
                     <div className={`ai-bubble-reply${turn.error ? " is-error" : ""}`}>
-                      <div className="ai-reply-text">{turn.error ? turn.error : turn.reply}</div>
-                      {turn.steps.length > 0 && (
-                        <div className="ai-step-list">
-                          {turn.steps.map((step) => {
-                            const isExpanded = Boolean(expandedStepIds[step.id]);
-                            return (
-                              <div key={step.id} className="ai-step-item">
-                                <button
-                                  type="button"
-                                  className="ai-step-row"
-                                  onClick={() =>
-                                    setExpandedStepIds((prev) => ({ ...prev, [step.id]: !prev[step.id] }))
-                                  }
-                                >
-                                  <span className="ai-step-label">
-                                    {step.output || step.reason || step.tool}
-                                  </span>
-                                  <StepTick status={step.status} />
-                                </button>
-                                {isExpanded && (
-                                  <pre className="ai-step-json">
-                                    {step.tool} {JSON.stringify(step.args, null, 2)}
-                                  </pre>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                      <div className="ai-final-meta">
+                        <span>{turn.error ? "Couldn’t finish" : "Final answer"}</span>
+                        <small title={turn.source}>{turn.source}</small>
+                      </div>
+                      <div className="ai-reply-text" role={turn.error ? "alert" : "status"}>{turn.error ? turn.error : turn.reply}</div>
                       {turn.undoCount > 0 && (
                         <div className="ai-reply-actions">
                           <button
@@ -455,8 +690,10 @@ export function AiSidebar({
                         </div>
                       )}
                     </div>
+                    )}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -495,7 +732,7 @@ export function AiSidebar({
                 placeholder="Ask for an edit…"
                 onChange={(e) => setPrompt(e.currentTarget.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     submitPrompt();
                   }
@@ -521,7 +758,7 @@ export function AiSidebar({
                   <button
                     type="button"
                     className="ai-model-mini-btn"
-                    onClick={openSettings}
+                    onClick={() => openSettings()}
                     title="Open AI settings"
                   >
                     <span>
@@ -551,22 +788,36 @@ export function AiSidebar({
                 )}
               </div>
             </footer>
+            </>}
           </div>
         ) : (
           <div className={`ai-settings-body ai-view-pane${slideDir === "to-settings" ? " slide-in-right" : ""}`}>
+            <div className="ai-connection-settings-tabs" role="group" aria-label="AI settings sections">
+              {([["api", "API providers"], ["cli", "Coding agents"], ["general", "General"]] as const).map(([id, label]) => (
+                <button type="button" key={id} aria-pressed={settingsSection === id} onClick={() => { setSettingsSection(id); setProfileError(""); }}>{label}</button>
+              ))}
+            </div>
+            {profileError && <p className="ai-profile-error" role="alert">{profileError}</p>}
+
+            {settingsSection === "api" && <>
             <div className="ai-setting-group">
-              <label htmlFor="ai-provider-select">Provider</label>
+              <div className="ai-field-label-row">
+                <label htmlFor="ai-provider-select">API provider</label>
+                <button type="button" className="ai-link-btn" disabled={busy || profileSaving} onClick={newProvider}><Plus size={13} /> Custom provider</button>
+              </div>
               <Select
                 id="ai-provider-select"
                 className="ai-select"
                 aria-label="Provider"
                 value={config.activeProvider}
+                disabled={busy || profileSaving}
                 onChange={(value) => {
+                  setProviderEditor(null);
                   const nextId = value as ByokProviderId;
                   onChangeConfig({ ...config, activeProvider: nextId });
                 }}
               >
-                {(Object.keys(config.providers) as ByokProviderId[]).map((id) => (
+                {(Object.keys(config.providers) as ByokProviderId[]).filter((id) => id !== "custom" || id === config.activeProvider || !!config.providers[id].model || !!config.providers[id].apiKey).map((id) => (
                   <option key={id} value={id}>
                     {config.providers[id].name}
                   </option>
@@ -574,11 +825,41 @@ export function AiSidebar({
               </Select>
             </div>
 
+            {(isCustomProviderId(activeProvider.id) || activeProvider.id === "custom") && !providerEditor && (
+              <div className="ai-connection-record">
+                <div><strong>{activeProvider.protocol === "anthropic" ? "Anthropic-compatible" : "OpenAI-compatible"}</strong><small title={activeProvider.baseUrl}>{activeProvider.baseUrl}</small></div>
+                <button type="button" className="ai-subtle-btn" disabled={busy || profileSaving} onClick={editProvider}>Edit</button>
+                {isCustomProviderId(activeProvider.id) && <button type="button" className="ai-ico-btn" title="Remove provider and its saved key" aria-label="Remove custom provider" disabled={busy || profileSaving} onClick={() => void removeProviderProfile()}><Trash2 size={13} /></button>}
+              </div>
+            )}
+
+            {providerEditor && (
+              <div className="ai-profile-editor" aria-label="Custom API provider form">
+                <strong>{providerEditor.id ? "Edit API profile" : "New API profile"}</strong>
+                <label>Provider name<input className="ai-input" value={providerEditor.draft.name} maxLength={60} placeholder="My gateway" onChange={(e) => patchProviderDraft({ name: e.currentTarget.value })} /></label>
+                <label>Compatibility
+                  <Select className="ai-select" aria-label="API compatibility" value={providerEditor.draft.protocol} onChange={(protocol) => patchProviderDraft({ protocol: protocol as ProviderProfileDraft["protocol"] })}>
+                    <option value="openai">OpenAI Chat Completions</option>
+                    <option value="anthropic">Anthropic Messages</option>
+                  </Select>
+                </label>
+                <label>Base API URL<input className="ai-input" type="url" value={providerEditor.draft.baseUrl} maxLength={500} placeholder="https://api.example.com/v1" onChange={(e) => patchProviderDraft({ baseUrl: e.currentTarget.value })} /></label>
+                <label>Model ID (optional)<input className="ai-input" value={providerEditor.draft.model} maxLength={128} placeholder="Enter a model ID or load the list later" onChange={(e) => patchProviderDraft({ model: e.currentTarget.value })} /></label>
+                <label className="ai-switch-row compact"><span>Endpoint does not require a key</span><input type="checkbox" checked={providerEditor.draft.noKeyRequired} onChange={(e) => patchProviderDraft({ noKeyRequired: e.currentTarget.checked })} /></label>
+                <small>Only choose an endpoint you trust. Cutlane sends your editing prompt and project summary there. Changing the URL or protocol clears the previous key.</small>
+                <div className="ai-copy-row">
+                  <button type="button" className="ai-primary-btn" disabled={busy || profileSaving} onClick={() => void saveProviderProfile()}>Save provider</button>
+                  <button type="button" className="ai-subtle-btn" disabled={profileSaving} onClick={() => { setProviderEditor(null); setProfileError(""); }}>Cancel</button>
+                </div>
+              </div>
+            )}
+
+            {!providerEditor && <>
             {activeProvider.id !== "ollama" && (
               <div className="ai-setting-group">
                 <div className="ai-field-label-row">
                   <label htmlFor="ai-key-input">API key</label>
-                  {activeProvider.apiKey.trim() && <span className="ai-saved-badge">Saved</span>}
+                  {activeProvider.apiKey.trim() && <span className="ai-saved-badge">{desktop ? "Saved" : "Session only"}</span>}
                 </div>
                 <div className="ai-key-row">
                   <input
@@ -588,11 +869,6 @@ export function AiSidebar({
                     value={keyDraft}
                     placeholder={desktop ? "Paste key (Windows Credential Manager)" : "Paste key (session only)"}
                     onChange={(e) => setKeyDraft(e.currentTarget.value)}
-                    onBlur={() => {
-                      if (keyDraft.trim() !== activeProvider.apiKey.trim()) {
-                        void saveApiKey();
-                      }
-                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") void saveApiKey();
                     }}
@@ -703,14 +979,17 @@ export function AiSidebar({
                 </div>
               )}
 
-              {activeProvider.id === "custom" && (
+              {(activeProvider.id === "custom" || isCustomProviderId(activeProvider.id)) && (
                 <div className="ai-custom-model-row">
                   <input
                     type="text"
                     className="ai-input"
                     value={activeProvider.model}
                     placeholder="Or type custom model ID…"
-                    onChange={(e) => updateProvider("custom", { model: e.currentTarget.value })}
+                    aria-label="Manual model ID"
+                    maxLength={128}
+                    disabled={busy}
+                    onChange={(e) => updateProvider(activeProvider.id, { model: e.currentTarget.value })}
                   />
                 </div>
               )}
@@ -729,6 +1008,10 @@ export function AiSidebar({
               {testState.status === "error" && <span className="ai-test-err">{testState.message}</span>}
             </div>
 
+            </>}
+            </>}
+
+            {settingsSection === "general" && <>
             <label className="ai-switch-row">
               <span>Lock window while AI works</span>
               <input
@@ -738,40 +1021,55 @@ export function AiSidebar({
               />
             </label>
 
-            <details className="ai-details">
-              <summary>
-                <ChevronRight size={13} className="ai-chev" /> Advanced (base URL)
-              </summary>
-              <div className="ai-details-body">
-                <input
-                  type="text"
-                  className="ai-input"
-                  value={activeProvider.baseUrl}
-                  onChange={(e) => updateProvider(activeProvider.id, { baseUrl: e.currentTarget.value })}
-                />
-              </div>
-            </details>
+            </>}
 
-            <details className="ai-details">
-              <summary>
-                <ChevronRight size={13} className="ai-chev" /> Coding agents (CLI / MCP)
-              </summary>
-              <div className="ai-details-body">
+            {settingsSection === "cli" && (
+              <div className="ai-cli-settings">
+                <div className="ai-field-label-row">
+                  <label>Coding agent</label>
+                  <button type="button" className="ai-link-btn" disabled={busy} onClick={() => editAgentProfile()}><Plus size={13} /> Custom agent</button>
+                </div>
+                <p className="ai-connection-note">Runs in your own terminal and reads saved .cutlane projects. Cutlane does not run these commands.</p>
+                {cliProfileDraft && !agentEditor && <button type="button" className="ai-subtle-btn" onClick={() => editAgentProfile(cliProfileDraft)}>Review {cliProfileDraft.name}</button>}
                 <Select
                   className="ai-select"
                   aria-label="Coding agent"
                   value={selectedAgent}
-                  onChange={(value) => onChangeConfig({ ...config, activeAgent: value as CodingAgentId })}
+                  disabled={busy}
+                  onChange={(value) => { setAgentEditor(null); onChangeConfig({ ...config, activeAgent: value as CodingAgentId }); }}
                 >
-                  {(Object.keys(config.agents) as CodingAgentId[]).map((id) => (
+                  {(Object.keys(config.agents) as CodingAgentId[]).filter((id) => id !== "custom-agent" || id === selectedAgent).map((id) => (
                     <option key={id} value={id}>
                       {config.agents[id].name}
                     </option>
                   ))}
                 </Select>
 
+                {isCustomAgentId(agent.id) && !agentEditor && (
+                  <div className="ai-connection-record">
+                    <div><strong>{agent.command}</strong><small>{agent.description || "Custom local executable"}</small></div>
+                    <button type="button" className="ai-subtle-btn" disabled={busy} onClick={() => editAgentProfile(validateCliProfileDraft(agent), agent.id)}>Edit</button>
+                    <button type="button" className="ai-ico-btn" aria-label="Remove custom coding agent" disabled={busy} onClick={removeAgentProfile}><Trash2 size={13} /></button>
+                  </div>
+                )}
+                {agentEditor && (
+                  <div className="ai-profile-editor" aria-label="Custom coding agent form">
+                    <strong>{agentEditor.id ? "Edit agent profile" : "Review new agent profile"}</strong>
+                    <label>Agent name<input className="ai-input" value={agentEditor.name} maxLength={60} onChange={(e) => setAgentEditor({ ...agentEditor, name: e.currentTarget.value })} /></label>
+                    <label>Executable<input className="ai-input" value={agentEditor.command} maxLength={260} placeholder="opencode or C:/tools/agent.exe" onChange={(e) => setAgentEditor({ ...agentEditor, command: e.currentTarget.value })} /></label>
+                    <label>Arguments (JSON array)<input className="ai-input" value={agentEditor.argsText} maxLength={6000} placeholder='["--profile", "local"]' onChange={(e) => setAgentEditor({ ...agentEditor, argsText: e.currentTarget.value })} /></label>
+                    <label>Description (optional)<input className="ai-input" value={agentEditor.description} maxLength={180} onChange={(e) => setAgentEditor({ ...agentEditor, description: e.currentTarget.value })} /></label>
+                    <small>Do not store API keys or passwords here. Saving only adds the profile to this list; it does not execute anything.</small>
+                    <div className="ai-copy-row">
+                      <button type="button" className="ai-primary-btn" disabled={busy} onClick={saveAgentProfile}>Save coding agent</button>
+                      <button type="button" className="ai-subtle-btn" onClick={() => { setAgentEditor(null); setProfileError(""); }}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="ai-connection-command" aria-label="Selected agent executable"><code>{JSON.stringify({ command: agent.command, args: agent.args ?? [] })}</code></div>
                 <label className="ai-switch-row compact">
-                  <span>Enabled</span>
+                  <span>Enable bridge config export</span>
                   <input
                     type="checkbox"
                     checked={agent.enabled}
@@ -801,25 +1099,25 @@ export function AiSidebar({
                   </label>
                 ))}
 
+                <div className="ai-connection-record ai-connection-help">
+                  <div><strong>Cutlane MCP bridge</strong><small>Requires Node.js. Download the bridge script, then paste the project-scoped JSON into your agent’s MCP settings. Reopen the project after external edits.{!projectPath && " Save the current project first."}</small></div>
+                </div>
+                <label className="ai-bridge-path">Bridge script path
+                  <input className="ai-input" value={bridgeScriptPath} placeholder="C:/path/to/cutlane-ai-cli.mjs" onChange={(e) => setBridgeScriptPath(e.currentTarget.value)} />
+                </label>
                 <div className="ai-copy-row">
-                  <button
-                    type="button"
-                    className="ai-subtle-btn"
-                    onClick={() => copyText("cli", buildAgentCliSnippet(agent, projectPath))}
-                  >
-                    {copiedId === "cli" ? <Check size={12} /> : <ClipboardCopy size={12} />} Copy CLI
+                  <button type="button" className="ai-subtle-btn" onClick={downloadBridge}><Download size={12} /> Bridge script</button>
+                  <button type="button" className="ai-subtle-btn" disabled={!agent.enabled} onClick={() => copyText("cli", buildAgentCliSnippet(agent, projectPath))}>
+                    {copiedId === "cli" ? <Check size={12} /> : <ClipboardCopy size={12} />} Copy example
                   </button>
-                  <button
-                    type="button"
-                    className="ai-subtle-btn"
-                    onClick={() => copyText("mcp", buildAgentMcpJson(agent))}
-                  >
+                  <button type="button" className="ai-subtle-btn" disabled={!agent.enabled || !projectPath} title={!projectPath ? "Save the current project first" : undefined} onClick={() => copyText("mcp", buildAgentMcpJson(agent, bridgeScriptPath.trim() || "C:/path/to/cutlane-ai-cli.mjs", projectPath))}>
                     {copiedId === "mcp" ? <Check size={12} /> : <ClipboardCopy size={12} />} Copy MCP JSON
                   </button>
                 </div>
               </div>
-            </details>
+            )}
 
+            {settingsSection === "general" &&
             <details className="ai-details">
               <summary>
                 <ChevronRight size={13} className="ai-chev" /> What AI can do ({CUTLANE_AI_TOOLS.length})
@@ -834,7 +1132,7 @@ export function AiSidebar({
                   ))}
                 </ul>
               </div>
-            </details>
+            </details>}
           </div>
         )}
       </div>

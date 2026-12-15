@@ -675,14 +675,14 @@ pub async fn save_generated_media(app: AppHandle, request: tauri::ipc::Request<'
         return Err("Generated media must be between one byte and 100 MB.".into());
     }
     let container = request.headers().get("x-cutlane-container").and_then(|value| value.to_str().ok());
-    let (extension, is_video) = generated_media_container(container, bytes)?;
+    let (extension, expected) = generated_media_container(container, bytes)?;
     let bytes = bytes.clone();
     worker(move || {
         let id = uuid::Uuid::new_v4().to_string();
         let path = generated_media(&app, &format!("{id}.{extension}"))?;
         let result = (|| {
             let tools = ffmpeg(&app);
-            if is_video {
+            if expected == "video" {
                 let mut source = tempfile::NamedTempFile::new().map_err(str_error)?;
                 source.write_all(&bytes).map_err(str_error)?;
                 source.flush().map_err(str_error)?;
@@ -693,11 +693,14 @@ pub async fn save_generated_media(app: AppHandle, request: tauri::ipc::Request<'
                 fs::write(&path, &bytes).map_err(str_error)?;
             }
             let asset = tools.probe(&path, id, &cache(&app)?)?;
-            let expected = if is_video { "video" } else { "image" };
-            if asset.kind != expected || asset.width == 0 || asset.height == 0 || !asset.duration.is_finite()
-                || asset.duration <= 0.0 || asset.poster.is_none()
-            {
-                return Err("Generated media did not contain a readable video or image.".into());
+            let readable_stream = if expected == "audio" {
+                asset.audio && asset.audio_codec.as_deref() == Some("pcm_s16le")
+                    && asset.channels == Some(2) && asset.duration <= 12.01
+            } else {
+                asset.width > 0 && asset.height > 0 && asset.poster.is_some()
+            };
+            if asset.kind != expected || !readable_stream || !asset.duration.is_finite() || asset.duration <= 0.0 {
+                return Err("Generated media did not contain a readable stream of the expected kind.".into());
             }
             allow(&app, &path)?;
             allow_asset(&app, &asset);
@@ -710,15 +713,31 @@ pub async fn save_generated_media(app: AppHandle, request: tauri::ipc::Request<'
     }).await
 }
 
-fn generated_media_container(container: Option<&str>, bytes: &[u8]) -> Result<(&'static str, bool)> {
+fn generated_media_container(container: Option<&str>, bytes: &[u8]) -> Result<(&'static str, &'static str)> {
     match container {
-        Some("png") if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(("png", false)),
-        Some("jpg") if bytes.starts_with(b"\xff\xd8\xff") => Ok(("jpg", false)),
-        Some("webp") if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => Ok(("webp", false)),
-        Some("webm") if bytes.starts_with(b"\x1a\x45\xdf\xa3") => Ok(("webm", true)),
-        Some("mp4") if bytes.get(4..8) == Some(b"ftyp") => Ok(("mp4", true)),
+        Some("png") if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(("png", "image")),
+        Some("jpg") if bytes.starts_with(b"\xff\xd8\xff") => Ok(("jpg", "image")),
+        Some("webp") if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => Ok(("webp", "image")),
+        Some("webm") if bytes.starts_with(b"\x1a\x45\xdf\xa3") => Ok(("webm", "video")),
+        Some("mp4") if bytes.get(4..8) == Some(b"ftyp") => Ok(("mp4", "video")),
+        Some("wav") if valid_generated_wav(bytes) => Ok(("wav", "audio")),
         _ => Err("Unsupported or invalid generated media container.".into()),
     }
+}
+
+fn valid_generated_wav(bytes: &[u8]) -> bool {
+    // The synthesis engine emits one short 48 kHz, stereo, PCM16 RIFF chunk.
+    // No extra chunks, path/URL references, or alternate media types are allowed.
+    if bytes.len() < 44 || bytes.len() > 44 + 48_000 * 4 * 12 || bytes.len() % 4 != 0 {
+        return false;
+    }
+    let u32_at = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+    bytes.starts_with(b"RIFF") && &bytes[8..16] == b"WAVEfmt "
+        && u32_at(4) == bytes.len() - 8 && u32_at(16) == 16
+        && &bytes[20..24] == b"\x01\0\x02\0"
+        && u32_at(24) == 48_000 && u32_at(28) == 192_000
+        && &bytes[32..40] == b"\x04\0\x10\0data"
+        && u32_at(40) == bytes.len() - 44 && bytes.len() >= 44 + 4
 }
 
 #[cfg(test)]
@@ -727,12 +746,17 @@ mod generated_media_tests {
 
     #[test]
     fn detected_container_must_match_allowed_type_and_signature() {
-        assert_eq!(generated_media_container(Some("png"), b"\x89PNG\r\n\x1a\n"), Ok(("png", false)));
-        assert_eq!(generated_media_container(Some("webm"), b"\x1a\x45\xdf\xa3"), Ok(("webm", true)));
-        assert_eq!(generated_media_container(Some("mp4"), b"\x00\x00\x00\x18ftypisom"), Ok(("mp4", true)));
+        assert_eq!(generated_media_container(Some("png"), b"\x89PNG\r\n\x1a\n"), Ok(("png", "image")));
+        assert_eq!(generated_media_container(Some("webm"), b"\x1a\x45\xdf\xa3"), Ok(("webm", "video")));
+        assert_eq!(generated_media_container(Some("mp4"), b"\x00\x00\x00\x18ftypisom"), Ok(("mp4", "video")));
         assert!(generated_media_container(Some("png"), b"<b>not a PNG</b>").is_err());
         assert!(generated_media_container(Some("mp4"), b"\x1a\x45\xdf\xa3").is_err());
         assert!(generated_media_container(Some("../../outside"), b"\x1a\x45\xdf\xa3").is_err());
+        let mut wav = *b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\x80\xbb\0\0\0\xee\x02\0\x04\0\x10\0data\x04\0\0\0\0\0\0\0";
+        assert_eq!(generated_media_container(Some("wav"), &wav), Ok(("wav", "audio")));
+        wav[40] = 127;
+        assert!(generated_media_container(Some("wav"), &wav).is_err());
+        assert!(generated_media_container(Some("wav"), b"RIFF\0\0\0\0WAVE").is_err());
     }
 }
 
@@ -3097,23 +3121,15 @@ pub struct AiHttpResponse {
 }
 
 fn validate_ai_url(url: &str) -> Result<()> {
-    let trimmed = url.trim();
-    if trimmed.starts_with("https://") {
-        return Ok(());
+    let parsed = reqwest::Url::parse(url.trim())
+        .map_err(|_| "Invalid AI provider URL.".to_string())?;
+    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some() {
+        return Err("AI provider URLs must not include credentials or fragments.".into());
     }
-    if let Some(rest) = trimmed.strip_prefix("http://") {
-        let authority = rest.split('/').next().unwrap_or("");
-        let host = if authority.starts_with('[') {
-            authority.split(']').next().unwrap_or("").trim_start_matches('[')
-        } else {
-            authority.split(':').next().unwrap_or("")
-        };
-        if host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1" {
-            return Ok(());
-        }
-        return Err("Plain http:// is only allowed for localhost or 127.0.0.1. Use https:// for remote providers.".into());
+    match (parsed.scheme(), parsed.host_str()) {
+        ("https", Some(_)) | ("http", Some("localhost" | "127.0.0.1" | "[::1]")) => Ok(()),
+        _ => Err("Use HTTPS for remote providers. HTTP is only allowed for localhost.".into()),
     }
-    Err("AI provider URL must start with https:// (or http:// for localhost / 127.0.0.1).".into())
 }
 
 #[tauri::command]
@@ -3125,17 +3141,18 @@ pub async fn ai_http_get(
     tauri::async_runtime::spawn_blocking(move || {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
         let mut req = client.get(&url);
         for (k, v) in headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        let resp = req.send().map_err(|e| format!("Network request failed: {e}"))?;
+        let resp = req.send().map_err(|e| format!("Network request failed: {}", e.without_url()))?;
         let status = resp.status().as_u16();
         let text = resp
             .text()
-            .map_err(|e| format!("Failed reading response body: {e}"))?;
+            .map_err(|e| format!("Failed reading response body: {}", e.without_url()))?;
         Ok(AiHttpResponse { status, body: text })
     })
     .await
@@ -3152,17 +3169,18 @@ pub async fn ai_http_post(
     tauri::async_runtime::spawn_blocking(move || {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(45))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
         let mut req = client.post(&url).body(body);
         for (k, v) in headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        let resp = req.send().map_err(|e| format!("Network request failed: {e}"))?;
+        let resp = req.send().map_err(|e| format!("Network request failed: {}", e.without_url()))?;
         let status = resp.status().as_u16();
         let text = resp
             .text()
-            .map_err(|e| format!("Failed reading response body: {e}"))?;
+            .map_err(|e| format!("Failed reading response body: {}", e.without_url()))?;
         Ok(AiHttpResponse { status, body: text })
     })
     .await

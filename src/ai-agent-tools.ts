@@ -1,3 +1,4 @@
+import { parseAiSound, renderAiSound } from "./ai-audio";
 import { parseVideoMarkup, renderVideoMarkup } from "./ai-video";
 import { aiHttpPost, desktop } from "./desktop";
 import { freshGrade, type Grade } from "./grade";
@@ -27,7 +28,7 @@ export interface AiToolExecutionLog {
 export type ToolPermissionScope = "inspect" | keyof AgentPermissions;
 
 export function getToolPermissionScope(tool: string): ToolPermissionScope {
-  if (tool === "project.get_state") return "inspect";
+  if (tool === "project.get_state" || tool === "settings.offer_cli_profile") return "inspect";
   if (tool.startsWith("color.")) return "colorGrade";
   if (tool.startsWith("assets.")) return "generateAssets";
   if (tool.startsWith("export.")) return "exportProject";
@@ -42,7 +43,7 @@ export function assertToolPermission(tool: string, permissions?: AgentPermission
     const labels: Record<keyof AgentPermissions, string> = {
       editTimeline: "Edit Timeline & Keyframes",
       colorGrade: "DaVinci Resolve Color Grading",
-      generateAssets: "Generate Image & Video Assets",
+      generateAssets: "Generate Image, Video & Audio Assets",
       exportProject: "Allow Headless Export",
     };
     throw new Error(`Permission denied: "${labels[scope]}" is disabled in AI Studio agent permissions.`);
@@ -50,6 +51,13 @@ export function assertToolPermission(tool: string, permissions?: AgentPermission
 }
 
 export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
+  {
+    name: "settings.offer_cli_profile",
+    category: "Inspect",
+    description: "Open a review draft for a user-requested coding agent profile. Never saves or runs anything; explicit Continue/Save is required in settings.",
+    parameters: "{ name: string, command: string, args?: string[], description?: string }",
+    exampleArgs: { name: "OpenCode", command: "opencode", args: [] },
+  },
   {
     name: "project.get_state",
     category: "Inspect",
@@ -161,6 +169,13 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
     description: "Generates an image using a provider image model if available, otherwise uses the built-in code generator.",
     parameters: "{ prompt: string, width?: number, height?: number }",
     exampleArgs: { prompt: "Moody neon cyberpunk street at night", width: 1280, height: 720 },
+  },
+  {
+    name: "assets.generate_audio",
+    category: "Generate Assets",
+    description: "Synthesizes an original stereo WAV sound effect and imports it to Media and the timeline, even if the timeline is empty.",
+    parameters: "{ effect?: 'whoosh'|'impact'|'riser'|'chime'|'click'|'rumble', title?: string, duration?: number (0.1–12 s), intensity?: number (0.05–1), tone?: number (0–1), seed?: number, at?: number (timeline seconds; defaults to playhead), addToTimeline?: boolean, layers?: [{ wave: 'sine'|'triangle'|'noise', start?: number, duration?: number, gain?: number (0–1), fromHz?: number, toHz?: number, pan?: number (-1–1), envelope?: 'rise'|'fall'|'swell'|'flat' }] (1–6 layers, overrides built-in effect layers) }",
+    exampleArgs: { effect: "whoosh", title: "Soft transition whoosh", duration: 1.2, intensity: .6 },
   },
   {
     name: "assets.generate_video_code",
@@ -285,6 +300,8 @@ export async function generateProceduralImageFile(
   return new File([blob], `${slug}.png`, { type: "image/png" });
 }
 
+export type GeneratedImportOptions = { durationSeconds?: number; atSeconds?: number; addToTimeline?: boolean };
+
 export interface AiToolRuntime {
   signal?: AbortSignal;
   getProject: () => Project;
@@ -293,21 +310,19 @@ export interface AiToolRuntime {
   commitProject: (updater: (p: Project) => Project) => void;
   splitAtPlayhead: (clipId?: string) => void;
   duplicateSelected: (clipId?: string) => void;
-  importGeneratedFile: (file: File, options?: { durationSeconds?: number }) => Promise<string>;
+  importGeneratedFile: (file: File, options?: GeneratedImportOptions) => Promise<string>;
   getAiConfig: () => AiControlConfig;
   getActivePermissions?: () => AgentPermissions | undefined;
 }
 
 function findTargetClip(project: Project, clipId?: string, selectedClipId?: string): Clip | undefined {
-  if (clipId) {
-    const exact = project.clips.find((c) => c.id === clipId);
-    if (exact) return exact;
+  const target = clipId || selectedClipId
+    ? project.clips.find((clip) => clip.id === (clipId || selectedClipId))
+    : project.clips[0];
+  if (target && !project.tracks.some((track) => track.id === target.trackId && !track.locked)) {
+    throw new Error("The source track is locked. Unlock it before editing this clip.");
   }
-  if (selectedClipId) {
-    const sel = project.clips.find((c) => c.id === selectedClipId);
-    if (sel) return sel;
-  }
-  return project.clips[0];
+  return target;
 }
 
 function normalizeFontSize(args: Record<string, unknown>): number {
@@ -357,14 +372,14 @@ export async function executeAiTool(
 
   if (tool === "timeline.delete_clip") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found to delete.";
+    if (!target) throw new Error("No clip found to delete.");
     runtime.commitProject((p) => ({ ...p, clips: p.clips.filter((c) => c.id !== target.id) }));
     return `Deleted clip "${target.label}".`;
   }
 
   if (tool === "timeline.move_clip") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found to move.";
+    if (!target) throw new Error("No clip found to move.");
     const nextStart = Math.max(0, Number(args.start ?? target.start));
     runtime.commitProject((p) => ({
       ...p,
@@ -375,7 +390,7 @@ export async function executeAiTool(
 
   if (tool === "timeline.trim_clip") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found to trim.";
+    if (!target) throw new Error("No clip found to trim.");
     const nextDur = Math.max(0.2, Number(args.duration ?? args.length ?? target.length));
     const nextStart = args.start !== undefined ? Math.max(0, Number(args.start)) : target.start;
     runtime.commitProject((p) => ({
@@ -387,7 +402,7 @@ export async function executeAiTool(
 
   if (tool === "timeline.set_transform") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found for transform.";
+    if (!target) throw new Error("No clip found for transform.");
     runtime.commitProject((p) => ({
       ...p,
       clips: p.clips.map((c) =>
@@ -408,7 +423,7 @@ export async function executeAiTool(
 
   if (tool === "timeline.set_speed") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found for speed change.";
+    if (!target) throw new Error("No clip found for speed change.");
     const rate = Math.max(0.25, Math.min(4, Number(args.speed ?? args.rate ?? 1)));
     runtime.commitProject((p) => ({
       ...p,
@@ -419,7 +434,7 @@ export async function executeAiTool(
 
   if (tool === "timeline.add_keyframe") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found to keyframe.";
+    if (!target) throw new Error("No clip found to keyframe.");
     const rawCh = String(args.channel ?? "scale");
     const channel: KeyChannel =
       rawCh === "x" || rawCh === "y" || rawCh === "scale" || rawCh === "rotation" || rawCh === "opacity"
@@ -452,8 +467,8 @@ export async function executeAiTool(
     const start = args.start !== undefined ? Math.max(0, Number(args.start)) : playhead;
     const color = String(args.color ?? "#FFFFFF");
     const fontSize = normalizeFontSize(args);
-    const textTrack = project.tracks.find((t) => t.kind === "text") ?? project.tracks.find((t) => t.kind === "video");
-    if (!textTrack) return "No track available for text title.";
+    const textTrack = project.tracks.find((t) => t.kind === "text" && !t.locked) ?? project.tracks.find((t) => t.kind === "video" && !t.locked);
+    if (!textTrack) throw new Error("No unlocked track is available for the title.");
     const newClip: Clip = {
       id: crypto.randomUUID(),
       trackId: textTrack.id,
@@ -484,7 +499,7 @@ export async function executeAiTool(
 
   if (tool === "color.apply_grade") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip selected for color grade.";
+    if (!target) throw new Error("No clip selected for color grade.");
     const nextNode: Grade = {
       ...freshGrade(),
       label: "AI Primary Grade",
@@ -506,7 +521,7 @@ export async function executeAiTool(
 
   if (tool === "color.apply_resolve_tree") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found for Resolve node tree.";
+    if (!target) throw new Error("No clip found for Resolve node tree.");
     const stock = (String(args.stock ?? "kodak-2383") as FilmStockId);
     const tree = createResolveNodeTree(freshGrade, stock);
     runtime.commitProject((p) => ({
@@ -518,7 +533,7 @@ export async function executeAiTool(
 
   if (tool === "color.apply_cst") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found for CST preset.";
+    if (!target) throw new Error("No clip found for CST preset.");
     const presetId = String(args.presetId ?? "slog3-709");
     const preset = RESOLVE_CST_PRESETS.find((p) => p.id === presetId) ?? RESOLVE_CST_PRESETS[0];
     const node: Grade = { ...freshGrade(), ...preset.patch };
@@ -531,7 +546,7 @@ export async function executeAiTool(
 
   if (tool === "audio.set_volume") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) return "No clip found for audio volume.";
+    if (!target) throw new Error("No clip found for audio volume.");
     const volume = normalizeVolumePercent(args.volume);
     runtime.commitProject((p) => ({
       ...p,
@@ -585,6 +600,15 @@ export async function executeAiTool(
     const fallback = await generateProceduralImageFile(prompt, "neon", Number(args.width ?? 1280), Number(args.height ?? 720));
     const msg = await runtime.importGeneratedFile(fallback);
     return `Generated image "${fallback.name}" using the built-in code generator (no provider image model selected) -> ${msg}`;
+  }
+
+  if (tool === "assets.generate_audio") {
+    const spec = parseAiSound(args);
+    const file = await renderAiSound(spec, runtime.signal);
+    const message = await runtime.importGeneratedFile(file, {
+      durationSeconds: spec.duration, atSeconds: spec.at, addToTimeline: spec.addToTimeline,
+    });
+    return `Generated ${spec.duration}s of stereo WAV sound → ${message}`;
   }
 
   if (tool === "assets.generate_video_code" || tool === "assets.generate_video_ai") {

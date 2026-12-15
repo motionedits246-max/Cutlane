@@ -31,3 +31,8 @@ for (const prompt of ["hello", "how do I make video?", "trim this video", "can y
   assert.equal(requestsGeneratedVideo(prompt), false, prompt);
 }
 console.log("AI plan: validates complete JSON, refuses truncated/canned/mixed video plans, and detects generation intent.");
+
+// The Windows workflow invokes this entry point for AI validation.
+await import("./check-ai-session.mjs");
+await import("./check-ai-audio.mjs");
+await import("./check-ai-connections.mjs");

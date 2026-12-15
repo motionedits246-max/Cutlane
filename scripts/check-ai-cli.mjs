@@ -177,7 +177,26 @@ try {
   }
   assert.equal(timelineDenied, true, "CUTLANE_ALLOW_TIMELINE=false must block timeline tools");
 
-  // 6. Test MCP JSON-RPC 2.0 --stdio server
+  // 6. A desktop-generated profile can use only its chosen project.
+  const unrelatedFile = path.join(tmpDir, "unrelated.cutlane");
+  fs.writeFileSync(unrelatedFile, JSON.stringify(initialDoc), "utf8");
+  const scopedEnv = { ...process.env, CUTLANE_PROJECT_PATH: projFile };
+  const scopedInspect = JSON.parse(execFileSync(process.execPath, [
+    CLI, "--inspect",
+  ], { encoding: "utf8", env: scopedEnv }));
+  assert.equal(scopedInspect.name, "CLI Roundtrip Test");
+  assert.throws(() => execFileSync(process.execPath, [
+    CLI, "--project", unrelatedFile, "--inspect",
+  ], { encoding: "utf8", env: scopedEnv, stdio: "pipe" }), (error) => /limited to its selected Cutlane project/.test(error.stderr));
+  const requestedAssetPath = path.join(tmpDir, "..", "cutlane-not-written.svg");
+  const scopedAsset = JSON.parse(execFileSync(process.execPath, [
+    CLI, "--exec", "assets.generate_svg_asset", "--args", JSON.stringify({ outPath: requestedAssetPath }),
+  ], { encoding: "utf8", env: scopedEnv }));
+  assert.equal(path.dirname(scopedAsset.output), fs.realpathSync(tmpDir));
+  assert.notEqual(scopedAsset.output, requestedAssetPath);
+  assert.match(fs.readFileSync(scopedAsset.output, "utf8"), /<svg /);
+
+  // 7. Test MCP JSON-RPC 2.0 --stdio server
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [CLI, "--stdio"], {
       env: { ...process.env, CUTLANE_ALLOW_COLOR: "false" },

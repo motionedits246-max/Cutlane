@@ -95,6 +95,7 @@ export interface ActiveTransition {
   style: TransitionStyle;
   direction: "forward" | "back";
   accent: string;
+  lightweight: boolean;
 }
 
 const ACCENTS: Record<string, string> = {
@@ -123,13 +124,21 @@ export function useScreenTransition(settings: MotionSettings) {
     ) => {
       clearTimers();
       const effective = applyMotionSettings(settings);
-      if (effective === "off") {
+      // Keep the selected water transition under Auto even if the hardware
+      // profile quiets ambient motion. Only the sheet moves on those systems.
+      // An explicit Off or the OS reduced-motion setting still wins.
+      const autoReduced = settings.level === "auto" && prefersReducedMotion();
+      const lightweight = settings.level === "auto"
+        && settings.transitionStyle === "water"
+        && !autoReduced
+        && effective !== "full";
+      if (autoReduced || (effective === "off" && !lightweight)) {
         setActive(null);
         commit();
         return;
       }
-      const style: TransitionStyle = effective === "subtle" ? "fade" : settings.transitionStyle;
-      const duration = style === "water" ? 640 : style === "ripple" ? 500 : style === "slide" ? 380 : 280;
+      const style: TransitionStyle = effective === "subtle" && !lightweight ? "fade" : settings.transitionStyle;
+      const duration = style === "water" ? (lightweight ? 420 : 640) : style === "ripple" ? 500 : style === "slide" ? 380 : 280;
       const mid = Math.round(duration * 0.44);
       const id = ++seqRef.current;
 
@@ -138,6 +147,7 @@ export function useScreenTransition(settings: MotionSettings) {
         style,
         direction,
         accent: ACCENTS[target] ?? "#4f8cff",
+        lightweight,
       });
 
       const t1 = window.setTimeout(() => {
@@ -200,11 +210,11 @@ export function usePauseAmbientMotion(paused: boolean): void {
 
 export function ScreenTransitionOverlay({ transition }: { transition: ActiveTransition | null }) {
   if (!transition) return null;
-  const { style, direction, accent } = transition;
+  const { style, direction, accent, lightweight } = transition;
   return (
     <div
       key={transition.id}
-      className={`cutlane-transition style-${style} dir-${direction}`}
+      className={`cutlane-transition style-${style} dir-${direction}${lightweight ? " is-lightweight" : ""}`}
       style={{ ["--ct-accent" as string]: accent }}
       aria-hidden="true"
     >

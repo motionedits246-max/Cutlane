@@ -795,6 +795,19 @@
   background: linear-gradient(180deg, var(--ct-accent, #1c5ed6) 0%, #102a5c 55%, #0c1322 100%);
 }
 
+/* Auto mode keeps a single short compositor animation for screen navigation.
+   This does not re-enable other motion for the low hardware tier. */
+.cutlane-transition.style-water.is-lightweight .ct-wave-back,
+.cutlane-transition.style-water.is-lightweight .ct-wave-mid {
+  animation-name: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root .cutlane-transition.style-water.is-lightweight .ct-water-sheet {
+    animation-duration: 420ms !important;
+  }
+}
+
 @keyframes ct-water-sweep {
   0% { transform: translate3d(0, 112%, 0); }
   44% { transform: translate3d(0, 0%, 0); }
