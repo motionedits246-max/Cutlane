@@ -157,7 +157,7 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   {
     name: "assets.generate_image_ai",
     category: "Generate Assets",
-    description: "Generates an image using the configured BYOK image model (OpenAI gpt-image-1) or procedural code-canvas when no key is set.",
+    description: "Generates an image using a provider image model if available, otherwise uses the built-in code generator.",
     parameters: "{ prompt: string, width?: number, height?: number }",
     exampleArgs: { prompt: "Moody neon cyberpunk street at night", width: 1280, height: 720 },
   },
@@ -661,14 +661,14 @@ export async function executeAiTool(
   if (tool === "assets.generate_image_ai") {
     const prompt = String(args.prompt ?? "Cinematic studio scene");
     const cfg = runtime.getAiConfig();
-    const openai = cfg.providers.openai;
-    if (openai?.apiKey?.trim()) {
-      const url = `${openai.baseUrl.replace(/\/$/, "")}/images/generations`;
+    const active = cfg.providers[cfg.activeProvider];
+    if (active?.id === "openai" && active.apiKey?.trim() && active.imageModel?.trim()) {
+      const url = `${active.baseUrl.replace(/\/$/, "")}/images/generations`;
       const headers = {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${openai.apiKey.trim()}`,
+        Authorization: `Bearer ${active.apiKey.trim()}`,
       };
-      const bodyStr = JSON.stringify({ model: openai.imageModel || "gpt-image-1", prompt, size: "1024x1024" });
+      const bodyStr = JSON.stringify({ model: active.imageModel.trim(), prompt, size: "1024x1024" });
       const res = desktop
         ? await aiHttpPost(url, headers, bodyStr)
         : await fetch(url, { method: "POST", headers, body: bodyStr }).then(async (r) => ({
@@ -691,7 +691,7 @@ export async function executeAiTool(
     }
     const fallback = await generateProceduralImageFile(prompt, "neon", Number(args.width ?? 1280), Number(args.height ?? 720));
     const msg = await runtime.importGeneratedFile(fallback);
-    return `Generated procedural image "${fallback.name}" (no OpenAI key configured) -> ${msg}`;
+    return `Generated image "${fallback.name}" using the built-in code generator (no provider image model selected) -> ${msg}`;
   }
 
   if (tool === "assets.generate_video_code" || tool === "assets.generate_video_ai") {

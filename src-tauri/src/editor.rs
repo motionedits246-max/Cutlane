@@ -3025,15 +3025,59 @@ pub struct AiHttpResponse {
     pub body: String,
 }
 
+fn validate_ai_url(url: &str) -> Result<()> {
+    let trimmed = url.trim();
+    if trimmed.starts_with("https://") {
+        return Ok(());
+    }
+    if let Some(rest) = trimmed.strip_prefix("http://") {
+        let authority = rest.split('/').next().unwrap_or("");
+        let host = if authority.starts_with('[') {
+            authority.split(']').next().unwrap_or("").trim_start_matches('[')
+        } else {
+            authority.split(':').next().unwrap_or("")
+        };
+        if host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1" {
+            return Ok(());
+        }
+        return Err("Plain http:// is only allowed for localhost or 127.0.0.1. Use https:// for remote providers.".into());
+    }
+    Err("AI provider URL must start with https:// (or http:// for localhost / 127.0.0.1).".into())
+}
+
+#[tauri::command]
+pub async fn ai_http_get(
+    url: String,
+    headers: HashMap<String, String>,
+) -> Result<AiHttpResponse> {
+    validate_ai_url(&url)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
+        let mut req = client.get(&url);
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let resp = req.send().map_err(|e| format!("Network request failed: {e}"))?;
+        let status = resp.status().as_u16();
+        let text = resp
+            .text()
+            .map_err(|e| format!("Failed reading response body: {e}"))?;
+        Ok(AiHttpResponse { status, body: text })
+    })
+    .await
+    .map_err(|e| format!("AI HTTP task failed: {e}"))?
+}
+
 #[tauri::command]
 pub async fn ai_http_post(
     url: String,
     headers: HashMap<String, String>,
     body: String,
 ) -> Result<AiHttpResponse> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("AI provider URL must start with http:// or https://".into());
-    }
+    validate_ai_url(&url)?;
     tauri::async_runtime::spawn_blocking(move || {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(45))

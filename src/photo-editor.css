@@ -1199,3 +1199,38 @@
     animation: none !important;
   }
 }
+
+
+/* Compact Photo Editor title bar, second-row actions, and status bar zoom */
+.photo-drag-spacer {
+  flex: 1;
+  min-width: 120px;
+  height: 100%;
+  -webkit-app-region: drag;
+}
+.photo-main-menu {
+  left: 0;
+  right: auto;
+  min-width: 230px;
+}
+.photo-menu-sep {
+  height: 1px;
+  background: #2a2f3a;
+  margin: 4px 0;
+}
+.photo-options-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.photo-options-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.photo-status .photo-zoom-group {
+  margin-left: 8px;
+}

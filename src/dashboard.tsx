@@ -28,7 +28,7 @@ import { formatRelativeTime } from "./drafts";
 import { deletePhotoDraft, listPhotoDrafts, type PhotoDraftRecord } from "./photo-drafts";
 import { WindowTitlebar } from "./window-chrome";
 import { AnimatedToolCover, type CoverKind } from "./animated-covers";
-import { SystemMonitorPill } from "./system-monitor";
+import { SystemMonitorPill, type SystemMonitorMode } from "./system-monitor";
 
 export type Recent = {
   name: string;
@@ -311,6 +311,7 @@ export function Dashboard({
   settings,
   shortcuts,
   tool,
+  systemMonitorMode = "dot",
 }: {
   recent: Recent[];
   drafts?: DashboardDraft[];
@@ -334,6 +335,7 @@ export function Dashboard({
   settings: () => void;
   shortcuts: () => void;
   tool: (name: HomeTool) => void;
+  systemMonitorMode?: SystemMonitorMode;
 }) {
   const [section, setSection] = useState<Destination>("home");
   const [query, setQuery] = useState("");
@@ -452,7 +454,7 @@ export function Dashboard({
           <div className="home-location">
             {links.find(({ id }) => id === section)?.label}
           </div>
-          <SystemMonitorPill />
+          <SystemMonitorPill mode={systemMonitorMode} />
         </header>
         <div className="home-scroll" ref={scroll}>
           <div className="home-content">

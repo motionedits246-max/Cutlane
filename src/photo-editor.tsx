@@ -45,7 +45,8 @@ import {
   saveLargePhotoAutosave, savePhotoDraft,
 } from "./photo-drafts";
 import { PHOTO_MOTION_GRAPHICS, type PhotoMotionGraphicPreset } from "./motion-graphics-catalog";
-import { SystemMonitorPill } from "./system-monitor";
+import { SystemMonitorPill, type SystemMonitorMode } from "./system-monitor";
+import { LoadingBar } from "./loading-bar";
 import {
   applyParametricFilter,
   PRO_COLOR_LUTS,
@@ -198,6 +199,7 @@ export function PhotoEditor({
   initialDraftId,
   recentVideoProjects,
   onSendToVideo,
+  systemMonitorMode = "dot",
 }: {
   close: () => void;
   registerClose?: (handler: (() => void) | null) => void;
@@ -205,6 +207,7 @@ export function PhotoEditor({
   initialDraftId?: string | null;
   recentVideoProjects?: { name: string; path: string }[];
   onSendToVideo?: (dataUrl: string, name: string, target: "current" | "new" | string) => void;
+  systemMonitorMode?: SystemMonitorMode;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const layerImagePicker = useRef<HTMLInputElement>(null);
@@ -1599,9 +1602,11 @@ export function PhotoEditor({
         }}
       />
 
-      {/* Top Studio Header Bar — 3 clean groups (Step 2) */}
+      {/* Top Studio Header Bar — compact title bar with drag space */}
+      <div className="cutlane-top-loading-strip">
+        <LoadingBar active={busy} label={status || "Working…"} delayMs={400} compact />
+      </div>
       <header className="photo-bar" data-tauri-drag-region>
-        {/* Left: Home, File Name, Unsaved Dot */}
         <div className="photo-bar-group">
           <button
             className="subtle"
@@ -1611,144 +1616,42 @@ export function PhotoEditor({
           >
             <ArrowLeft size={15} /> Home
           </button>
-          <span className="photo-bar-sep" aria-hidden="true" />
           <span className="photo-doc-title" title={doc?.name ?? "Cutlane Photo Studio"}>
             {doc ? doc.name : "Cutlane Photo Studio"}
           </span>
           {isDirty && <span className="photo-dirty-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
-        </div>
-
-        {/* Middle: Undo, Redo, Zoom, Compare */}
-        <div className="photo-bar-center">
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Undo"
-            title="Undo (Ctrl+Z)"
-            disabled={!canUndo}
-            onClick={() => {
-              setLiveDoc(undefined);
-              setHistory((h) => (h ? undoHistory(h) : h));
-            }}
-          >
-            <Undo2 size={15} />
-          </button>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Redo"
-            title="Redo (Ctrl+Y)"
-            disabled={!canRedo}
-            onClick={() => {
-              setLiveDoc(undefined);
-              setHistory((h) => (h ? redoHistory(h) : h));
-            }}
-          >
-            <Redo2 size={15} />
-          </button>
-          <div className="photo-zoom-group" role="group" aria-label="Canvas zoom">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Zoom out"
-              disabled={!doc}
-              onClick={() => setZoom((z) => clampNum(z / 1.25, 0.25, 4))}
-            >
-              <Minus size={14} />
-            </button>
-            <button
-              type="button"
-              className="subtle photo-zoom-readout"
-              title="Reset zoom & pan (Ctrl+0)"
-              disabled={!doc}
-              onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Zoom in"
-              disabled={!doc}
-              onClick={() => setZoom((z) => clampNum(z * 1.25, 0.25, 4))}
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-          <button
-            type="button"
-            className={`subtle${compare ? " on" : ""}`}
-            aria-pressed={compare}
-            disabled={!doc?.baseImage}
-            title="Toggle before/after split (\)"
-            onClick={() => setCompare((c) => !c)}
-          >
-            <Columns2 size={15} /> Compare
-          </button>
-          <button
-            type="button"
-            className={`icon-button${showRulers ? " active" : ""}`}
-            aria-label="Toggle rulers"
-            title="Toggle rulers & guides"
-            aria-pressed={showRulers}
-            onClick={() => setShowRulers((v) => !v)}
-          >
-            <Ruler size={14} />
-          </button>
-          <button
-            type="button"
-            className={`icon-button${showGrid ? " active" : ""}`}
-            aria-label="Toggle grid"
-            title="Toggle pixel grid"
-            aria-pressed={showGrid}
-            onClick={() => setShowGrid((v) => !v)}
-          >
-            <Grid3x3 size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-            onClick={() => setShortcutsOpen(true)}
-          >
-            <HelpCircle size={14} />
-          </button>
-        </div>
-
-        {/* Right: New, single Open menu, Save, primary Export */}
-        <div className="photo-bar-group">
-          <button
-            className="subtle"
-            type="button"
-            title="New blank canvas"
-            onClick={newBlankCanvas}
-          >
-            <FilePlus2 size={15} /> New
-          </button>
           <div className="photo-open-wrap">
             <button
               className="subtle"
               type="button"
-              disabled={busy}
               aria-expanded={openMenuOpen}
-              title="Open image or .clphoto project"
+              title="Photo menu"
               onClick={() => {
                 setExportOpen(false);
+                setSendVideoOpen(false);
                 setOpenMenuOpen((o) => !o);
               }}
             >
-              <FolderOpen size={15} /> Open <ChevronDown size={13} />
+              Menu <ChevronDown size={13} />
             </button>
             {openMenuOpen && (
-              <div className="photo-popover" role="menu" aria-label="Open menu">
+              <div className="photo-popover photo-main-menu" role="menu" aria-label="Photo menu">
                 <button
                   type="button"
                   role="menuitem"
                   className="subtle"
+                  onClick={() => {
+                    setOpenMenuOpen(false);
+                    newBlankCanvas();
+                  }}
+                >
+                  <FilePlus2 size={14} /> New blank canvas
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="subtle"
+                  disabled={busy}
                   onClick={() => {
                     setOpenMenuOpen(false);
                     handleOpenFile();
@@ -1760,6 +1663,7 @@ export function PhotoEditor({
                   type="button"
                   role="menuitem"
                   className="subtle"
+                  disabled={busy}
                   onClick={() => {
                     setOpenMenuOpen(false);
                     void handleOpenProject();
@@ -1767,18 +1671,102 @@ export function PhotoEditor({
                 >
                   <FolderOpen size={14} /> Open .clphoto project
                 </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="subtle"
+                  disabled={!doc || busy}
+                  onClick={() => {
+                    setOpenMenuOpen(false);
+                    void saveProject();
+                  }}
+                >
+                  <Save size={14} /> Save project (Ctrl+S)
+                </button>
+                {onSendToVideo && doc && (
+                  <>
+                    <div className="photo-menu-sep" role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="subtle"
+                      onClick={() => {
+                        setOpenMenuOpen(false);
+                        handleSendCurrentPhotoToVideo("current");
+                      }}
+                    >
+                      <Film size={14} /> Send to current Video project
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="subtle"
+                      onClick={() => {
+                        setOpenMenuOpen(false);
+                        handleSendCurrentPhotoToVideo("new");
+                      }}
+                    >
+                      <FilePlus2 size={14} /> Send to new Video project
+                    </button>
+                    {(recentVideoProjects ?? []).slice(0, 4).map((proj) => (
+                      <button
+                        key={proj.path}
+                        type="button"
+                        role="menuitem"
+                        className="subtle"
+                        onClick={() => {
+                          setOpenMenuOpen(false);
+                          handleSendCurrentPhotoToVideo(proj.path);
+                        }}
+                      >
+                        <FolderOpen size={13} /> Send to {proj.name}
+                      </button>
+                    ))}
+                  </>
+                )}
+                <div className="photo-menu-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`subtle${showRulers ? " on" : ""}`}
+                  onClick={() => {
+                    setShowRulers((v) => !v);
+                    setOpenMenuOpen(false);
+                  }}
+                >
+                  <Ruler size={14} /> Rulers {showRulers ? "✓" : ""}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`subtle${showGrid ? " on" : ""}`}
+                  onClick={() => {
+                    setShowGrid((v) => !v);
+                    setOpenMenuOpen(false);
+                  }}
+                >
+                  <Grid3x3 size={14} /> Grid {showGrid ? "✓" : ""}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="subtle"
+                  onClick={() => {
+                    setOpenMenuOpen(false);
+                    setShortcutsOpen(true);
+                  }}
+                >
+                  <HelpCircle size={14} /> Keyboard shortcuts (?)
+                </button>
               </div>
             )}
           </div>
-          <button
-            className="subtle"
-            type="button"
-            disabled={!doc || busy}
-            title="Save photo project (.clphoto) (Ctrl+S)"
-            onClick={() => void saveProject()}
-          >
-            <Save size={15} /> Save
-          </button>
+        </div>
+
+        <div className="photo-drag-spacer" data-tauri-drag-region />
+
+        <div className="photo-bar-group">
+          <SystemMonitorPill mode={systemMonitorMode} />
           <div className="photo-export-wrap">
             <button
               className="primary"
@@ -1889,46 +1877,6 @@ export function PhotoEditor({
               </div>
             )}
           </div>
-          {onSendToVideo && (
-            <div className="photo-open-wrap">
-              <button
-                className="subtle"
-                type="button"
-                disabled={!doc || busy}
-                title="Send image to Video Editor"
-                onClick={() => {
-                  setOpenMenuOpen(false);
-                  setExportOpen(false);
-                  setSendVideoOpen((v) => !v);
-                }}
-              >
-                <Film size={14} /> To Video
-              </button>
-              {sendVideoOpen && doc && (
-                <div className="photo-popover" role="menu" aria-label="Send photo to Video Editor">
-                  <button type="button" role="menuitem" className="subtle" onClick={() => handleSendCurrentPhotoToVideo("current")}>
-                    <Film size={13} /> Add to current Video project
-                  </button>
-                  <button type="button" role="menuitem" className="subtle" onClick={() => handleSendCurrentPhotoToVideo("new")}>
-                    <FilePlus2 size={13} /> Send to new Video project
-                  </button>
-                  {(recentVideoProjects ?? []).slice(0, 5).map((proj) => (
-                    <button
-                      key={proj.path}
-                      type="button"
-                      role="menuitem"
-                      className="subtle"
-                      onClick={() => handleSendCurrentPhotoToVideo(proj.path)}
-                    >
-                      <FolderOpen size={13} /> Open &amp; add to {proj.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          <SystemMonitorPill compact />
-          <span className="photo-bar-sep" aria-hidden="true" />
           <WindowCaptionControls onClose={handleGoHome} />
         </div>
       </header>
@@ -2150,6 +2098,44 @@ export function PhotoEditor({
             </>
           )}
         
+        </div>
+        <div className="photo-options-right">
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+            disabled={!canUndo}
+            onClick={() => {
+              setLiveDoc(undefined);
+              setHistory((h) => (h ? undoHistory(h) : h));
+            }}
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="Redo"
+            title="Redo (Ctrl+Y)"
+            disabled={!canRedo}
+            onClick={() => {
+              setLiveDoc(undefined);
+              setHistory((h) => (h ? redoHistory(h) : h));
+            }}
+          >
+            <Redo2 size={14} />
+          </button>
+          <button
+            type="button"
+            className={`subtle${compare ? " on" : ""}`}
+            aria-pressed={compare}
+            disabled={!doc?.baseImage}
+            title="Toggle before/after split (\)"
+            onClick={() => setCompare((c) => !c)}
+          >
+            <Columns2 size={14} /> Compare
+          </button>
         </div>
       </div>
 
@@ -3248,6 +3234,38 @@ export function PhotoEditor({
             </span>
           )}
           {dims && <span>{dims.width} × {dims.height} px</span>}
+          <div className="photo-zoom-group" role="group" aria-label="Canvas zoom">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Zoom out"
+              disabled={!doc}
+              onClick={() => setZoom((z) => clampNum(z / 1.25, 0.25, 4))}
+            >
+              <Minus size={13} />
+            </button>
+            <button
+              type="button"
+              className="subtle photo-zoom-readout"
+              title="Reset zoom & pan (Ctrl+0)"
+              disabled={!doc}
+              onClick={() => {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+              }}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Zoom in"
+              disabled={!doc}
+              onClick={() => setZoom((z) => clampNum(z * 1.25, 0.25, 4))}
+            >
+              <Plus size={13} />
+            </button>
+          </div>
         </div>
       </footer>
 

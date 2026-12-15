@@ -1,4 +1,4 @@
-import { aiHttpPost, desktop, getAiApiKey, setAiApiKey } from "./desktop";
+import { aiHttpGet, aiHttpPost, desktop, getAiApiKey, setAiApiKey } from "./desktop";
 
 export type ByokProviderId =
   | "gemini"
@@ -16,6 +16,18 @@ export type CodingAgentId =
   | "codex"
   | "custom-agent";
 
+export interface ProviderModelInfo {
+  id: string;
+  label: string;
+  supportsImage?: boolean;
+  supportsVideo?: boolean;
+}
+
+export interface ProviderModelCacheEntry {
+  models: ProviderModelInfo[];
+  fetchedAt: number;
+}
+
 export interface ByokProviderConfig {
   id: ByokProviderId;
   name: string;
@@ -25,7 +37,6 @@ export interface ByokProviderConfig {
   imageModel?: string;
   videoModel?: string;
   enabled: boolean;
-  models: string[];
 }
 
 export interface AgentPermissions {
@@ -55,11 +66,12 @@ export interface AiControlConfig {
 }
 
 const STORAGE_KEY = "cutlane-ai-control-v1";
+const MODELS_CACHE_KEY = "cutlane-ai-models-cache-v1";
 
 export const DEFAULT_AI_CONTROL_CONFIG: AiControlConfig = {
   activeProvider: "gemini",
   activeAgent: "claude-code",
-  blockAppWhileWorking: true,
+  blockAppWhileWorking: false,
   showToolTrace: true,
   providers: {
     gemini: {
@@ -67,58 +79,52 @@ export const DEFAULT_AI_CONTROL_CONFIG: AiControlConfig = {
       name: "Google Gemini",
       apiKey: "",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      model: "gemini-2.5-flash",
-      imageModel: "imagen-3.0-generate-002",
-      videoModel: "veo-2.0-generate-001",
+      model: "",
+      imageModel: "",
+      videoModel: "",
       enabled: true,
-      models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
     },
     openai: {
       id: "openai",
-      name: "OpenAI / ChatGPT",
+      name: "OpenAI",
       apiKey: "",
       baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4.1",
-      imageModel: "gpt-image-1",
-      videoModel: "sora",
+      model: "",
+      imageModel: "",
+      videoModel: "",
       enabled: true,
-      models: ["gpt-4.1", "gpt-4o", "gpt-4o-mini", "o3-mini"],
     },
     anthropic: {
       id: "anthropic",
-      name: "Anthropic Claude",
+      name: "Anthropic",
       apiKey: "",
       baseUrl: "https://api.anthropic.com/v1",
-      model: "claude-sonnet-4-20250514",
+      model: "",
       enabled: true,
-      models: ["claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"],
     },
     openrouter: {
       id: "openrouter",
       name: "OpenRouter",
       apiKey: "",
       baseUrl: "https://openrouter.ai/api/v1",
-      model: "google/gemini-2.5-pro",
+      model: "",
       enabled: false,
-      models: ["google/gemini-2.5-pro", "anthropic/claude-sonnet-4", "openai/gpt-4.1"],
     },
     ollama: {
       id: "ollama",
       name: "Ollama (Local)",
       apiKey: "",
       baseUrl: "http://localhost:11434/v1",
-      model: "qwen2.5-coder:14b",
+      model: "",
       enabled: false,
-      models: ["qwen2.5-coder:14b", "llama3.3", "deepseek-r1:14b"],
     },
     custom: {
       id: "custom",
-      name: "Custom BYOK (OpenAI-Compatible)",
+      name: "Custom (OpenAI-Compatible)",
       apiKey: "",
       baseUrl: "https://api.example.com/v1",
-      model: "custom-model",
+      model: "",
       enabled: false,
-      models: ["custom-model"],
     },
   },
   agents: {
@@ -135,7 +141,7 @@ export const DEFAULT_AI_CONTROL_CONFIG: AiControlConfig = {
       id: "claude-code",
       name: "Claude Code",
       command: "claude",
-      description: "Anthropic terminal coding agent using Cutlane headless CLI / MCP",
+      description: "Terminal coding agent using Cutlane headless CLI / MCP",
       enabled: true,
       autoApproveEdits: false,
       permissions: { editTimeline: true, colorGrade: true, generateAssets: true, exportProject: false },
@@ -162,7 +168,7 @@ export const DEFAULT_AI_CONTROL_CONFIG: AiControlConfig = {
       id: "codex",
       name: "Codex CLI",
       command: "codex",
-      description: "OpenAI Codex CLI executing structured Cutlane timeline edits",
+      description: "Terminal CLI agent executing structured Cutlane timeline edits",
       enabled: false,
       autoApproveEdits: false,
       permissions: { editTimeline: true, colorGrade: true, generateAssets: true, exportProject: false },
@@ -201,12 +207,14 @@ export function loadAiControlConfig(): AiControlConfig {
     let hadLegacyKey = false;
     const providers = {} as Record<ByokProviderId, ByokProviderConfig>;
     for (const id of Object.keys(DEFAULT_AI_CONTROL_CONFIG.providers) as ByokProviderId[]) {
-      const merged = {
+      const saved = parsed.providers?.[id];
+      const merged: ByokProviderConfig = {
         ...DEFAULT_AI_CONTROL_CONFIG.providers[id],
-        ...(parsed.providers?.[id] ?? {}),
+        ...(saved ?? {}),
+        apiKey: "",
       };
-      if (merged.apiKey && merged.apiKey.trim().length > 0) hadLegacyKey = true;
-      providers[id] = { ...merged, apiKey: "" };
+      if (saved?.apiKey && saved.apiKey.trim().length > 0) hadLegacyKey = true;
+      providers[id] = merged;
     }
     const agents = {} as Record<CodingAgentId, CodingAgentConfig>;
     for (const id of Object.keys(DEFAULT_AI_CONTROL_CONFIG.agents) as CodingAgentId[]) {
@@ -223,7 +231,7 @@ export function loadAiControlConfig(): AiControlConfig {
     const config: AiControlConfig = {
       activeProvider: parsed.activeProvider ?? DEFAULT_AI_CONTROL_CONFIG.activeProvider,
       activeAgent: parsed.activeAgent ?? DEFAULT_AI_CONTROL_CONFIG.activeAgent,
-      blockAppWhileWorking: parsed.blockAppWhileWorking ?? true,
+      blockAppWhileWorking: parsed.blockAppWhileWorking ?? false,
       showToolTrace: parsed.showToolTrace ?? true,
       providers,
       agents,
@@ -237,17 +245,38 @@ export function loadAiControlConfig(): AiControlConfig {
   }
 }
 
-/**
- * Persists non-secret AI settings to localStorage. API keys are stripped and
- * never stored in plain-text localStorage; on desktop they are stored in
- * Windows Credential Manager via persistProviderApiKey().
- */
 export function saveAiControlConfig(config: AiControlConfig): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stripSecretsForStorage(config)));
   } catch {
     // Ignore storage quota errors
   }
+}
+
+export function loadCachedProviderModels(): Partial<Record<ByokProviderId, ProviderModelCacheEntry>> {
+  try {
+    const raw = localStorage.getItem(MODELS_CACHE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<Record<ByokProviderId, ProviderModelCacheEntry>>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveCachedProviderModels(
+  providerId: ByokProviderId,
+  models: ProviderModelInfo[],
+): Partial<Record<ByokProviderId, ProviderModelCacheEntry>> {
+  const next = {
+    ...loadCachedProviderModels(),
+    [providerId]: { models, fetchedAt: Date.now() },
+  };
+  try {
+    localStorage.setItem(MODELS_CACHE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
 }
 
 export async function hydrateProviderApiKeys(config: AiControlConfig): Promise<AiControlConfig> {
@@ -321,6 +350,21 @@ export interface PlannedToolCall {
   reason?: string;
 }
 
+async function getProviderText(
+  url: string,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<{ status: number; ok: boolean; body: string }> {
+  if (signal?.aborted) throw new Error("Request cancelled.");
+  if (desktop) {
+    const res = await aiHttpGet(url, headers);
+    if (signal?.aborted) throw new Error("Request cancelled.");
+    return res;
+  }
+  const res = await fetch(url, { method: "GET", headers, signal });
+  return { status: res.status, ok: res.ok, body: await res.text() };
+}
+
 async function postProviderJson(
   url: string,
   headers: Record<string, string>,
@@ -356,6 +400,154 @@ function summarizeHttpError(providerName: string, status: number, body: string):
   return detail ? `${providerName} HTTP ${status}: ${detail}` : `${providerName} HTTP ${status}`;
 }
 
+function isNonChatModelId(id: string): boolean {
+  const lower = id.toLowerCase();
+  return (
+    lower.includes("embed") ||
+    lower.includes("moderat") ||
+    lower.includes("speech") ||
+    lower.includes("transcrib") ||
+    lower.includes("audio") ||
+    lower.includes("realtime") ||
+    lower.includes("image") ||
+    lower.includes("video") ||
+    lower.includes("tts")
+  );
+}
+
+/**
+ * Fetches live available models directly from the provider's API.
+ * No model names are hardcoded anywhere in Cutlane.
+ */
+export async function fetchProviderModels(
+  provider: ByokProviderConfig,
+  signal?: AbortSignal,
+): Promise<ProviderModelInfo[]> {
+  const base = provider.baseUrl.replace(/\/$/, "");
+  const key = provider.apiKey.trim();
+
+  if (provider.id !== "ollama" && provider.id !== "custom" && !key) {
+    throw new Error(`Add an API key for ${provider.name} to load its models.`);
+  }
+
+  if (provider.id === "gemini") {
+    const out: ProviderModelInfo[] = [];
+    let pageToken = "";
+    for (let page = 0; page < 6; page++) {
+      const qs = new URLSearchParams({ key, pageSize: "100" });
+      if (pageToken) qs.set("pageToken", pageToken);
+      const res = await getProviderText(`${base}/models?${qs.toString()}`, {}, signal);
+      if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
+      const data = JSON.parse(res.body) as {
+        models?: { name?: string; displayName?: string; supportedGenerationMethods?: string[] }[];
+        nextPageToken?: string;
+      };
+      for (const m of data.models ?? []) {
+        const methods = m.supportedGenerationMethods ?? [];
+        if (!methods.includes("generateContent")) continue;
+        const id = (m.name || "").replace(/^models\//, "");
+        if (!id) continue;
+        out.push({
+          id,
+          label: m.displayName ? `${m.displayName} (${id})` : id,
+          supportsImage: methods.includes("generateImages") || methods.includes("predict"),
+          supportsVideo: methods.includes("predictLongRunning"),
+        });
+      }
+      if (!data.nextPageToken) break;
+      pageToken = data.nextPageToken;
+    }
+    return out;
+  }
+
+  if (provider.id === "anthropic") {
+    const out: ProviderModelInfo[] = [];
+    let afterId = "";
+    for (let page = 0; page < 6; page++) {
+      const qs = new URLSearchParams({ limit: "100" });
+      if (afterId) qs.set("after_id", afterId);
+      const res = await getProviderText(
+        `${base}/models?${qs.toString()}`,
+        {
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        signal,
+      );
+      if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
+      const data = JSON.parse(res.body) as {
+        data?: { id?: string; display_name?: string }[];
+        has_more?: boolean;
+        last_id?: string;
+      };
+      for (const m of data.data ?? []) {
+        if (!m.id) continue;
+        out.push({
+          id: m.id,
+          label: m.display_name ? `${m.display_name} (${m.id})` : m.id,
+        });
+      }
+      if (!data.has_more || !data.last_id) break;
+      afterId = data.last_id;
+    }
+    return out;
+  }
+
+  if (provider.id === "ollama") {
+    try {
+      const res = await getProviderText(`${base}/models`, {}, signal);
+      if (res.ok) {
+        const data = JSON.parse(res.body) as { data?: { id?: string }[] };
+        const items = (data.data ?? [])
+          .filter((m) => Boolean(m.id))
+          .map((m) => ({ id: m.id!, label: m.id! }));
+        if (items.length > 0) return items;
+      }
+    } catch {
+      // Fall through to native /api/tags endpoint
+    }
+    const origin = base.replace(/\/v1$/i, "");
+    const tagsRes = await getProviderText(`${origin}/api/tags`, {}, signal);
+    if (!tagsRes.ok) throw new Error(summarizeHttpError(provider.name, tagsRes.status, tagsRes.body));
+    const tagsData = JSON.parse(tagsRes.body) as { models?: { name?: string }[] };
+    return (tagsData.models ?? [])
+      .filter((m) => Boolean(m.name))
+      .map((m) => ({ id: m.name!, label: m.name! }));
+  }
+
+  // OpenAI, OpenRouter, Custom (OpenAI-compatible /models)
+  const headers: Record<string, string> = {};
+  if (key) headers.Authorization = `Bearer ${key}`;
+  const res = await getProviderText(`${base}/models`, headers, signal);
+  if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
+  const data = JSON.parse(res.body) as {
+    data?: { id?: string; name?: string; architecture?: { output_modalities?: string[] } }[];
+  };
+  const out: ProviderModelInfo[] = [];
+  for (const m of data.data ?? []) {
+    if (!m.id) continue;
+    if (provider.id === "openai" && isNonChatModelId(m.id)) continue;
+    const outs = m.architecture?.output_modalities ?? [];
+    out.push({
+      id: m.id,
+      label: m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id,
+      supportsImage: outs.includes("image"),
+      supportsVideo: outs.includes("video"),
+    });
+  }
+  out.sort((a, b) => a.id.localeCompare(b.id));
+  return out;
+}
+
+export async function testProviderConnection(
+  provider: ByokProviderConfig,
+  signal?: AbortSignal,
+): Promise<{ models: ProviderModelInfo[] }> {
+  const models = await fetchProviderModels(provider, signal);
+  return { models };
+}
+
 /**
  * Calls the configured BYOK provider to plan structured tool calls.
  * When a provider key is configured, real HTTP/network/parse errors are surfaced
@@ -372,6 +564,11 @@ export async function planAiEdits(
   const hasKey = hasConfiguredApiKey(provider);
 
   if (hasKey && provider) {
+    const modelId = provider.model.trim();
+    if (!modelId) {
+      throw new Error(`No model selected for ${provider.name}. Open AI settings and choose a model from the provider list.`);
+    }
+
     const sysPrompt = [
       "You are Cutlane AI Editor. You edit video projects strictly by returning a JSON object:",
       '{"summary":"short description","calls":[{"tool":"tool.name","args":{},"reason":"why"}]}',
@@ -385,7 +582,7 @@ export async function planAiEdits(
 
     let text = "";
     if (provider.id === "gemini") {
-      const url = `${provider.baseUrl.replace(/\/$/, "")}/models/${encodeURIComponent(provider.model)}:generateContent?key=${encodeURIComponent(provider.apiKey.trim())}`;
+      const url = `${provider.baseUrl.replace(/\/$/, "")}/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(provider.apiKey.trim())}`;
       const res = await postProviderJson(
         url,
         { "Content-Type": "application/json" },
@@ -410,7 +607,7 @@ export async function planAiEdits(
           "anthropic-dangerous-direct-browser-access": "true",
         },
         {
-          model: provider.model,
+          model: modelId,
           max_tokens: 1600,
           system: sysPrompt,
           messages: [{ role: "user", content: userMsg }],
@@ -429,7 +626,7 @@ export async function planAiEdits(
           ...(provider.apiKey.trim() ? { Authorization: `Bearer ${provider.apiKey.trim()}` } : {}),
         },
         {
-          model: provider.model,
+          model: modelId,
           temperature: 0.2,
           messages: [
             { role: "system", content: sysPrompt },
@@ -455,14 +652,14 @@ export async function planAiEdits(
     }
     return {
       calls: Array.isArray(parsed.calls) ? parsed.calls : [],
-      source: `${provider.name} (${provider.model})`,
-      summary: parsed.summary || (parsed.calls?.length ? "Planned edits via BYOK model" : "No edits needed."),
+      source: `${provider.name} (${modelId})`,
+      summary: parsed.summary || (parsed.calls?.length ? "Done." : "No edits needed."),
     };
   }
 
   return {
     ...localHeuristicPlan(prompt),
-    source: "No key — Local Offline Planner",
+    source: "Offline Planner",
   };
 }
 
@@ -475,7 +672,7 @@ export function localHeuristicPlan(prompt: string): { calls: PlannedToolCall[]; 
     actionCalls.push({
       tool: "assets.generate_video_code",
       args: { prompt, style, duration: 4 },
-      reason: "Generate animated motion video clip via code and add to timeline",
+      reason: "Generate animated motion video clip via code",
     });
   }
 
@@ -484,7 +681,7 @@ export function localHeuristicPlan(prompt: string): { calls: PlannedToolCall[]; 
     actionCalls.push({
       tool: "assets.generate_image_code",
       args: { prompt, style, width: 1920, height: 1080 },
-      reason: "Generate procedural image asset via code and place on timeline",
+      reason: "Generate image asset via code",
     });
   }
 
@@ -493,7 +690,7 @@ export function localHeuristicPlan(prompt: string): { calls: PlannedToolCall[]; 
     actionCalls.push({
       tool: "timeline.add_text_title",
       args: { text: match?.[1] || "CUTLANE STUDIO", duration: 3.5 },
-      reason: "Add styled title overlay to timeline",
+      reason: `Add title "${match?.[1] || "CUTLANE STUDIO"}"`,
     });
   }
 
@@ -512,7 +709,7 @@ export function localHeuristicPlan(prompt: string): { calls: PlannedToolCall[]; 
     actionCalls.push({
       tool: "color.apply_resolve_tree",
       args: { stock },
-      reason: `Build 4-node DaVinci Resolve grade (${stock}) on active clip`,
+      reason: `Color grade (${stock})`,
     });
   }
 
@@ -520,30 +717,30 @@ export function localHeuristicPlan(prompt: string): { calls: PlannedToolCall[]; 
     actionCalls.push({
       tool: "timeline.add_keyframe",
       args: { channel: "scale", at: 0, value: 100 },
-      reason: "Set starting scale keyframe (100%)",
+      reason: "Start zoom keyframe (100%)",
     });
     actionCalls.push({
       tool: "timeline.add_keyframe",
       args: { channel: "scale", at: 2, value: 118 },
-      reason: "Set smooth punch-in scale keyframe (118%) at +2s",
+      reason: "Zoom keyframe (118%) at +2s",
     });
   }
 
   if (/\b(split|cut)\b/.test(q)) {
-    actionCalls.push({ tool: "timeline.split_clip", args: {}, reason: "Split clip at current playhead" });
+    actionCalls.push({ tool: "timeline.split_clip", args: {}, reason: "Split clip at playhead" });
   }
 
   if (/\b(duplicate|clone|copy clip)\b/.test(q)) {
-    actionCalls.push({ tool: "timeline.duplicate_clip", args: {}, reason: "Duplicate selected clip" });
+    actionCalls.push({ tool: "timeline.duplicate_clip", args: {}, reason: "Duplicate clip" });
   }
 
   if (/\b(speed|fast|slow|2x|0\.5x)\b/.test(q)) {
     const speed = q.includes("slow") || q.includes("0.5") ? 0.5 : 1.5;
-    actionCalls.push({ tool: "timeline.set_speed", args: { speed }, reason: `Adjust clip speed to ${speed}x` });
+    actionCalls.push({ tool: "timeline.set_speed", args: { speed }, reason: `Set speed to ${speed}x` });
   }
 
   if (/\b(mute|silent)\b/.test(q)) {
-    actionCalls.push({ tool: "audio.set_volume", args: { volume: 0 }, reason: "Mute active clip audio" });
+    actionCalls.push({ tool: "audio.set_volume", args: { volume: 0 }, reason: "Mute clip audio" });
   }
 
   const wantsInspect = /\b(inspect|status|state|list clips|show clips|what clips|timeline info)\b/.test(q);
@@ -551,17 +748,17 @@ export function localHeuristicPlan(prompt: string): { calls: PlannedToolCall[]; 
     return {
       calls: [],
       summary:
-        "No edit intent matched in offline mode — nothing was changed. Try a specific edit (e.g. \"apply Kodak 2383 grade\", \"add title \\\"Intro\\\"\", \"set speed to 1.5x\") or add a BYOK API key for conversational AI.",
+        "No edit intent matched offline — nothing was changed. Try a specific edit (like \"cinematic look\", \"add title\", or \"speed up\"), or connect an AI key in settings.",
     };
   }
 
-  const calls: PlannedToolCall[] = [
-    { tool: "project.get_state", args: {}, reason: "Inspect timeline, clips, and grades" },
-    ...actionCalls,
-  ];
+  const calls: PlannedToolCall[] =
+    actionCalls.length > 0
+      ? actionCalls
+      : [{ tool: "project.get_state", args: {}, reason: "Inspect project state" }];
 
   return {
     calls,
-    summary: `Planned ${calls.length} structured tool call(s) for "${prompt.slice(0, 64)}"`,
+    summary: `Done. Applied ${calls.length} edit${calls.length === 1 ? "" : "s"}.`,
   };
 }

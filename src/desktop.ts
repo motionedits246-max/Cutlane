@@ -346,6 +346,11 @@ export type AiHttpResponse = {
   body: string;
 };
 
+export const aiHttpGet = async (url: string, headers: Record<string, string>): Promise<AiHttpResponse> => {
+  const res = await invoke<{ status: number; body: string }>("ai_http_get", { url, headers });
+  return { status: res.status, ok: res.status >= 200 && res.status < 300, body: res.body };
+};
+
 export const aiHttpPost = async (url: string, headers: Record<string, string>, body: string): Promise<AiHttpResponse> => {
   const res = await invoke<{ status: number; body: string }>("ai_http_post", { url, headers, body });
   return { status: res.status, ok: res.status >= 200 && res.status < 300, body: res.body };

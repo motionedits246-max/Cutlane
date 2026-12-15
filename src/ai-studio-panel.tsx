@@ -1,149 +1,239 @@
 import {
-  Bot,
-  Check,
-  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
   ClipboardCopy,
-  KeyRound,
-  LoaderCircle,
-  Play,
-  ShieldAlert,
+  Check,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Settings,
   Sparkles,
   Square,
-  Terminal,
+  Trash2,
   Undo2,
-  Wrench,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   buildAgentCliSnippet,
   buildAgentMcpJson,
+  fetchProviderModels,
   hasConfiguredApiKey,
+  loadCachedProviderModels,
   persistProviderApiKey,
+  saveCachedProviderModels,
+  testProviderConnection,
   type AiControlConfig,
   type ByokProviderId,
   type CodingAgentId,
+  type ProviderModelCacheEntry,
+  type ProviderModelInfo,
 } from "./ai-providers";
 import { CUTLANE_AI_TOOLS, type AiToolExecutionLog } from "./ai-agent-tools";
 import { desktop } from "./desktop";
+import { LoadingBar } from "./loading-bar";
 import "./ai-studio.css";
 
-type AiTab = "edit" | "byok" | "agents" | "tools";
+export interface AiChatTurn {
+  id: string;
+  prompt: string;
+  reply: string;
+  source: string;
+  steps: AiToolExecutionLog[];
+  undoCount: number;
+  undone?: boolean;
+  error?: string;
+  createdAt: number;
+}
 
-const QUICK_RECIPES = [
-  {
-    label: "Kodak 2383 Resolve Tree + Zoom",
-    prompt: "Build a 4-node DaVinci Resolve Kodak 2383 film grade and add a smooth zoom keyframe",
-  },
-  {
-    label: "Generate Animated Intro Video (Code)",
-    prompt: "Generate an animated neon aurora intro video via code and add a title \"CUTLANE STUDIO\"",
-  },
-  {
-    label: "Generate Cinema Plate Image (Code)",
-    prompt: "Generate a cinematic studio backdrop image via code and apply a 35mm Resolve look",
-  },
-  {
-    label: "Teal & Orange + 1.5x Speed",
-    prompt: "Apply Teal & Orange Resolve film look and set clip speed to 1.5x",
-  },
+const SUGGESTION_CHIPS = [
+  { label: "Cinematic look", prompt: "Apply a cinematic Kodak 2383 color grade to the clip" },
+  { label: "Add title", prompt: 'Add a title "CUTLANE STUDIO" at the playhead' },
+  { label: "Speed up", prompt: "Set clip speed to 1.5x" },
 ];
 
 export function AiWorkingBlocker({
   active,
   providerLabel,
   summary,
-  logs,
+  sidebarWidth = 360,
   onStop,
 }: {
   active: boolean;
   providerLabel: string;
   summary: string;
-  logs: AiToolExecutionLog[];
+  sidebarWidth?: number;
   onStop: () => void;
 }) {
   if (!active) return null;
-  const recent = logs.slice(-6);
   return (
     <div
-      className="ai-blocker-overlay"
+      className="ai-workspace-lock"
+      style={{ right: `${sidebarWidth}px` }}
       role="alertdialog"
-      aria-modal="true"
-      aria-label="Cutlane AI is editing your project"
+      aria-modal="false"
+      aria-label="Cutlane workspace locked while AI edits"
     >
-      <div className="ai-blocker-card">
-        <div className="ai-blocker-head">
-          <span className="ai-blocker-spinner" aria-hidden="true">
-            <LoaderCircle size={20} className="spin" />
-          </span>
-          <div>
-            <h3>Cutlane AI is working…</h3>
-            <small>{providerLabel} — App controls locked while edits run (you can still use other apps)</small>
-          </div>
-          <button type="button" className="ai-stop-btn" onClick={onStop}>
-            <Square size={13} /> Stop AI
-          </button>
-        </div>
-        {summary && <p className="ai-blocker-summary">{summary}</p>}
-        <div className="ai-trace-list">
-          {recent.map((entry) => (
-            <div key={entry.id} className={`ai-trace-row status-${entry.status}`}>
-              <span className="ai-trace-icon">
-                {entry.status === "running" ? (
-                  <LoaderCircle size={13} className="spin" />
-                ) : entry.status === "done" ? (
-                  <CheckCircle2 size={13} />
-                ) : (
-                  <ShieldAlert size={13} />
-                )}
-              </span>
-              <div className="ai-trace-body">
-                <code>{entry.tool}</code>
-                <span>{entry.output || entry.reason || JSON.stringify(entry.args)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+      <div className="ai-workspace-lock-card">
+        <strong>AI is editing…</strong>
+        <span>{summary || providerLabel}</span>
+        <button type="button" className="ai-lock-stop" onClick={onStop}>
+          <Square size={12} /> Stop
+        </button>
       </div>
     </div>
   );
 }
 
-export function AiStudioModal({
+function StepTick({ status }: { status: AiToolExecutionLog["status"] }) {
+  if (status === "error") {
+    return <AlertCircle size={13} className="ai-step-icon is-err" />;
+  }
+  if (status === "running") {
+    return <span className="ai-step-spinner" aria-hidden="true" />;
+  }
+  return (
+    <svg className="ai-step-tick" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3.2 8.4L6.5 11.6L12.8 4.6"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function AiSidebar({
   open,
+  width,
+  onResizeWidth,
   onClose,
   config,
   onChangeConfig,
-  logs,
+  turns,
   busy,
+  currentStep,
+  lastError,
   projectPath,
   onRunPrompt,
-  onRunSingleTool,
-  onUndoLast,
-  onClearLogs,
+  onStop,
+  onNewChat,
+  onUndoTurn,
+  onRetryLast,
 }: {
   open: boolean;
+  width: number;
+  onResizeWidth: (nextWidth: number) => void;
   onClose: () => void;
   config: AiControlConfig;
   onChangeConfig: (next: AiControlConfig) => void;
-  logs: AiToolExecutionLog[];
+  turns: AiChatTurn[];
   busy: boolean;
+  currentStep: string;
+  lastError: string | null;
   projectPath?: string | null;
   onRunPrompt: (prompt: string) => void;
-  onRunSingleTool: (tool: string, args: Record<string, unknown>) => void;
-  onUndoLast: () => void;
-  onClearLogs: () => void;
+  onStop: () => void;
+  onNewChat: () => void;
+  onUndoTurn: (turnId: string, undoCount: number) => void;
+  onRetryLast: () => void;
 }) {
-  const [tab, setTab] = useState<AiTab>("edit");
+  const [view, setView] = useState<"chat" | "settings">("chat");
+  const [slideDir, setSlideDir] = useState<"none" | "to-settings" | "to-chat">("none");
   const [prompt, setPrompt] = useState("");
+  const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  if (!open) return null;
+  const [modelCache, setModelCache] = useState<Partial<Record<ByokProviderId, ProviderModelCacheEntry>>>(() =>
+    loadCachedProviderModels(),
+  );
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [modelSearch, setModelSearch] = useState("");
+  const [testState, setTestState] = useState<{ status: "idle" | "testing" | "ok" | "error"; message?: string }>({
+    status: "idle",
+  });
+  const [keyDraft, setKeyDraft] = useState("");
+  const [edgeWaveKey, setEdgeWaveKey] = useState(0);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
 
   const activeProvider = config.providers[config.activeProvider];
   const providerHasKey = hasConfiguredApiKey(activeProvider);
   const selectedAgent: CodingAgentId = config.activeAgent in config.agents ? config.activeAgent : "claude-code";
   const agent = config.agents[selectedAgent];
+
+  const cachedEntry = modelCache[activeProvider.id];
+  const availableModels: ProviderModelInfo[] = cachedEntry?.models ?? [];
+
+  const filteredModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    if (!q) return availableModels;
+    return availableModels.filter(
+      (m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q),
+    );
+  }, [availableModels, modelSearch]);
+
+  const savedModelMissing =
+    Boolean(activeProvider.model.trim()) &&
+    availableModels.length > 0 &&
+    !availableModels.some((m) => m.id === activeProvider.model.trim());
+
+  useEffect(() => {
+    if (open) setEdgeWaveKey((k) => k + 1);
+  }, [open]);
+
+  useEffect(() => {
+    setKeyDraft(activeProvider.apiKey);
+    setTestState({ status: "idle" });
+    setModelsError(null);
+    setModelSearch("");
+  }, [activeProvider.id]);
+
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [turns, busy]);
+
+  async function refreshModels(providerOverride = activeProvider) {
+    if (!hasConfiguredApiKey(providerOverride) && providerOverride.id !== "custom") {
+      setModelsError(null);
+      return;
+    }
+    setModelsLoading(true);
+    setModelsError(null);
+    try {
+      const list = await fetchProviderModels(providerOverride);
+      const updated = saveCachedProviderModels(providerOverride.id, list);
+      setModelCache(updated);
+    } catch (err) {
+      setModelsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setModelsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!open || view !== "settings") return;
+    if (!hasConfiguredApiKey(activeProvider)) return;
+    if (!cachedEntry || Date.now() - cachedEntry.fetchedAt > 10 * 60 * 1000) {
+      void refreshModels(activeProvider);
+    }
+  }, [open, view, activeProvider.id]);
+
+  function openSettings() {
+    setSlideDir("to-settings");
+    setView("settings");
+  }
+
+  function backToChat() {
+    setSlideDir("to-chat");
+    setView("chat");
+  }
 
   function copyText(id: string, text: string) {
     void navigator.clipboard?.writeText(text);
@@ -152,16 +242,16 @@ export function AiStudioModal({
   }
 
   function updateProvider(id: ByokProviderId, patch: Partial<AiControlConfig["providers"][ByokProviderId]>) {
-    if (patch.apiKey !== undefined) {
-      void persistProviderApiKey(id, patch.apiKey);
-    }
-    onChangeConfig({
+    const nextProvider = { ...config.providers[id], ...patch };
+    const nextConfig: AiControlConfig = {
       ...config,
       providers: {
         ...config.providers,
-        [id]: { ...config.providers[id], ...patch },
+        [id]: nextProvider,
       },
-    });
+    };
+    onChangeConfig(nextConfig);
+    return nextProvider;
   }
 
   function updateAgent(id: CodingAgentId, patch: Partial<AiControlConfig["agents"][CodingAgentId]>) {
@@ -174,326 +264,576 @@ export function AiStudioModal({
     });
   }
 
+  async function saveApiKey() {
+    const trimmed = keyDraft.trim();
+    await persistProviderApiKey(activeProvider.id, trimmed);
+    const updated = updateProvider(activeProvider.id, { apiKey: trimmed });
+    setTestState({ status: "idle" });
+    if (trimmed) {
+      await refreshModels(updated);
+    }
+  }
+
+  async function removeApiKey() {
+    setKeyDraft("");
+    await persistProviderApiKey(activeProvider.id, "");
+    updateProvider(activeProvider.id, { apiKey: "" });
+    setTestState({ status: "idle" });
+    setModelsError(null);
+  }
+
+  async function runConnectionTest() {
+    setTestState({ status: "testing" });
+    setModelsLoading(true);
+    setModelsError(null);
+    try {
+      const target = { ...activeProvider, apiKey: keyDraft.trim() || activeProvider.apiKey };
+      const { models } = await testProviderConnection(target);
+      const updated = saveCachedProviderModels(target.id, models);
+      setModelCache(updated);
+      setTestState({ status: "ok", message: `Connected (${models.length} models)` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setTestState({ status: "error", message: msg });
+      setModelsError(msg);
+    } finally {
+      setModelsLoading(false);
+    }
+  }
+
+  function handleResizeStart(e: React.MouseEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = width;
+    const onMove = (ev: MouseEvent) => {
+      const delta = startX - ev.clientX;
+      const next = Math.max(320, Math.min(480, startW + delta));
+      onResizeWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  function submitPrompt() {
+    const trimmed = prompt.trim();
+    if (!trimmed || busy) return;
+    setPrompt("");
+    onRunPrompt(trimmed);
+  }
+
+  const showNoKeyHero = !providerHasKey && turns.length === 0;
+
   return (
-    <div className="cutlane-modal-backdrop ai-studio-backdrop" role="dialog" aria-modal="true" aria-label="Cutlane AI Studio & Control Center" onClick={onClose}>
-      <div className="ai-studio-modal" onClick={(e) => e.stopPropagation()}>
-        <header className="ai-studio-header">
-          <div className="ai-studio-title">
-            <Bot size={18} />
-            <div>
-              <h2>Cutlane AI Studio &amp; Control</h2>
-              <small>
-                {providerHasKey
-                  ? `Active BYOK: ${activeProvider.name} (${activeProvider.model})`
-                  : `No key — ${activeProvider.name} (Offline Local Planner)`}
-              </small>
-            </div>
-          </div>
-          <div className="ai-studio-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === "edit"} className={tab === "edit" ? "active" : ""} onClick={() => setTab("edit")}>
-              <Sparkles size={13} /> AI Edit &amp; Log
-            </button>
-            <button type="button" role="tab" aria-selected={tab === "byok"} className={tab === "byok" ? "active" : ""} onClick={() => setTab("byok")}>
-              <KeyRound size={13} /> BYOK Providers
-            </button>
-            <button type="button" role="tab" aria-selected={tab === "agents"} className={tab === "agents" ? "active" : ""} onClick={() => setTab("agents")}>
-              <Terminal size={13} /> Coding Agents (CLI)
-            </button>
-            <button type="button" role="tab" aria-selected={tab === "tools"} className={tab === "tools" ? "active" : ""} onClick={() => setTab("tools")}>
-              <Wrench size={13} /> Tools ({CUTLANE_AI_TOOLS.length})
-            </button>
-          </div>
-          <button type="button" className="icon-button" aria-label="Close AI Studio" onClick={onClose}>
-            <X size={15} />
-          </button>
+    <aside
+      className={`ai-sidebar${open ? " is-open" : ""}`}
+      style={{ ["--ai-sidebar-width" as string]: `${width}px` }}
+      aria-label="Cutlane AI Sidebar"
+      aria-hidden={!open}
+    >
+      {open && (
+        <>
+          <div
+            className="ai-sidebar-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize AI sidebar"
+            onMouseDown={handleResizeStart}
+          />
+          <div key={edgeWaveKey} className="ai-sidebar-edge-wave" aria-hidden="true" />
+        </>
+      )}
+
+      <div className="ai-sidebar-inner">
+        <header className="ai-sidebar-head ai-stagger-1">
+          {view === "settings" ? (
+            <>
+              <button type="button" className="ai-ico-btn" aria-label="Back to chat" onClick={backToChat}>
+                <ArrowLeft size={14} />
+              </button>
+              <strong className="ai-sidebar-title">AI settings</strong>
+              <span className="ai-spacer" />
+              <button type="button" className="ai-ico-btn" aria-label="Close AI sidebar" onClick={onClose}>
+                <X size={14} />
+              </button>
+            </>
+          ) : (
+            <>
+              <strong className="ai-sidebar-title">
+                <Sparkles size={14} className="ai-spark-ico" /> AI
+              </strong>
+              <span className="ai-spacer" />
+              <button type="button" className="ai-ico-btn" title="New chat" aria-label="New chat" onClick={onNewChat}>
+                <Plus size={14} />
+              </button>
+              <button type="button" className="ai-ico-btn" title="AI settings" aria-label="AI settings" onClick={openSettings}>
+                <Settings size={14} />
+              </button>
+              <button type="button" className="ai-ico-btn" title="Close AI sidebar (Ctrl+Shift+A)" aria-label="Close AI sidebar" onClick={onClose}>
+                <X size={14} />
+              </button>
+            </>
+          )}
         </header>
 
-        <div className="ai-studio-body">
-          {tab === "edit" && (
-            <div className="ai-edit-pane">
-              <div className="ai-prompt-box">
-                <textarea
-                  rows={3}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.currentTarget.value)}
-                  placeholder="Describe any edit, DaVinci Resolve grade, keyframe animation, or code-generated image/video asset…"
-                  onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && prompt.trim() && !busy) {
-                      onRunPrompt(prompt.trim());
-                    }
-                  }}
-                />
-                <div className="ai-prompt-actions">
-                  <label className="ai-toggle-inline">
-                    <input
-                      type="checkbox"
-                      checked={config.blockAppWhileWorking}
-                      onChange={(e) => onChangeConfig({ ...config, blockAppWhileWorking: e.currentTarget.checked })}
-                    />
-                    Lock Cutlane window while AI works
-                  </label>
-                  <div className="ai-prompt-buttons">
-                    <button type="button" className="subtle" onClick={onUndoLast} disabled={busy}>
-                      <Undo2 size={13} /> Undo AI Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={busy || !prompt.trim()}
-                      onClick={() => onRunPrompt(prompt.trim())}
-                    >
-                      <Play size={13} /> Run AI Edit
-                    </button>
-                  </div>
+        {view === "chat" ? (
+          <div className={`ai-view-pane${slideDir === "to-chat" ? " slide-in-left" : ""}`}>
+            <div ref={chatScrollRef} className={`ai-chat-body ai-stagger-2${showNoKeyHero ? " is-centered" : ""}`}>
+              {showNoKeyHero ? (
+                <div className="ai-no-key-card">
+                  <strong>Connect an AI</strong>
+                  <p>Add your own key, or use Ollama on this PC.</p>
+                  <button type="button" className="ai-primary-btn" onClick={openSettings}>
+                    Set up
+                  </button>
+                  <small>Simple edits work offline.</small>
                 </div>
-              </div>
+              ) : turns.length === 0 ? (
+                <div className="ai-no-key-card">
+                  <strong>Ready to edit</strong>
+                  <p>
+                    {activeProvider.model
+                      ? `${activeProvider.name} · ${activeProvider.model}`
+                      : `Choose a model for ${activeProvider.name} in settings.`}
+                  </p>
+                  {!activeProvider.model && (
+                    <button type="button" className="ai-primary-btn" onClick={openSettings}>
+                      Choose model
+                    </button>
+                  )}
+                </div>
+              ) : (
+                turns.map((turn) => (
+                  <div key={turn.id} className="ai-turn">
+                    <div className="ai-bubble-user">{turn.prompt}</div>
+                    <div className={`ai-bubble-reply${turn.error ? " is-error" : ""}`}>
+                      <div className="ai-reply-text">{turn.error ? turn.error : turn.reply}</div>
+                      {turn.steps.length > 0 && (
+                        <div className="ai-step-list">
+                          {turn.steps.map((step) => {
+                            const isExpanded = Boolean(expandedStepIds[step.id]);
+                            return (
+                              <div key={step.id} className="ai-step-item">
+                                <button
+                                  type="button"
+                                  className="ai-step-row"
+                                  onClick={() =>
+                                    setExpandedStepIds((prev) => ({ ...prev, [step.id]: !prev[step.id] }))
+                                  }
+                                >
+                                  <span className="ai-step-label">
+                                    {step.output || step.reason || step.tool}
+                                  </span>
+                                  <StepTick status={step.status} />
+                                </button>
+                                {isExpanded && (
+                                  <pre className="ai-step-json">
+                                    {step.tool} {JSON.stringify(step.args, null, 2)}
+                                  </pre>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {turn.undoCount > 0 && (
+                        <div className="ai-reply-actions">
+                          <button
+                            type="button"
+                            className="ai-undo-btn"
+                            disabled={busy || turn.undone}
+                            onClick={() => onUndoTurn(turn.id, turn.undoCount)}
+                          >
+                            <Undo2 size={12} /> {turn.undone ? "Undone" : "Undo"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
 
-              <div className="ai-recipes">
-                {QUICK_RECIPES.map((recipe) => (
+            <footer className="ai-chat-footer ai-stagger-3">
+              {(busy || lastError) && (
+                <div className="ai-footer-loading">
+                  <LoadingBar
+                    active={busy}
+                    label={currentStep || "Thinking…"}
+                    error={busy ? null : lastError}
+                    onStop={busy ? onStop : undefined}
+                    onRetry={!busy && lastError ? onRetryLast : undefined}
+                    compact
+                  />
+                </div>
+              )}
+
+              <div className="ai-chips-row">
+                {SUGGESTION_CHIPS.map((chip) => (
                   <button
-                    key={recipe.label}
+                    key={chip.label}
                     type="button"
-                    className="ai-recipe-chip"
+                    className="ai-chip-btn"
                     disabled={busy}
-                    onClick={() => {
-                      setPrompt(recipe.prompt);
-                      onRunPrompt(recipe.prompt);
-                    }}
+                    onClick={() => onRunPrompt(chip.prompt)}
                   >
-                    <Sparkles size={12} /> {recipe.label}
+                    {chip.label}
                   </button>
                 ))}
               </div>
 
-              <div className="ai-log-section">
-                <div className="ai-log-head">
-                  <strong>Live AI Activity Log ({logs.length})</strong>
-                  {logs.length > 0 && (
-                    <button type="button" className="subtle" onClick={onClearLogs}>Clear log</button>
-                  )}
-                </div>
-                {logs.length === 0 ? (
-                  <p className="ai-empty-note">
-                    Every tool call executed by your BYOK model or coding agent appears here with exact arguments and results.
-                  </p>
-                ) : (
-                  <div className="ai-trace-list full">
-                    {[...logs].reverse().map((entry) => (
-                      <div key={entry.id} className={`ai-trace-row status-${entry.status}`}>
-                        <span className="ai-trace-icon">
-                          {entry.status === "running" ? (
-                            <LoaderCircle size={13} className="spin" />
-                          ) : entry.status === "done" ? (
-                            <CheckCircle2 size={13} />
-                          ) : (
-                            <ShieldAlert size={13} />
-                          )}
-                        </span>
-                        <div className="ai-trace-body">
-                          <div className="ai-trace-top">
-                            <code>{entry.tool}</code>
-                            <small>{new Date(entry.startedAt).toLocaleTimeString()}</small>
-                          </div>
-                          <span>{entry.output || entry.reason}</span>
-                          <code className="ai-trace-args">{JSON.stringify(entry.args)}</code>
-                        </div>
-                      </div>
+              <textarea
+                className="ai-prompt-input"
+                rows={3}
+                value={prompt}
+                placeholder="Ask for an edit…"
+                onChange={(e) => setPrompt(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    submitPrompt();
+                  }
+                }}
+              />
+
+              <div className="ai-footer-bar">
+                {availableModels.length > 0 && providerHasKey ? (
+                  <select
+                    className="ai-model-mini-select"
+                    aria-label="Active AI model"
+                    value={activeProvider.model}
+                    onChange={(e) => updateProvider(activeProvider.id, { model: e.currentTarget.value })}
+                  >
+                    {!activeProvider.model && <option value="">Choose model…</option>}
+                    {availableModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {activeProvider.name} · {m.id}
+                      </option>
                     ))}
-                  </div>
+                  </select>
+                ) : (
+                  <button
+                    type="button"
+                    className="ai-model-mini-btn"
+                    onClick={openSettings}
+                    title="Open AI settings"
+                  >
+                    <span>
+                      {providerHasKey
+                        ? activeProvider.model
+                          ? `${activeProvider.name} · ${activeProvider.model}`
+                          : `${activeProvider.name} · Choose model`
+                        : "Offline · Set up AI"}
+                    </span>
+                    <ChevronDown size={12} />
+                  </button>
+                )}
+
+                {busy ? (
+                  <button type="button" className="ai-stop-send-btn" onClick={onStop}>
+                    <Square size={12} /> Stop
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="ai-primary-btn"
+                    disabled={!prompt.trim()}
+                    onClick={submitPrompt}
+                  >
+                    <Send size={12} /> Send
+                  </button>
                 )}
               </div>
+            </footer>
+          </div>
+        ) : (
+          <div className={`ai-settings-body ai-view-pane${slideDir === "to-settings" ? " slide-in-right" : ""}`}>
+            <div className="ai-setting-group">
+              <label htmlFor="ai-provider-select">Provider</label>
+              <select
+                id="ai-provider-select"
+                className="ai-select"
+                value={config.activeProvider}
+                onChange={(e) => {
+                  const nextId = e.currentTarget.value as ByokProviderId;
+                  onChangeConfig({ ...config, activeProvider: nextId });
+                }}
+              >
+                {(Object.keys(config.providers) as ByokProviderId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {config.providers[id].name}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
 
-          {tab === "byok" && (
-            <div className="ai-byok-grid">
-              {(Object.keys(config.providers) as ByokProviderId[]).map((id) => {
-                const p = config.providers[id];
-                const isActive = config.activeProvider === id;
-                const configured = hasConfiguredApiKey(p);
-                return (
-                  <div key={id} className={`ai-provider-card${isActive ? " is-active" : ""}`}>
-                    <div className="ai-provider-head">
-                      <div>
-                        <strong>{p.name}</strong>
-                        <small style={{ display: "block", opacity: 0.72 }}>
-                          {id === "ollama" ? "Local server" : configured ? "Key configured" : "No key"}
-                        </small>
-                      </div>
-                      <button
-                        type="button"
-                        className={isActive ? "primary" : "subtle"}
-                        onClick={() => onChangeConfig({ ...config, activeProvider: id })}
-                      >
-                        {isActive ? (configured ? "Active" : "Active (No key)") : "Use Provider"}
-                      </button>
-                    </div>
-                    <label className="ai-field">
-                      <span>
-                        API Key{" "}
-                        {id === "ollama"
-                          ? "(not required for local)"
-                          : desktop
-                            ? "(stored in Windows Credential Manager)"
-                            : "(session-only, never in localStorage)"}
-                      </span>
-                      <input
-                        type="password"
-                        value={p.apiKey}
-                        placeholder={id === "ollama" ? "Not required" : "Paste API key…"}
-                        onChange={(e) => updateProvider(id, { apiKey: e.currentTarget.value })}
-                      />
-                    </label>
-                    <label className="ai-field">
-                      <span>Model</span>
-                      <input
-                        type="text"
-                        list={`models-${id}`}
-                        value={p.model}
-                        onChange={(e) => updateProvider(id, { model: e.currentTarget.value })}
-                      />
-                      <datalist id={`models-${id}`}>
-                        {p.models.map((m) => <option key={m} value={m} />)}
-                      </datalist>
-                    </label>
-                    <label className="ai-field">
-                      <span>Base URL</span>
-                      <input
-                        type="text"
-                        value={p.baseUrl}
-                        onChange={(e) => updateProvider(id, { baseUrl: e.currentTarget.value })}
-                      />
-                    </label>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {tab === "agents" && (
-            <div className="ai-agents-layout">
-              <div className="ai-agents-list">
-                {(Object.keys(config.agents) as CodingAgentId[]).map((id) => {
-                  const item = config.agents[id];
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`ai-agent-item${selectedAgent === id ? " is-active" : ""}`}
-                      onClick={() => onChangeConfig({ ...config, activeAgent: id })}
-                    >
-                      <strong>{item.name}</strong>
-                      <small><code>{item.command}</code> • {item.enabled ? "Enabled" : "Disabled"}</small>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="ai-agent-detail">
-                <div className="ai-provider-head">
-                  <div>
-                    <h3>{agent.name}</h3>
-                    <small>{agent.description}</small>
-                  </div>
-                  <label className="ai-toggle-inline">
-                    <input
-                      type="checkbox"
-                      checked={agent.enabled}
-                      onChange={(e) => updateAgent(agent.id, { enabled: e.currentTarget.checked })}
-                    />
-                    Enabled
-                  </label>
+            {activeProvider.id !== "ollama" && (
+              <div className="ai-setting-group">
+                <div className="ai-field-label-row">
+                  <label htmlFor="ai-key-input">API key</label>
+                  {activeProvider.apiKey.trim() && <span className="ai-saved-badge">Saved</span>}
                 </div>
+                <div className="ai-key-row">
+                  <input
+                    id="ai-key-input"
+                    type="password"
+                    className="ai-input"
+                    value={keyDraft}
+                    placeholder={desktop ? "Paste key (Windows Credential Manager)" : "Paste key (session only)"}
+                    onChange={(e) => setKeyDraft(e.currentTarget.value)}
+                    onBlur={() => {
+                      if (keyDraft.trim() !== activeProvider.apiKey.trim()) {
+                        void saveApiKey();
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void saveApiKey();
+                    }}
+                  />
+                  {keyDraft.trim() !== activeProvider.apiKey.trim() && keyDraft.trim() && (
+                    <button type="button" className="ai-subtle-btn" onClick={() => void saveApiKey()}>
+                      Save
+                    </button>
+                  )}
+                  {activeProvider.apiKey.trim() && (
+                    <button
+                      type="button"
+                      className="ai-ico-btn"
+                      title="Remove API key"
+                      aria-label="Remove API key"
+                      onClick={() => void removeApiKey()}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
-                <label className="ai-field">
-                  <span>CLI Command</span>
+            <div className="ai-setting-group">
+              <div className="ai-field-label-row">
+                <label htmlFor="ai-model-search">
+                  Model {cachedEntry ? `· ${availableModels.length} loaded` : ""}
+                </label>
+                <button
+                  type="button"
+                  className="ai-link-btn"
+                  disabled={modelsLoading}
+                  onClick={() => void refreshModels(activeProvider)}
+                >
+                  <RefreshCw size={11} className={modelsLoading ? "spin" : ""} /> Refresh
+                </button>
+              </div>
+
+              <div className="ai-search-wrap">
+                <Search size={12} className="ai-search-ico" />
+                <input
+                  id="ai-model-search"
+                  type="text"
+                  className="ai-input has-icon"
+                  value={modelSearch}
+                  placeholder="Search models…"
+                  onChange={(e) => setModelSearch(e.currentTarget.value)}
+                />
+              </div>
+
+              {modelsLoading && (
+                <div className="ai-models-loading">
+                  <LoadingBar active label="Loading models from provider…" compact />
+                  <div className="ai-skeleton-row" />
+                  <div className="ai-skeleton-row short" />
+                  <div className="ai-skeleton-row" />
+                </div>
+              )}
+
+              {!modelsLoading && modelsError && (
+                <div className="ai-models-error">
+                  <LoadingBar
+                    active={false}
+                    error={modelsError}
+                    onRetry={() => void refreshModels(activeProvider)}
+                    compact
+                  />
+                </div>
+              )}
+
+              {savedModelMissing && (
+                <div className="ai-warn-note">
+                  Saved model <code>{activeProvider.model}</code> is not in the provider list. Choose a model below.
+                </div>
+              )}
+
+              {!modelsLoading && availableModels.length > 0 && (
+                <div className="ai-model-list" role="listbox" aria-label="Available models">
+                  {filteredModels.length === 0 ? (
+                    <div className="ai-model-empty">No models match “{modelSearch}”.</div>
+                  ) : (
+                    filteredModels.slice(0, 80).map((m) => {
+                      const selected = activeProvider.model === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          className={`ai-model-option${selected ? " is-selected" : ""}`}
+                          onClick={() => updateProvider(activeProvider.id, { model: m.id })}
+                        >
+                          <span>{m.label}</span>
+                          {selected && <Check size={13} className="ai-ok-ico" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+
+              {!modelsLoading && !modelsError && availableModels.length === 0 && (
+                <div className="ai-model-empty">
+                  {providerHasKey
+                    ? "No models loaded yet. Click Refresh or Test connection."
+                    : "Save an API key to load models from this provider."}
+                </div>
+              )}
+
+              {activeProvider.id === "custom" && (
+                <div className="ai-custom-model-row">
                   <input
                     type="text"
-                    value={agent.command}
-                    onChange={(e) => updateAgent(agent.id, { command: e.currentTarget.value })}
+                    className="ai-input"
+                    value={activeProvider.model}
+                    placeholder="Or type custom model ID…"
+                    onChange={(e) => updateProvider("custom", { model: e.currentTarget.value })}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="ai-test-row">
+              <button
+                type="button"
+                className="ai-subtle-btn"
+                disabled={testState.status === "testing"}
+                onClick={() => void runConnectionTest()}
+              >
+                {testState.status === "testing" ? "Testing…" : "Test connection"}
+              </button>
+              {testState.status === "ok" && <span className="ai-test-ok">{testState.message}</span>}
+              {testState.status === "error" && <span className="ai-test-err">{testState.message}</span>}
+            </div>
+
+            <label className="ai-switch-row">
+              <span>Lock window while AI works</span>
+              <input
+                type="checkbox"
+                checked={config.blockAppWhileWorking}
+                onChange={(e) => onChangeConfig({ ...config, blockAppWhileWorking: e.currentTarget.checked })}
+              />
+            </label>
+
+            <details className="ai-details">
+              <summary>
+                <ChevronRight size={13} className="ai-chev" /> Advanced (base URL)
+              </summary>
+              <div className="ai-details-body">
+                <input
+                  type="text"
+                  className="ai-input"
+                  value={activeProvider.baseUrl}
+                  onChange={(e) => updateProvider(activeProvider.id, { baseUrl: e.currentTarget.value })}
+                />
+              </div>
+            </details>
+
+            <details className="ai-details">
+              <summary>
+                <ChevronRight size={13} className="ai-chev" /> Coding agents (CLI / MCP)
+              </summary>
+              <div className="ai-details-body">
+                <select
+                  className="ai-select"
+                  aria-label="Coding agent"
+                  value={selectedAgent}
+                  onChange={(e) => onChangeConfig({ ...config, activeAgent: e.currentTarget.value as CodingAgentId })}
+                >
+                  {(Object.keys(config.agents) as CodingAgentId[]).map((id) => (
+                    <option key={id} value={id}>
+                      {config.agents[id].name}
+                    </option>
+                  ))}
+                </select>
+
+                <label className="ai-switch-row compact">
+                  <span>Enabled</span>
+                  <input
+                    type="checkbox"
+                    checked={agent.enabled}
+                    onChange={(e) => updateAgent(agent.id, { enabled: e.currentTarget.checked })}
                   />
                 </label>
 
-                <div className="ai-perm-grid">
-                  {(
-                    [
-                      ["editTimeline", "Edit Timeline & Keyframes"],
-                      ["colorGrade", "DaVinci Resolve Color Grading"],
-                      ["generateAssets", "Generate Image & Video Assets"],
-                      ["exportProject", "Allow Headless Export"],
-                    ] as const
-                  ).map(([permKey, label]) => (
-                    <label key={permKey} className="ai-toggle-inline">
-                      <input
-                        type="checkbox"
-                        checked={agent.permissions[permKey]}
-                        onChange={(e) =>
-                          updateAgent(agent.id, {
-                            permissions: { ...agent.permissions, [permKey]: e.currentTarget.checked },
-                          })
-                        }
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
+                {(
+                  [
+                    ["editTimeline", "Edit timeline & keyframes"],
+                    ["colorGrade", "Color grading"],
+                    ["generateAssets", "Generate assets"],
+                    ["exportProject", "Allow headless export"],
+                  ] as const
+                ).map(([permKey, label]) => (
+                  <label key={permKey} className="ai-switch-row compact">
+                    <span>{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={agent.permissions[permKey]}
+                      onChange={(e) =>
+                        updateAgent(agent.id, {
+                          permissions: { ...agent.permissions, [permKey]: e.currentTarget.checked },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
 
-                <div className="ai-code-block">
-                  <div className="ai-code-head">
-                    <span>Headless CLI Bridge (No GUI Needed)</span>
-                    <button
-                      type="button"
-                      className="subtle"
-                      onClick={() => copyText("cli", buildAgentCliSnippet(agent, projectPath))}
-                    >
-                      {copiedId === "cli" ? <Check size={12} /> : <ClipboardCopy size={12} />} Copy CLI
-                    </button>
-                  </div>
-                  <pre>{buildAgentCliSnippet(agent, projectPath)}</pre>
-                </div>
-
-                <div className="ai-code-block">
-                  <div className="ai-code-head">
-                    <span>MCP / Agent Config JSON ({agent.name})</span>
-                    <button
-                      type="button"
-                      className="subtle"
-                      onClick={() => copyText("mcp", buildAgentMcpJson(agent))}
-                    >
-                      {copiedId === "mcp" ? <Check size={12} /> : <ClipboardCopy size={12} />} Copy JSON
-                    </button>
-                  </div>
-                  <pre>{buildAgentMcpJson(agent)}</pre>
+                <div className="ai-copy-row">
+                  <button
+                    type="button"
+                    className="ai-subtle-btn"
+                    onClick={() => copyText("cli", buildAgentCliSnippet(agent, projectPath))}
+                  >
+                    {copiedId === "cli" ? <Check size={12} /> : <ClipboardCopy size={12} />} Copy CLI
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-subtle-btn"
+                    onClick={() => copyText("mcp", buildAgentMcpJson(agent))}
+                  >
+                    {copiedId === "mcp" ? <Check size={12} /> : <ClipboardCopy size={12} />} Copy MCP JSON
+                  </button>
                 </div>
               </div>
-            </div>
-          )}
+            </details>
 
-          {tab === "tools" && (
-            <div className="ai-tools-catalog">
-              {CUTLANE_AI_TOOLS.map((t) => (
-                <div key={t.name} className="ai-tool-card">
-                  <div className="ai-tool-head">
-                    <div>
+            <details className="ai-details">
+              <summary>
+                <ChevronRight size={13} className="ai-chev" /> What AI can do ({CUTLANE_AI_TOOLS.length})
+              </summary>
+              <div className="ai-details-body">
+                <ul className="ai-plain-tools">
+                  {CUTLANE_AI_TOOLS.map((t) => (
+                    <li key={t.name}>
                       <code>{t.name}</code>
-                      <span className="ai-tool-cat">{t.category}</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="subtle"
-                      disabled={busy}
-                      onClick={() => onRunSingleTool(t.name, t.exampleArgs)}
-                    >
-                      <Play size={12} /> Run
-                    </button>
-                  </div>
-                  <p>{t.description}</p>
-                  <code className="ai-tool-params">Args: {t.parameters}</code>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                      <span>{t.description}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          </div>
+        )}
       </div>
-    </div>
+    </aside>
   );
 }

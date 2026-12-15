@@ -1,0 +1,170 @@
+.cutlane-loading-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  animation: cutlane-loading-fade 160ms ease both;
+}
+
+.cutlane-loading-bar.is-compact {
+  gap: 3px;
+}
+
+.cutlane-loading-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.cutlane-loading-label {
+  color: #aab6c8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cutlane-loading-bar.is-error .cutlane-loading-label {
+  color: #f87171;
+  white-space: normal;
+}
+
+.cutlane-loading-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cutlane-loading-pct {
+  color: #7dd3fc;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.cutlane-loading-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid #2e3646;
+  background: #1a202c;
+  color: #dce4f0;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cutlane-loading-btn:hover {
+  border-color: #4f8cff;
+  background: #232d40;
+}
+
+.cutlane-loading-btn.is-stop {
+  border-color: rgba(244, 93, 109, 0.45);
+  color: #fca5a5;
+}
+
+.cutlane-loading-btn.is-stop:hover {
+  background: rgba(244, 93, 109, 0.16);
+}
+
+.cutlane-loading-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.cutlane-loading-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #00bfc9, #38bdf8, #4f8cff, #00bfc9);
+  background-size: 220% 100%;
+}
+
+.cutlane-loading-fill.is-determinate {
+  transition: width 180ms ease;
+  animation: cutlane-water-flow 1.8s linear infinite;
+}
+
+.cutlane-loading-fill.is-indeterminate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42%;
+  animation: cutlane-water-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite,
+    cutlane-water-flow 1.8s linear infinite;
+}
+
+.cutlane-loading-fill.is-error {
+  background: #ef4444;
+  animation: none;
+}
+
+.cutlane-top-loading-strip {
+  position: fixed;
+  top: 44px;
+  left: 0;
+  right: 0;
+  z-index: 900;
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+.cutlane-top-loading-strip .cutlane-loading-bar {
+  max-width: 460px;
+  margin: 6px auto 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(19, 22, 29, 0.94);
+  border: 1px solid #2a2f3a;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  pointer-events: auto;
+}
+
+@keyframes cutlane-loading-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cutlane-water-flow {
+  from { background-position: 0% 50%; }
+  to { background-position: 220% 50%; }
+}
+
+@keyframes cutlane-water-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(250%); }
+}
+
+/* Motion: Subtle = fade only */
+:root[data-motion="subtle"] .cutlane-loading-fill.is-indeterminate {
+  width: 100%;
+  animation: cutlane-loading-pulse 1.4s ease-in-out infinite;
+}
+:root[data-motion="subtle"] .cutlane-loading-fill.is-determinate {
+  animation: none;
+}
+
+/* Motion: Off = no movement, loading bar still shows progress */
+:root[data-motion="off"] .cutlane-loading-bar,
+:root[data-motion="off"] .cutlane-loading-fill {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-motion="off"] .cutlane-loading-fill.is-indeterminate {
+  width: 100%;
+  opacity: 0.72;
+}
+
+@keyframes cutlane-loading-pulse {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.92; }
+}

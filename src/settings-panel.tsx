@@ -1,6 +1,7 @@
 import { Clapperboard, Download, FolderOpen, HardDrive, Keyboard, Layers, MousePointer2, Puzzle, RotateCcw, Settings2, Sparkles, Upload } from "lucide-react";
 import { usePerformanceProfile, type MotionLevel, type MotionSettings, type TransitionStyle } from "./app-motion";
 import { CURSOR_THEMES, type CursorSettings, type CursorSize, type CursorTheme } from "./cursor-themes";
+import type { SystemMonitorMode } from "./system-monitor";
 import { useRef, useState, type ReactNode } from "react";
 import { installLanguagePack, parseLanguagePack, type InterfaceLanguage, type LanguagePack } from "./interface-language";
 import { clamp, type Project } from "./model";
@@ -30,6 +31,8 @@ export function SettingsModal({
   onChangeMotionSettings,
   cursorSettings,
   onChangeCursorSettings,
+  systemMonitorMode,
+  onChangeSystemMonitorMode,
   autoProxy,
   onToggleAutoProxy,
   stillLength,
@@ -81,6 +84,8 @@ export function SettingsModal({
   onChangeMotionSettings: (next: MotionSettings) => void;
   cursorSettings: CursorSettings;
   onChangeCursorSettings: (next: CursorSettings) => void;
+  systemMonitorMode: SystemMonitorMode;
+  onChangeSystemMonitorMode: (next: SystemMonitorMode) => void;
   autoProxy: boolean;
   onToggleAutoProxy: (enabled: boolean) => void;
   stillLength: number;
@@ -343,6 +348,26 @@ export function SettingsModal({
                     <option value="large">Large (48px)</option>
                   </Select>
                 </div>
+              </div>
+
+              <div className="settings-card">
+                <div className="settings-card-title">{t("System monitor")}</div>
+                <div className="settings-row">
+                  <span>{t("Title bar display")}</span>
+                  <Select
+                    id="editor-system-monitor"
+                    aria-label="System monitor"
+                    value={systemMonitorMode}
+                    onChange={(value) => onChangeSystemMonitorMode(value as SystemMonitorMode)}
+                  >
+                    <option value="dot">Dot (default)</option>
+                    <option value="always">Always show</option>
+                    <option value="off">Off</option>
+                  </Select>
+                </div>
+                <small className="minor-copy" style={{ display: "block", marginTop: 6 }}>
+                  Dot expands on mouse over without shifting buttons. Off stops polling.
+                </small>
               </div>
             </div>
           )}

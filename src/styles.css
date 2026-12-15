@@ -204,15 +204,37 @@ p {
 .app.timeline-floated {
   grid-template-rows: 44px minmax(0, 1fr) 0px 0px 24px;
 }
+.app.has-ai-sidebar {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.app.has-ai-sidebar > .project-bar {
+  grid-column: 1 / -1;
+}
+.app.has-ai-sidebar > .workspace,
+.app.has-ai-sidebar > .timeline-resize,
+.app.has-ai-sidebar > .timeline,
+.app.has-ai-sidebar > .status {
+  grid-column: 1;
+}
+.app.has-ai-sidebar > .ai-sidebar {
+  grid-column: 2;
+  grid-row: 2 / -1;
+}
 .project-bar {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) auto auto;
-  gap: 10px;
+  display: flex;
   align-items: center;
-  padding: 0 10px 0 4px;
+  gap: 10px;
+  padding: 0 10px 0 6px;
   position: relative;
   z-index: 5;
   background: #121317;
+  border-bottom: 1px solid #222630;
+}
+.project-drag-spacer {
+  flex: 1;
+  min-width: 64px;
+  height: 100%;
+  -webkit-app-region: drag;
 }
 .project-left,
 .project-center,

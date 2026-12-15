@@ -367,7 +367,8 @@ import type { Caption, PluginAction } from "./plugin-schema";
 import { usePresetDownloads, type Preset, type PresetKind, type PresetLibrary } from "./preset-downloads";
 import { callToAction, callToActionTitles, emphasizeCaptions, readTitleCsv, tutorialProject } from "./title-workflows";
 import { WindowCaptionControls } from "./window-chrome";
-import { SystemMonitorPill } from "./system-monitor";
+import { SystemMonitorPill, loadSystemMonitorMode, saveSystemMonitorMode, type SystemMonitorMode } from "./system-monitor";
+import { LoadingBar } from "./loading-bar";
 import {
   hasConfiguredApiKey,
   hydrateProviderApiKeys,
@@ -383,7 +384,7 @@ import {
   summarizeProjectForAi,
   type AiToolExecutionLog,
 } from "./ai-agent-tools";
-import { AiStudioModal, AiWorkingBlocker } from "./ai-studio-panel";
+import { AiSidebar, AiWorkingBlocker, type AiChatTurn } from "./ai-studio-panel";
 import { ColorClipsPanel, ColorLooksPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
@@ -2068,13 +2069,50 @@ function App() {
   const isLaunching = useLaunchAnimation(motionSettings.level);
   useEffect(() => { applyMotionSettings(motionSettings); saveMotionSettings(motionSettings); }, [motionSettings]);
   useEffect(() => { applyCursorSettings(cursorSettings); saveCursorSettings(cursorSettings); }, [cursorSettings]);
-  const [aiStudioOpen, setAiStudioOpen] = useState(false);
+  const [systemMonitorMode, setSystemMonitorMode] = useState<SystemMonitorMode>(() => loadSystemMonitorMode());
+  useEffect(() => { saveSystemMonitorMode(systemMonitorMode); }, [systemMonitorMode]);
+  const [aiStudioOpen, setAiStudioOpen] = useState(() => {
+    try { return localStorage.getItem("cutlane.ai-sidebar-open") === "true"; } catch { return false; }
+  });
+  const [aiSidebarWidth, setAiSidebarWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem("cutlane.ai-sidebar-width") || "360");
+      return Number.isFinite(saved) ? Math.max(320, Math.min(480, saved)) : 360;
+    } catch { return 360; }
+  });
+  const [isNarrowViewport, setIsNarrowViewport] = useState(() => typeof window !== "undefined" ? window.innerWidth < 1280 : false);
+  useEffect(() => {
+    try { localStorage.setItem("cutlane.ai-sidebar-open", String(aiStudioOpen)); } catch { /* ignore */ }
+  }, [aiStudioOpen]);
+  useEffect(() => {
+    try { localStorage.setItem("cutlane.ai-sidebar-width", String(aiSidebarWidth)); } catch { /* ignore */ }
+  }, [aiSidebarWidth]);
+  useEffect(() => {
+    const onResize = () => setIsNarrowViewport(window.innerWidth < 1280);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "a") {
+        if (!home && mode !== "Photo") {
+          e.preventDefault();
+          setAiStudioOpen((v) => !v);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [home, mode]);
   const [aiConfig, setAiConfig] = useState<AiControlConfig>(() => loadAiControlConfig());
-  const [aiLogs, setAiLogs] = useState<AiToolExecutionLog[]>([]);
+  const [aiTurns, setAiTurns] = useState<AiChatTurn[]>([]);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiSummary, setAiSummary] = useState("");
+  const [aiCurrentStep, setAiCurrentStep] = useState("");
+  const [aiLastError, setAiLastError] = useState<string | null>(null);
   const [aiProviderLabel, setAiProviderLabel] = useState("");
   const aiAbortRef = useRef<AbortController | null>(null);
+  const aiLastPromptRef = useRef<string>("");
   useEffect(() => { saveAiControlConfig(aiConfig); }, [aiConfig]);
   useEffect(() => {
     let active = true;
@@ -3596,40 +3634,45 @@ function App() {
   }
 
   async function runAiSingleTool(tool: string, args: Record<string, unknown>, reason?: string) {
-    const logId = uid();
-    const startedAt = Date.now();
-    setAiLogs((prev) => [...prev, { id: logId, tool, args, reason, status: "running", startedAt }]);
-    try {
-      const output = await executeAiTool(tool, args, makeAiRuntime());
-      setAiLogs((prev) =>
-        prev.map((item) =>
-          item.id === logId ? { ...item, status: "done", output, finishedAt: Date.now() } : item,
-        ),
-      );
-      return output;
-    } catch (err) {
-      const output = errorMessage(err);
-      setAiLogs((prev) =>
-        prev.map((item) =>
-          item.id === logId ? { ...item, status: "error", output, finishedAt: Date.now() } : item,
-        ),
-      );
-      return output;
+    return executeAiTool(tool, args, makeAiRuntime());
+  }
+
+  function handleUndoAiTurn(turnId: string, undoCount: number) {
+    for (let i = 0; i < undoCount; i++) {
+      undo();
     }
+    setAiTurns((prev) => prev.map((t) => (t.id === turnId ? { ...t, undone: true } : t)));
   }
 
   async function runAiPromptSession(promptText: string) {
     if (aiBusy) return;
+    aiLastPromptRef.current = promptText;
     const ctrl = new AbortController();
     aiAbortRef.current = ctrl;
-    setAiBusy(true);
-    setAiSummary(`Planning edits for "${promptText.slice(0, 72)}"…`);
+    const turnId = uid();
     const activeProv = aiConfig.providers[aiConfig.activeProvider];
-    setAiProviderLabel(
-      hasConfiguredApiKey(activeProv)
-        ? `${activeProv.name} (${activeProv.model})`
-        : "No key — Local Offline Planner",
-    );
+    const providerLabel = hasConfiguredApiKey(activeProv)
+      ? `${activeProv.name}${activeProv.model ? ` (${activeProv.model})` : ""}`
+      : "Offline Planner";
+
+    setAiBusy(true);
+    setAiLastError(null);
+    setAiCurrentStep("Thinking…");
+    setAiSummary("Thinking…");
+    setAiProviderLabel(providerLabel);
+    setAiTurns((prev) => [
+      ...prev,
+      {
+        id: turnId,
+        prompt: promptText,
+        reply: "Thinking…",
+        source: providerLabel,
+        steps: [],
+        undoCount: 0,
+        createdAt: Date.now(),
+      },
+    ]);
+
     try {
       const stateJson = summarizeProjectForAi(project, selected ?? undefined, position.current);
       const plan = await planAiEdits(
@@ -3641,51 +3684,82 @@ function App() {
       );
       setAiProviderLabel(plan.source);
       setAiSummary(plan.summary);
-      if (plan.calls.length === 0) {
-        const now = Date.now();
-        setAiLogs((prev) => [
-          ...prev,
-          {
-            id: uid(),
-            tool: "ai.response",
-            args: { prompt: promptText },
-            reason: plan.source,
-            status: "done",
-            output: plan.summary,
-            startedAt: now,
-            finishedAt: now,
-          },
-        ]);
-      } else {
-        for (const call of plan.calls) {
-          if (ctrl.signal.aborted) break;
-          await runAiSingleTool(call.tool, call.args, call.reason);
-          await new Promise((r) => window.setTimeout(r, 120));
+      setAiTurns((prev) =>
+        prev.map((t) => (t.id === turnId ? { ...t, reply: plan.summary, source: plan.source } : t)),
+      );
+
+      let editsApplied = 0;
+      for (const call of plan.calls) {
+        if (ctrl.signal.aborted) break;
+        const stepId = uid();
+        const stepLabel = call.reason || call.tool;
+        setAiCurrentStep(stepLabel);
+        const startedAt = Date.now();
+        setAiTurns((prev) =>
+          prev.map((t) =>
+            t.id === turnId
+              ? {
+                  ...t,
+                  steps: [
+                    ...t.steps,
+                    { id: stepId, tool: call.tool, args: call.args, reason: call.reason, status: "running", startedAt },
+                  ],
+                }
+              : t,
+          ),
+        );
+        try {
+          const output = await executeAiTool(call.tool, call.args, makeAiRuntime());
+          if (call.tool !== "project.get_state") editsApplied += 1;
+          setAiTurns((prev) =>
+            prev.map((t) =>
+              t.id === turnId
+                ? {
+                    ...t,
+                    undoCount: editsApplied,
+                    steps: t.steps.map((s) =>
+                      s.id === stepId ? { ...s, status: "done", output, finishedAt: Date.now() } : s,
+                    ),
+                  }
+                : t,
+            ),
+          );
+        } catch (stepErr) {
+          const output = errorMessage(stepErr);
+          setAiTurns((prev) =>
+            prev.map((t) =>
+              t.id === turnId
+                ? {
+                    ...t,
+                    steps: t.steps.map((s) =>
+                      s.id === stepId ? { ...s, status: "error", output, finishedAt: Date.now() } : s,
+                    ),
+                  }
+                : t,
+            ),
+          );
         }
+        await new Promise((r) => window.setTimeout(r, 90));
       }
-      setNotice(ctrl.signal.aborted ? "AI editing stopped by user." : plan.calls.length === 0 ? plan.summary : `AI finished: ${plan.summary}`);
+      if (ctrl.signal.aborted) {
+        setAiTurns((prev) =>
+          prev.map((t) => (t.id === turnId ? { ...t, reply: "Stopped." } : t)),
+        );
+      }
+      setNotice(ctrl.signal.aborted ? "AI stopped." : plan.summary);
     } catch (err) {
       if (!ctrl.signal.aborted) {
         const msg = errorMessage(err);
-        const now = Date.now();
-        setAiLogs((prev) => [
-          ...prev,
-          {
-            id: uid(),
-            tool: "ai.provider",
-            args: { provider: activeProv.id, model: activeProv.model },
-            reason: "BYOK provider request failed",
-            status: "error",
-            output: msg,
-            startedAt: now,
-            finishedAt: now,
-          },
-        ]);
+        setAiLastError(msg);
+        setAiTurns((prev) =>
+          prev.map((t) => (t.id === turnId ? { ...t, reply: msg, error: msg } : t)),
+        );
         setNotice(`AI error: ${msg}`);
       }
     } finally {
       aiAbortRef.current = null;
       setAiBusy(false);
+      setAiCurrentStep("");
     }
   }
 
@@ -8108,7 +8182,7 @@ function App() {
 
   return (
     <main
-      className={`app ${isLaunching ? "is-launching" : ""} ${home ? "home-mode" : ""} ${mode === "Color" ? "grading-mode" : ""} ${mode === "Photo" && !home ? "photo-mode" : ""} ${timelineMaximized ? "timeline-maximized" : ""} ${timelineCollapsed ? "timeline-collapsed" : ""} ${timelineFloated ? "timeline-floated" : ""}`}
+      className={`app ${isLaunching ? "is-launching" : ""} ${home ? "home-mode" : ""} ${mode === "Color" ? "grading-mode" : ""} ${mode === "Photo" && !home ? "photo-mode" : ""} ${!home && mode !== "Photo" ? "has-ai-sidebar" : ""} ${timelineMaximized ? "timeline-maximized" : ""} ${timelineCollapsed ? "timeline-collapsed" : ""} ${timelineFloated ? "timeline-floated" : ""}`}
       onContextMenu={(event) => event.preventDefault()}
       style={
         { "--timeline-height": `${timelineHeight}vh` } as React.CSSProperties
@@ -8172,6 +8246,7 @@ function App() {
           settings={() => openSettingsModal("general")}
           shortcuts={() => openSettingsModal("shortcuts")}
           tool={launchTool}
+          systemMonitorMode={systemMonitorMode}
         />
       ) : mode === "Photo" ? (
         <PhotoEditor
@@ -8184,10 +8259,19 @@ function App() {
           initialDraftId={photoLaunch?.draftId ?? null}
           recentVideoProjects={recent.map((r) => ({ name: r.name, path: r.path }))}
           onSendToVideo={handleSendPhotoToVideo}
+          systemMonitorMode={systemMonitorMode}
         />
       ) : (
         <>
-          <header className="project-bar">
+          <div className="cutlane-top-loading-strip">
+            <LoadingBar
+              active={Boolean(busy)}
+              label={typeof busy === "string" ? busy : "Working…"}
+              delayMs={400}
+              compact
+            />
+          </div>
+          <header className="project-bar" data-tauri-drag-region>
             <div className="project-left" ref={fileMenuRef}>
               <IconButton
                 label="Back to home page"
@@ -8247,6 +8331,12 @@ function App() {
                       <History /> Restore recent draft
                     </button>
                   )}
+                  <button onClick={() => { setFileMenu(false); setDialog("commands"); }}>
+                    <Command /> Command palette ({shortcuts.commands})
+                  </button>
+                  <button onClick={() => { setFileMenu(false); setDialog("workspace-layout"); }}>
+                    <Columns3 /> Panels
+                  </button>
                   <button onClick={() => { setFileMenu(false); openSettingsModal("general"); }}>
                     <Settings2 /> Settings
                   </button>
@@ -8266,19 +8356,6 @@ function App() {
                   </button>
                 </div>
               )}
-              <span
-                className={`saved-status ${saved === rootProject ? "saved" : ""}`}
-                title={saved === rootProject ? "Saved" : "Auto-saving locally"}
-              >
-                <i className="saved-dot" aria-hidden="true" />
-                {saved === rootProject
-                  ? "Saved"
-                  : project.assets.length || project.clips.length
-                    ? "Auto-save"
-                    : "Local"}
-              </span>
-            </div>
-            <div className="project-center">
               <button
                 className="project-name"
                 onClick={() => setDialog("settings")}
@@ -8286,6 +8363,9 @@ function App() {
               >
                 {project.name}
               </button>
+            </div>
+            <div className="project-drag-spacer" data-tauri-drag-region />
+            <div className="project-center">
               <nav className="workspaces" aria-label={t("Workspaces")}>
                 <button
                   className={mode === "Edit" ? "current" : ""}
@@ -8320,43 +8400,19 @@ function App() {
                 >
                   {t("Audio")}
                 </button>
-                <button
-                  type="button"
-                  className={dialog === "workspace-layout" ? "current" : ""}
-                  title={t("Add or remove panels and customize layout")}
-                  onClick={() => setDialog("workspace-layout")}
-                >
-                  <Columns3 size={13} /> {t("Panels")}
-                </button>
               </nav>
             </div>
+            <div className="project-drag-spacer" data-tauri-drag-region />
             <div className="project-actions">
-              <SystemMonitorPill compact />
-              <IconButton label={`${t("Command palette")} (${shortcuts.commands})`} onClick={() => setDialog("commands")}><Command /></IconButton>
-              <IconButton label={t("Open project")} shortcut={shortcuts.open} onClick={() => open()}>
-                <FolderOpen />
-              </IconButton>
-              <IconButton label={t("Save project")} shortcut={shortcuts.save} onClick={() => save()}>
-                <Save />
-              </IconButton>
+              <SystemMonitorPill mode={systemMonitorMode} />
               <button
                 type="button"
-                className="shortcut-pill"
-                title="Cutlane AI Studio, BYOK Providers & Coding Agents"
-                onClick={() => setAiStudioOpen(true)}
+                className={`shortcut-pill ai-toggle-btn${aiStudioOpen ? " is-ai-open" : ""}`}
+                title="Toggle AI Sidebar (Ctrl+Shift+A)"
+                aria-pressed={aiStudioOpen}
+                onClick={() => setAiStudioOpen((v) => !v)}
               >
-                <Bot size={14} /> <span>AI</span>
-              </button>
-              <button
-                type="button"
-                className="shortcut-pill"
-                title={t("Settings, Shortcuts, Jobs & Plugins")}
-                onClick={() => openSettingsModal("general")}
-              >
-                <Settings2 size={14} /> <span>{t("Settings")}</span>
-                {activeJob && (
-                  <span className="job-progress-badge">{Math.floor((jobs.find((job) => job.state === "running")?.progress ?? 0) * 100)}%</span>
-                )}
+                <Sparkles size={14} /> <span>AI</span>
               </button>
               <button
                 className="primary export-button"
@@ -9638,6 +9694,7 @@ function App() {
               let lastExpanded: WorkspacePanel | null = null;
               for (const panelId of workspaceLayout.order) {
                 if (floatingPanels[panelId]) continue;
+                if (aiStudioOpen && isNarrowViewport && panelId === "inspector") continue;
                 if (hiddenPanels.has(panelId)) {
                   gridTracks.push("28px");
                   gridChildren.push(
@@ -10350,6 +10407,33 @@ function App() {
             <span>{dirty ? "Unsaved" : projectPath ? "Saved" : "Draft"}</span>
             <span>{project.width} × {project.height} · {project.fps} fps</span>
           </footer>
+          <AiSidebar
+            open={aiStudioOpen}
+            width={aiSidebarWidth}
+            onResizeWidth={setAiSidebarWidth}
+            onClose={() => setAiStudioOpen(false)}
+            config={aiConfig}
+            onChangeConfig={setAiConfig}
+            turns={aiTurns}
+            busy={aiBusy}
+            currentStep={aiCurrentStep}
+            lastError={aiLastError}
+            projectPath={projectPath}
+            onRunPrompt={(p) => void runAiPromptSession(p)}
+            onStop={() => {
+              aiAbortRef.current?.abort();
+              setAiBusy(false);
+              setAiCurrentStep("");
+            }}
+            onNewChat={() => {
+              setAiTurns([]);
+              setAiLastError(null);
+            }}
+            onUndoTurn={handleUndoAiTurn}
+            onRetryLast={() => {
+              if (aiLastPromptRef.current) void runAiPromptSession(aiLastPromptRef.current);
+            }}
+          />
         </>
       )}
 
@@ -10821,6 +10905,8 @@ function App() {
                   onChangeMotionSettings={setMotionSettings}
                   cursorSettings={cursorSettings}
                   onChangeCursorSettings={setCursorSettings}
+                  systemMonitorMode={systemMonitorMode}
+                  onChangeSystemMonitorMode={setSystemMonitorMode}
                   autoProxy={autoProxy}
                   onToggleAutoProxy={(enabled) => {
                     setAutoProxy(enabled);
@@ -12331,32 +12417,15 @@ function App() {
           </section>
         </div>
       )}
-      <AiStudioModal
-        open={aiStudioOpen}
-        onClose={() => setAiStudioOpen(false)}
-        config={aiConfig}
-        onChangeConfig={setAiConfig}
-        logs={aiLogs}
-        busy={aiBusy}
-        projectPath={projectPath}
-        onRunPrompt={(p) => void runAiPromptSession(p)}
-        onRunSingleTool={(tool, args) => {
-          setAiBusy(true);
-          setAiProviderLabel("Manual Tool Runner");
-          setAiSummary(`Running ${tool}…`);
-          void runAiSingleTool(tool, args, "Manual run from Tools Catalog").finally(() => setAiBusy(false));
-        }}
-        onUndoLast={undo}
-        onClearLogs={() => setAiLogs([])}
-      />
       <AiWorkingBlocker
-        active={aiBusy && aiConfig.blockAppWhileWorking}
+        active={!home && mode !== "Photo" && aiBusy && aiConfig.blockAppWhileWorking}
         providerLabel={aiProviderLabel}
-        summary={aiSummary}
-        logs={aiLogs}
+        summary={aiCurrentStep || aiSummary}
+        sidebarWidth={aiStudioOpen ? aiSidebarWidth : 0}
         onStop={() => {
           aiAbortRef.current?.abort();
           setAiBusy(false);
+          setAiCurrentStep("");
         }}
       />
       <ScreenTransitionOverlay transition={screenTransition} />
