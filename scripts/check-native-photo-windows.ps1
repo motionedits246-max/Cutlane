@@ -76,12 +76,48 @@ function Click-Control($Control) {
 }
 
 $button = [System.Windows.Automation.ControlType]::Button
+$tab = [System.Windows.Automation.ControlType]::TabItem
 function Click-Button([string] $Name) {
     $control = Wait-For "enabled button $Name" {
         $candidate = Find-Control $Name $button
         if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
     }
     Click-Control $control
+}
+
+function Click-PhotoMenu([string] $Name) {
+    Click-Button '^Menu$'
+    $control = Wait-For "enabled Photo menu item $Name" {
+        $candidate = Find-Control $Name
+        if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
+    }
+    Click-Control $control
+}
+
+function Create-PhotoCanvas([string] $Name, [bool] $FromMenu = $false) {
+    if ($FromMenu) { Click-PhotoMenu '^New blank canvas$' }
+    else { Click-Button '^New canvas$' }
+    $nameField = Wait-Control '^Document name$' ([System.Windows.Automation.ControlType]::Edit)
+    if (-not $shell.AppActivate($editor.Id)) { throw 'Could not activate the New Canvas dialog.' }
+    $nameField.SetFocus()
+    $shell.SendKeys('^a')
+    $shell.SendKeys($Name)
+    Click-Button '^Create canvas$'
+    Wait-PhotoLayers 1
+}
+
+function Wait-PhotoLayers([int] $Count) {
+    Wait-Control ('^Layers\s*\(' + $Count + '\)$') $tab | Out-Null
+}
+
+function Select-PhotoLayers([int] $Count) {
+    Click-Control (Wait-Control ('^Layers\s*\(' + $Count + '\)$') $tab)
+}
+
+function Restore-PhotoDraft([string] $Name, [int] $Count) {
+    Click-Button '^Projects$'
+    Click-Button ('^Edit draft ' + [regex]::Escape($Name) + '$')
+    Wait-PhotoLayers $Count
 }
 
 function Native-Action([string] $Action, [string] $Path = '') {
@@ -98,56 +134,67 @@ try {
     $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     Write-Host "Windows work area is $($screen.Width) x $($screen.Height)."
     Click-Button '^Photo editor$'
-    Click-Button '^New (blank )?canvas$'
-    Click-Control (Wait-Control '^Layers\s*\(1\)$')
+    $documentName = 'Native Photo Smoke'
+    Create-PhotoCanvas $documentName
+    Select-PhotoLayers 1
     Click-Button '^(Add )?Shape( layer)?$'
-    Wait-Control '^Untitled canvas\s*\u2022$' | Out-Null
+    Wait-PhotoLayers 2
 
-    Click-Button '^Save$'
+    Click-PhotoMenu '^Save project'
     Native-Action Cancel
-    Wait-Control '^Untitled canvas\s*\u2022$' | Out-Null
+    Wait-PhotoLayers 2
     if (Test-Path -LiteralPath $project) { throw 'Cancel wrote a project.' }
-    Write-Host 'PASS native Save cancel preserved the dirty canvas.'
+    Write-Host 'PASS native Save cancel preserved the edited canvas.'
 
-    Click-Button '^Save$'
+    Click-PhotoMenu '^Save project'
     Native-Action Save $project
-    Wait-For 'first project write' { Test-Path -LiteralPath $project } | Out-Null
-    Wait-Control '^Untitled canvas$' | Out-Null
-    $original = Get-Content -LiteralPath $project -Raw | ConvertFrom-Json
-    if (-not ($original.layers.kind -contains 'shape')) { throw 'The saved project is missing its shape layer.' }
+    $original = Wait-For 'native project file with the new shape layer' {
+        if (Test-Path -LiteralPath $project) {
+            $saved = Get-Content -LiteralPath $project -Raw | ConvertFrom-Json
+            if ($saved.layers.kind -contains 'shape') { $saved }
+        }
+    }
+    if ($original.layers.Count -ne 2 -or $original.name -ne $documentName) { throw 'The first save did not preserve the named two-layer canvas.' }
+    Wait-Control '^Saved project ' | Out-Null
     Click-Button '^(Add )?Text( layer)?$'
-    Click-Button '^Save$'
+    Wait-PhotoLayers 3
+    Click-PhotoMenu '^Save project'
     $latest = Wait-For 'text layer in the second write to the same path' {
         $saved = Get-Content -LiteralPath $project -Raw | ConvertFrom-Json
         if ($saved.layers.kind -contains 'text') { $saved }
     }
-    if ($latest.layers.Count -ne $original.layers.Count + 1) { throw 'The second write lost a layer.' }
-    Wait-Control '^Untitled canvas$' | Out-Null
+    if ($latest.layers.Count -ne 3) { throw 'The second write lost a layer.' }
+    Wait-Control '^Saved project ' | Out-Null
+    $savedHash = (Get-FileHash -LiteralPath $project).Hash
     Write-Host 'PASS native Save and repeat Save wrote all layers to the same project.'
 
-    Click-Button '^New canvas$'
-    Click-Button '^Open project$'
+    Create-PhotoCanvas 'Native Alternate Canvas' $true
+    Click-PhotoMenu '^Open \.clphoto project$'
     Native-Action Cancel
-    Wait-Control '^Layers\s*\(1\)$' | Out-Null
-    Click-Button '^Open project$'
+    Wait-PhotoLayers 1
+    Click-PhotoMenu '^Open \.clphoto project$'
     Native-Action Open $project
-    Wait-Control ('^Layers\s*\(' + $latest.layers.Count + '\)$') | Out-Null
+    Wait-Control '^Opened project ' | Out-Null
+    Select-PhotoLayers 3
     Click-Button '^(Add )?Shape( layer)?$'
-    Click-Button '^Open project$'
+    Wait-PhotoLayers 4
+    Click-PhotoMenu '^Open \.clphoto project$'
     Native-Action Open $broken
     Wait-Control 'damaged or not valid JSON' | Out-Null
-    Wait-Control '^Untitled canvas\s*\u2022$' | Out-Null
+    Wait-PhotoLayers 4
     Write-Host 'PASS native Open restored all layers. Cancel and a damaged project preserved the active canvas.'
 
-    Native-Action Close
-    Wait-Control 'unsaved Photo Studio changes' $null $desktop | Out-Null
-    Click-Control (Wait-Control '^Cancel$' $button $desktop)
-    Wait-Control '^Untitled canvas\s*\u2022$' | Out-Null
+    # Photo Studio now returns home and saves a recoverable draft, rather than prompting to discard.
+    Click-Button '^Close window$'
+    Restore-PhotoDraft $documentName 4
+    Select-PhotoLayers 4
+    Click-Button '^(Add )?Text( layer)?$'
+    Wait-PhotoLayers 5
     Native-Action AltF4
-    Wait-Control 'unsaved Photo Studio changes' $null $desktop | Out-Null
-    Click-Control (Wait-Control '^(OK|Discard)$' $button $desktop)
-    Wait-Control '^Photo editor$' $button | Out-Null
-    Write-Host 'PASS Windows Close and Alt+F4 both prompted about unsaved Photo Studio changes.'
+    Restore-PhotoDraft $documentName 5
+    if ((Get-FileHash -LiteralPath $project).Hash -ne $savedHash) { throw 'Autosaving a draft overwrote the saved .clphoto file.' }
+    Write-Host 'PASS Photo Studio Close and Alt+F4 preserved unsaved edits in a recoverable draft without rewriting the project.'
+    Click-Button '^Home$'
 
     Click-Button '^Settings$'
     Click-Button '^Updates$'
@@ -166,7 +213,7 @@ try {
         Write-Host 'Visible controls when the test stopped:'
         $window.FindAll($scope, $trueCondition) |
             Where-Object { $_.Current.Name } |
-            Select-Object -First 100 |
+            Select-Object -First 220 |
             ForEach-Object { Write-Host "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name) [offscreen: $($_.Current.IsOffscreen)]" }
     }
     throw
