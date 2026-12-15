@@ -14,7 +14,7 @@ The current popup is crowded: four tabs, six provider cards and an 18-tool grid.
 - Docked on the right of the video editor. **No popup, no backdrop, no blur.** The player and timeline stay usable.
 - Width 360px, resizable 320-480px. Remember width and open/closed state.
 - Window 1280px or wider: it pushes the workspace. Narrower: it takes the Properties column's place while open.
-- Toggle with the **AI** button in the title bar and `Ctrl+Shift+A`. Slide in 180ms; no animation when Motion is off.
+- Toggle with the **AI** button in the title bar and `Ctrl+Shift+A`. Animation: see section 5.
 
 **Header:** title "AI", then three icons: new chat, settings, close.
 
@@ -79,7 +79,28 @@ The top row is for the title bar. Keep at least 200px of empty space to drag the
 - Into the second row, right side: Undo, Redo, Compare.
 - Into the bottom status bar, right side: zoom out, zoom level, zoom in.
 
+## 5. Opening effects and loading bars
+
+**Opening the sidebar** (about 320ms in total)
+- It slides in from the right while the workspace moves over smoothly (no jump).
+- A thin wave of light in the app's water colors runs down its left edge once.
+- Header, chat and footer then fade up one after another, 40ms apart.
+- The AI button glows while the sidebar is open.
+- Closing is the reverse, about 200ms. Moving to and from Settings slides sideways.
+- New messages and edit lines fade and rise in; each tick draws itself.
+
+**Loading bars**
+- One shared component: a slim rounded bar with a moving water-color gradient.
+- Real percent where it is known (export, file import, downloads). Otherwise a moving bar with no number. **Never show a made-up percent.**
+- AI working: bar above the prompt box with the current step ("Thinking", "Editing clip 1") and a **Stop** button.
+- Model list loading: bar under the Model box, with placeholder rows.
+- Also use it for other waits longer than 400ms: opening or saving a project or photo, importing media, export. Shorter waits show nothing, so it does not flash.
+- On error the bar turns red, then shows the message and Retry.
+
+**Rules:** Motion **Subtle** = fade only. **Off** = no movement, but loading bars still show progress. Follow the Auto performance setting. Do not animate the video preview or canvas.
+
 ## Accept when
+- A screen recording of the sidebar opening, closing and loading is in PR #14.
 - Screenshots at 1366x768 and 1024x640 are in PR #14: video editor with the sidebar closed, open, no-key and settings; both title bars; dot and expanded monitor.
 - With a real key, the model list loads and one edit works (say which provider you tested).
 - No model name is written in `src/` or `src-tauri/`.
