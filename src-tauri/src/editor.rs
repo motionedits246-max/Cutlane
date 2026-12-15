@@ -665,6 +665,77 @@ fn generated_media(app: &AppHandle, filename: &str) -> Result<PathBuf> {
     Ok(folder.join(filename))
 }
 
+/// Preserve generated assets in application data, not the evictable media cache.
+#[tauri::command]
+pub async fn save_generated_media(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Asset> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Could not read generated media.".into());
+    };
+    if bytes.is_empty() || bytes.len() > 100 * 1024 * 1024 {
+        return Err("Generated media must be between one byte and 100 MB.".into());
+    }
+    let container = request.headers().get("x-cutlane-container").and_then(|value| value.to_str().ok());
+    let (extension, is_video) = generated_media_container(container, bytes)?;
+    let bytes = bytes.clone();
+    worker(move || {
+        let id = uuid::Uuid::new_v4().to_string();
+        let path = generated_media(&app, &format!("{id}.{extension}"))?;
+        let result = (|| {
+            let tools = ffmpeg(&app);
+            if is_video {
+                let mut source = tempfile::NamedTempFile::new().map_err(str_error)?;
+                source.write_all(&bytes).map_err(str_error)?;
+                source.flush().map_err(str_error)?;
+                // MediaRecorder can omit container duration. Stream-copying rebuilds
+                // that metadata without re-encoding frames or changing the codec.
+                tools.remux_capture(source.path(), &path, false)?;
+            } else {
+                fs::write(&path, &bytes).map_err(str_error)?;
+            }
+            let asset = tools.probe(&path, id, &cache(&app)?)?;
+            let expected = if is_video { "video" } else { "image" };
+            if asset.kind != expected || asset.width == 0 || asset.height == 0 || !asset.duration.is_finite()
+                || asset.duration <= 0.0 || asset.poster.is_none()
+            {
+                return Err("Generated media did not contain a readable video or image.".into());
+            }
+            allow(&app, &path)?;
+            allow_asset(&app, &asset);
+            Ok(asset)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(path);
+        }
+        result
+    }).await
+}
+
+fn generated_media_container(container: Option<&str>, bytes: &[u8]) -> Result<(&'static str, bool)> {
+    match container {
+        Some("png") if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(("png", false)),
+        Some("jpg") if bytes.starts_with(b"\xff\xd8\xff") => Ok(("jpg", false)),
+        Some("webp") if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => Ok(("webp", false)),
+        Some("webm") if bytes.starts_with(b"\x1a\x45\xdf\xa3") => Ok(("webm", true)),
+        Some("mp4") if bytes.get(4..8) == Some(b"ftyp") => Ok(("mp4", true)),
+        _ => Err("Unsupported or invalid generated media container.".into()),
+    }
+}
+
+#[cfg(test)]
+mod generated_media_tests {
+    use super::generated_media_container;
+
+    #[test]
+    fn detected_container_must_match_allowed_type_and_signature() {
+        assert_eq!(generated_media_container(Some("png"), b"\x89PNG\r\n\x1a\n"), Ok(("png", false)));
+        assert_eq!(generated_media_container(Some("webm"), b"\x1a\x45\xdf\xa3"), Ok(("webm", true)));
+        assert_eq!(generated_media_container(Some("mp4"), b"\x00\x00\x00\x18ftypisom"), Ok(("mp4", true)));
+        assert!(generated_media_container(Some("png"), b"<b>not a PNG</b>").is_err());
+        assert!(generated_media_container(Some("mp4"), b"\x1a\x45\xdf\xa3").is_err());
+        assert!(generated_media_container(Some("../../outside"), b"\x1a\x45\xdf\xa3").is_err());
+    }
+}
+
 #[tauri::command]
 pub async fn save_repair_plate(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Asset> {
     let tauri::ipc::InvokeBody::Raw(png) = request.body() else { return Err("Could not read the repair image.".into()); };

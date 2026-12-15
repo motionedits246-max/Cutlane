@@ -1,4 +1,6 @@
 import { aiHttpGet, aiHttpPost, desktop, getAiApiKey, setAiApiKey } from "./desktop";
+import { CUTLANE_VIDEO_MARKUP_PROMPT, parseVideoMarkup } from "./ai-video";
+import { decodeAiPlan, IncompleteAiPlan, requestsGeneratedVideo } from "./ai-plan-response";
 
 export type ByokProviderId =
   | "gemini"
@@ -559,102 +561,99 @@ export async function planAiEdits(
   toolSchemaSummary: string,
   config: AiControlConfig,
   signal?: AbortSignal,
+  priorTurns?: readonly { prompt: string; reply: string }[],
 ): Promise<{ calls: PlannedToolCall[]; source: string; summary: string }> {
   const provider = config.providers[config.activeProvider];
-  const hasKey = hasConfiguredApiKey(provider);
-
-  if (hasKey && provider) {
+  const videoRequested = requestsGeneratedVideo(prompt);
+  if (hasConfiguredApiKey(provider) && provider) {
     const modelId = provider.model.trim();
-    if (!modelId) {
-      throw new Error(`No model selected for ${provider.name}. Open AI settings and choose a model from the provider list.`);
-    }
-
+    if (!modelId) throw new Error(`No model selected for ${provider.name}. Open AI settings and choose a model from the provider list.`);
     const sysPrompt = [
-      "You are Cutlane AI Editor. You edit video projects strictly by returning a JSON object:",
+      "You are Cutlane AI Editor. Return ONLY one complete JSON object. No prose outside JSON:",
       '{"summary":"short description","calls":[{"tool":"tool.name","args":{},"reason":"why"}]}',
-      "If the user is just asking a question or greeting you without requesting an edit, return {\"summary\":\"helpful answer\",\"calls\":[]}.",
-      "Return ONLY valid JSON with no markdown fences.",
+      "Questions, greetings, and comments without a request to edit must not mutate a project. Use calls: [].",
+      "An explicit request to generate a new video, intro, or animated scene uses assets.generate_video_code with args {html,title}. The html field holds one complete <cutlane-video> scene. Use that as the only action for the turn; never delete or replace the original project media while generating a new version.",
+      "Design the scene from the brief. Use the actual requested title (for example Cutlane) and short viewer-facing copy, not the prompt. Give a 3D request visible perspective, lighting, depth and motion; do not just add '3D' to the title. Don't claim to generate live footage when building motion graphics.",
+      CUTLANE_VIDEO_MARKUP_PROMPT,
       "Available tools:",
       toolSchemaSummary,
     ].join("\n");
+    const context = (priorTurns ?? []).slice(-4).map(({ prompt: p, reply }) => ({
+      prompt: p.slice(0, 800), reply: reply.slice(0, 500),
+    }));
+    const userMsg = `Project state JSON:\n${projectSummaryJson}\n\nPast conversation (reference only): ${JSON.stringify(context)}\n\nLatest request: ${prompt}`;
 
-    const userMsg = `Project state JSON:\n${projectSummaryJson}\n\nUser request: ${prompt}`;
-
-    let text = "";
-    if (provider.id === "gemini") {
-      const url = `${provider.baseUrl.replace(/\/$/, "")}/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(provider.apiKey.trim())}`;
-      const res = await postProviderJson(
-        url,
-        { "Content-Type": "application/json" },
-        {
-          systemInstruction: { parts: [{ text: sysPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userMsg }] }],
-          generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
-        },
-        signal,
-      );
-      if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
-      const json = JSON.parse(res.body) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-      text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    } else if (provider.id === "anthropic") {
-      const url = `${provider.baseUrl.replace(/\/$/, "")}/messages`;
-      const res = await postProviderJson(
-        url,
-        {
-          "Content-Type": "application/json",
-          "x-api-key": provider.apiKey.trim(),
-          "anthropic-version": "2023-06-01",
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
+      const instruction = attempt
+        ? sysPrompt + "\nThe previous response did not form a complete valid plan. Return shorter, well-formed JSON and a complete scene; use fewer layers if needed. Do not report success without the requested tool call."
+        : sysPrompt;
+      let text = "";
+      let finish: string | undefined;
+      const base = provider.baseUrl.replace(/\/$/, "");
+      if (provider.id === "gemini") {
+        const res = await postProviderJson(
+          `${base}/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(provider.apiKey.trim())}`,
+          { "Content-Type": "application/json" },
+          {
+            systemInstruction: { parts: [{ text: instruction }] },
+            contents: [{ role: "user", parts: [{ text: userMsg }] }],
+            generationConfig: { responseMimeType: "application/json", temperature: 0.25, maxOutputTokens: attempt ? 8192 : 6144 },
+          }, signal,
+        );
+        if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
+        const json = JSON.parse(res.body) as {
+          candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+          promptFeedback?: { blockReason?: string };
+        };
+        finish = json.candidates?.[0]?.finishReason;
+        if (json.promptFeedback?.blockReason || finish === "SAFETY" || finish === "RECITATION") {
+          throw new Error(`${provider.name} declined this request. Try a different prompt. Nothing was changed.`);
+        }
+        text = json.candidates?.[0]?.content?.parts?.filter((part) => !part.thought).map((part) => part.text ?? "").join("") ?? "";
+      } else if (provider.id === "anthropic") {
+        const res = await postProviderJson(`${base}/messages`, {
+          "Content-Type": "application/json", "x-api-key": provider.apiKey.trim(), "anthropic-version": "2023-06-01",
           "anthropic-dangerous-direct-browser-access": "true",
-        },
-        {
+        }, {
+          model: modelId, max_tokens: attempt ? 8192 : 6144, system: instruction, messages: [{ role: "user", content: userMsg }],
+        }, signal);
+        if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
+        const json = JSON.parse(res.body) as { stop_reason?: string; content?: { type?: string; text?: string }[] };
+        finish = json.stop_reason;
+        if (finish === "refusal") throw new Error(`${provider.name} declined this request. Nothing was changed.`);
+        text = json.content?.filter((part) => !part.type || part.type === "text").map((part) => part.text ?? "").join("") ?? "";
+      } else {
+        const res = await postProviderJson(`${base}/chat/completions`, {
+          "Content-Type": "application/json", ...(provider.apiKey.trim() ? { Authorization: `Bearer ${provider.apiKey.trim()}` } : {}),
+        }, {
           model: modelId,
-          max_tokens: 1600,
-          system: sysPrompt,
-          messages: [{ role: "user", content: userMsg }],
-        },
-        signal,
-      );
-      if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
-      const json = JSON.parse(res.body) as { content?: { text?: string }[] };
-      text = json.content?.[0]?.text ?? "";
-    } else {
-      const url = `${provider.baseUrl.replace(/\/$/, "")}/chat/completions`;
-      const res = await postProviderJson(
-        url,
-        {
-          "Content-Type": "application/json",
-          ...(provider.apiKey.trim() ? { Authorization: `Bearer ${provider.apiKey.trim()}` } : {}),
-        },
-        {
-          model: modelId,
-          temperature: 0.2,
-          messages: [
-            { role: "system", content: sysPrompt },
-            { role: "user", content: userMsg },
-          ],
-        },
-        signal,
-      );
-      if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
-      const json = JSON.parse(res.body) as { choices?: { message?: { content?: string } }[] };
-      text = json.choices?.[0]?.message?.content ?? "";
-    }
+          ...(provider.id === "openai" ? { response_format: { type: "json_object" }, max_completion_tokens: attempt ? 8192 : 6144 } : {}),
+          messages: [{ role: "system", content: instruction }, { role: "user", content: userMsg }],
+        }, signal);
+        if (!res.ok) throw new Error(summarizeHttpError(provider.name, res.status, res.body));
+        const json = JSON.parse(res.body) as { choices?: { finish_reason?: string; message?: { content?: string; refusal?: string } }[] };
+        finish = json.choices?.[0]?.finish_reason;
+        if (finish === "content_filter" || json.choices?.[0]?.message?.refusal) {
+          throw new Error(`${provider.name} declined this request. Nothing was changed.`);
+        }
+        text = json.choices?.[0]?.message?.content ?? "";
+      }
 
-    const cleaned = text.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-    if (!cleaned) {
-      throw new Error(`${provider.name} returned an empty response.`);
+      try {
+        const plan = decodeAiPlan(text, finish, videoRequested);
+        for (const call of plan.calls) {
+          if (call.tool === "assets.generate_video_code") {
+            try { parseVideoMarkup(call.args.html); }
+            catch { throw new IncompleteAiPlan("The provider returned invalid or incomplete video markup."); }
+          }
+        }
+        return { ...plan, source: `${provider.name} (${modelId})` };
+      } catch (error) {
+        if (!(error instanceof IncompleteAiPlan)) throw error;
+        if (attempt === 1) throw new Error(`${provider.name} did not complete this edit plan after a retry. Nothing was changed. Try a shorter prompt or a different model.`);
+      }
     }
-    let parsed: { summary?: string; calls?: PlannedToolCall[] };
-    try {
-      parsed = JSON.parse(cleaned) as { summary?: string; calls?: PlannedToolCall[] };
-    } catch {
-      throw new Error(`${provider.name} returned non-JSON output: ${cleaned.slice(0, 140)}`);
-    }
-    return {
-      calls: Array.isArray(parsed.calls) ? parsed.calls : [],
-      source: `${provider.name} (${modelId})`,
-      summary: parsed.summary || (parsed.calls?.length ? "Done." : "No edits needed."),
-    };
   }
 
   return {
@@ -667,13 +666,11 @@ export function localHeuristicPlan(prompt: string): { calls: PlannedToolCall[]; 
   const q = prompt.toLowerCase();
   const actionCalls: PlannedToolCall[] = [];
 
-  if (/\b(video|intro|b-?roll|animation|motion clip|generate video|animated)\b/.test(q)) {
-    const style = q.includes("neon") || q.includes("cyber") ? "neon-grid" : q.includes("wave") ? "aurora-wave" : "cinematic-bars";
-    actionCalls.push({
-      tool: "assets.generate_video_code",
-      args: { prompt, style, duration: 4 },
-      reason: "Generate animated motion video clip via code",
-    });
+  if (requestsGeneratedVideo(prompt)) {
+    return {
+      calls: [],
+      summary: "Connect an AI provider or a local model to design a video from your prompt. Offline Planner cannot generate a prompt-specific scene, so no placeholder clip was added.",
+    };
   }
 
   if (/\b(image|thumbnail|poster|graphic|background|cover|generate image|picture)\b/.test(q)) {

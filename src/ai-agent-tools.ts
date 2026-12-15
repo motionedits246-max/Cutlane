@@ -1,3 +1,4 @@
+import { parseVideoMarkup, renderVideoMarkup } from "./ai-video";
 import { aiHttpPost, desktop } from "./desktop";
 import { freshGrade, type Grade } from "./grade";
 import type { Clip, KeyChannel, Project } from "./model";
@@ -164,16 +165,9 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   {
     name: "assets.generate_video_code",
     category: "Generate Assets",
-    description: "Generates a real animated motion-graphics video clip (.webm) via Canvas code and places it onto the timeline.",
-    parameters: "{ prompt: string, style?: 'neon-grid'|'aurora-wave'|'cinematic-bars', duration?: number }",
-    exampleArgs: { prompt: "Cutlane Intro Motion", style: "aurora-wave", duration: 3.5 },
-  },
-  {
-    name: "assets.generate_video_ai",
-    category: "Generate Assets",
-    description: "Generates a video clip using procedural animated WebM engine.",
-    parameters: "{ prompt: string, duration?: number }",
-    exampleArgs: { prompt: "Cinematic light rays over dark studio", duration: 4 },
+    description: "Render a custom animated video from an authored <cutlane-video> HTML scene and import the WebM to the project.",
+    parameters: "{ html: string, title?: string }",
+    exampleArgs: { title: "Cutlane Intro", html: "<cutlane-video width='960' height='540' fps='24' duration='4'><scene start='0' end='4'><box spin='45' fill='#43d9ff'/></scene></cutlane-video>" },
   },
 ];
 
@@ -291,116 +285,15 @@ export async function generateProceduralImageFile(
   return new File([blob], `${slug}.png`, { type: "image/png" });
 }
 
-/**
- * Generates a real animated WebM video clip via offscreen Canvas + MediaRecorder.
- * Falls back to a procedural PNG file if MediaRecorder is unavailable in headless environments.
- */
-export async function generateProceduralVideoFile(
-  prompt: string,
-  style: string = "aurora-wave",
-  durationSec = 3,
-): Promise<File> {
-  const sec = Math.max(1.5, Math.min(6, durationSec));
-  if (typeof MediaRecorder === "undefined") {
-    return generateProceduralImageFile(prompt, style === "neon-grid" ? "neon" : "cinema");
-  }
-
-  const canvas = document.createElement("canvas");
-  canvas.width = 960;
-  canvas.height = 540;
-  const ctx = canvas.getContext("2d")!;
-  const stream = canvas.captureStream(30);
-  const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-    ? "video/webm;codecs=vp9"
-    : MediaRecorder.isTypeSupported("video/webm")
-      ? "video/webm"
-      : "";
-
-  if (!mime) {
-    return generateProceduralImageFile(prompt, "cinema");
-  }
-
-  const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_800_000 });
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) chunks.push(e.data);
-  };
-
-  const label = prompt.trim().slice(0, 42) || "Cutlane Motion";
-  const done = new Promise<Blob>((resolve) => {
-    recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
-  });
-
-  recorder.start();
-  const startMs = performance.now();
-  const totalMs = Math.round(sec * 1000);
-
-  await new Promise<void>((resolve) => {
-    const drawFrame = (now: number) => {
-      const elapsed = now - startMs;
-      const p = Math.min(1, elapsed / totalMs);
-      const t = p * Math.PI * 2;
-
-      const bg = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-      bg.addColorStop(0, style === "neon-grid" ? "#0b091b" : "#0a1324");
-      bg.addColorStop(1, style === "neon-grid" ? "#1e1145" : "#112842");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      // Animated waves / bars
-      for (let layer = 0; layer < 3; layer++) {
-        ctx.beginPath();
-        const baseY = canvas.height * (0.58 + layer * 0.1);
-        ctx.moveTo(0, canvas.height);
-        for (let x = 0; x <= canvas.width; x += 24) {
-          const y = baseY + Math.sin(x * 0.008 + t * (1 + layer * 0.5) + layer) * (24 + layer * 10);
-          ctx.lineTo(x, y);
-        }
-        ctx.lineTo(canvas.width, canvas.height);
-        ctx.closePath();
-        ctx.fillStyle =
-          layer === 0
-            ? "rgba(79, 140, 255, 0.28)"
-            : layer === 1
-              ? "rgba(46, 196, 182, 0.30)"
-              : "rgba(168, 85, 247, 0.26)";
-        ctx.fill();
-      }
-
-      // Smooth fade-in kinetic title
-      const alpha = Math.min(1, p * 4) * Math.min(1, (1 - p) * 5 + 0.25);
-      ctx.save();
-      ctx.globalAlpha = Math.max(0.15, Math.min(1, alpha));
-      ctx.fillStyle = "#eef2f6";
-      ctx.font = "700 44px system-ui, -apple-system, Segoe UI, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(label, canvas.width / 2, canvas.height * 0.44 - Math.sin(p * Math.PI) * 10);
-      ctx.restore();
-
-      if (elapsed < totalMs) {
-        requestAnimationFrame(drawFrame);
-      } else {
-        recorder.stop();
-        resolve();
-      }
-    };
-    requestAnimationFrame(drawFrame);
-  });
-
-  const blob = await done;
-  const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "ai-motion";
-  return new File([blob], `${slug}.webm`, { type: "video/webm" });
-}
-
 export interface AiToolRuntime {
+  signal?: AbortSignal;
   getProject: () => Project;
   getSelectedClipId: () => string | undefined;
   getPlayhead: () => number;
   commitProject: (updater: (p: Project) => Project) => void;
   splitAtPlayhead: (clipId?: string) => void;
   duplicateSelected: (clipId?: string) => void;
-  importGeneratedFile: (file: File) => Promise<string>;
+  importGeneratedFile: (file: File, options?: { durationSeconds?: number }) => Promise<string>;
   getAiConfig: () => AiControlConfig;
   getActivePermissions?: () => AgentPermissions | undefined;
 }
@@ -695,12 +588,11 @@ export async function executeAiTool(
   }
 
   if (tool === "assets.generate_video_code" || tool === "assets.generate_video_ai") {
-    const prompt = String(args.prompt ?? "Cutlane AI Motion");
-    const style = String(args.style ?? "aurora-wave");
-    const duration = Number(args.duration ?? 3.5);
-    const file = await generateProceduralVideoFile(prompt, style, duration);
-    const msg = await runtime.importGeneratedFile(file);
-    return `Generated animated motion video "${file.name}" (${duration}s) -> ${msg}`;
+    const spec = parseVideoMarkup(args.html);
+    const file = await renderVideoMarkup(spec, typeof args.title === "string" ? args.title.slice(0, 100) : undefined, runtime.signal);
+    if (runtime.signal?.aborted) throw new DOMException("Video generation canceled.", "AbortError");
+    const msg = await runtime.importGeneratedFile(file, { durationSeconds: spec.duration });
+    return `Rendered custom video "${file.name}" (${spec.duration}s) → ${msg}`;
   }
 
   throw new Error(`Unknown AI tool: ${tool}`);

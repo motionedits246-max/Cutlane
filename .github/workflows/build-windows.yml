@@ -103,6 +103,12 @@ jobs:
       - name: Check editor workflows and interface
         run: node scripts/check-ui-fixes.mjs
 
+      - name: Check AI plans and generated video markup
+        run: |
+          node scripts/check-ai-plan.mjs
+          node scripts/check-ai-video.mjs
+          node scripts/check-ai-turn-and-motion.mjs
+
       - name: Stage pinned media tools
         shell: pwsh
         run: ./scripts/Prepare-MediaTools.ps1

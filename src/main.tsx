@@ -67,7 +67,7 @@ import { VersionsPanel } from "./project-versions";
 import { exportFormats, exportResolutions, exportVariants, readExportProfiles, storeExportProfiles, resolveExportSize, estimatedExportBytes, approximateVideoBitrate, type DeliveryExtras, type ExportFormat, type ExportResolution, type ExportVariant } from "./export-variants";
 import { socialPlatformNames } from "./safe-zones";
 import { checkSocialExport, socialLoudnessTarget, socialUploadSpecs, type SocialExportTarget } from "./social-export";
-import { recordEdit, redoEdit, restoreHistory, saveHistory, undoEdit,
+import { canUndoEditGroup, editGroupCount, recordEdit, redoEdit, restoreHistory, sameProjectEdit, saveHistory, undoEdit, undoEditGroup,
   type HistoryState, type SavedHistory } from "./project-history";
 import { appendProjectActivity, describeProjectEdit, mergeProjectRevisions, readEditorName } from "./project-collaboration";
 import {
@@ -360,7 +360,7 @@ import {
 } from "./mask";
 import { Viewer, type ViewerGuide, type ViewerBackground, type ViewerZoom } from "./viewer";
 import { PhotoEditor } from "./photo-editor";
-import { VIDEO_MOTION_GRAPHICS, type VideoMotionGraphicPreset } from "./motion-graphics-catalog";
+import { VIDEO_MOTION_GRAPHICS, videoMotionGraphicClip, type VideoMotionGraphicPreset } from "./motion-graphics-catalog";
 import { CutoutPanel } from "./cutout-panel";
 import { PluginManager, PluginPanel, loadPlugins, savePlugins, type OpenPluginPanel } from "./plugins";
 import type { Caption, PluginAction } from "./plugin-schema";
@@ -2049,6 +2049,9 @@ function App() {
   const faceScan = useRef<AbortController>(undefined);
   const latestProject = useRef(rootProject);
   latestProject.current = rootProject;
+  const aiScopeKey = home || mode === "Photo" ? null : timelineKey(activeAddress);
+  const latestAiScope = useRef({ key: aiScopeKey });
+  if (latestAiScope.current.key !== aiScopeKey) latestAiScope.current = { key: aiScopeKey };
   const [cutoutForClip, setCutoutForClip] = useState<Record<string, string>>({});
   const cutoutRequests = useRef(new Map<string, { clip: string; asset: string; address: TimelineAddress; epoch: number; replacement?: BackgroundPlacement }>());
   const projectEpoch = useRef(0);
@@ -2106,6 +2109,15 @@ function App() {
   }, [home, mode]);
   const [aiConfig, setAiConfig] = useState<AiControlConfig>(() => loadAiControlConfig());
   const [aiTurns, setAiTurns] = useState<AiChatTurn[]>([]);
+  const displayedAiTurns = useMemo(() => aiTurns.map((turn) => ({
+    ...turn,
+    undoCount: turn.undone ? Math.max(1, turn.undoCount) : editGroupCount(history, turn.id),
+    undoAvailable: !turn.undone && canUndoEditGroup(history, turn.id),
+  })), [history, aiTurns]);
+  useEffect(() => {
+    if (history.undoneGroup) setAiTurns((turns) => turns.map((turn) =>
+      turn.id === history.undoneGroup ? { ...turn, undone: true } : turn));
+  }, [history.undoneGroup]);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiSummary, setAiSummary] = useState("");
   const [aiCurrentStep, setAiCurrentStep] = useState("");
@@ -2190,7 +2202,21 @@ function App() {
   const batchProjects = useRef(new Map<string, Project>());
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [showAudioMeterDock, setShowAudioMeterDock] = useState(false);
-  const [pendingOpenProject, setPendingOpenProject] = useState<PendingProjectOpen | null>(null);
+  const [pendingOpenProject, updatePendingOpenProject] = useState<(PendingProjectOpen & { photoTransfer?: File }) | null>(null);
+  const pendingOpenProjectRef = useRef<typeof pendingOpenProject>(null);
+  const pendingNewPhotoTransfer = useRef<File | null>(null);
+  function setPendingOpenProject(next: typeof pendingOpenProject) {
+    pendingOpenProjectRef.current = next;
+    updatePendingOpenProject(next);
+  }
+  useEffect(() => {
+    if (dialog !== "new-project") pendingNewPhotoTransfer.current = null;
+  }, [dialog]);
+  function cancelOpenDialog() {
+    if (dialog === "new-project") pendingNewPhotoTransfer.current = null;
+    if (dialog === "missing-media-open") setPendingOpenProject(null);
+    setDialog(null);
+  }
   const activeWorkspaceMode: WorkspaceMode = mode === "Color" ? "Color" : mode === "Audio" ? "Audio" : "Edit";
   const [modeLayouts, setModeLayouts] = useState(readWorkspaceModeLayouts);
   const workspaceLayout = modeLayouts[activeWorkspaceMode];
@@ -2631,13 +2657,13 @@ function App() {
       run={(action, input) => runPlugin(pluginPanel, action, input)}
     /> : null;
 
-  const commitRoot = useCallback((update: (current: Project) => Project) => {
+  const commitRoot = useCallback((update: (current: Project) => Project, owner?: string) => {
     const event = { id: uid(), at: new Date().toISOString(), actor: editorName.trim() || "Local editor" };
     setHistory((old) => recordEdit(old, (root) => {
       const next = synchronizeSequenceInstances(update(root));
-      if (next === root) return root;
+      if (next === root || (owner && sameProjectEdit(root, next))) return root;
       return appendProjectActivity(next, root.activity ?? [], { ...event, summary: describeProjectEdit(root, next) });
-    }));
+    }, owner));
   }, [editorName]);
   const commit = useCallback(
     (update: (current: Project) => Project) => {
@@ -3515,6 +3541,7 @@ function App() {
     });
   }
   function newProject() {
+    pendingNewPhotoTransfer.current = null;
     setFileMenu(false);
     setDialog("new-project");
   }
@@ -3524,9 +3551,9 @@ function App() {
     confirmNew(tutorialProject());
     setTutorialStep(0);
   }
-  function confirmNew(next: Project) {
+  function confirmNew(next: Project, photoTransfer?: File) {
     if (!dirty) {
-      load(next, null, false);
+      load(next, null, false, undefined, undefined, undefined, photoTransfer);
       return;
     }
     if (!io.desktop) {
@@ -3537,7 +3564,7 @@ function App() {
       } catch (error) {
         warning = errorMessage(error);
       }
-      load(next, null, false);
+      load(next, null, false, undefined, undefined, undefined, photoTransfer);
       setRecover(snapshot);
       if (warning) setNotice(warning);
       return;
@@ -3545,7 +3572,7 @@ function App() {
     void withBusy("Saving recovery draft", async () => {
       await queueBackup(history);
       const snapshot = history;
-      load(next, null, false);
+      load(next, null, false, undefined, undefined, undefined, photoTransfer);
       setRecover(snapshot);
     });
   }
@@ -3575,59 +3602,156 @@ function App() {
     }, "photo", "forward");
   }
 
+  async function prepareGeneratedAsset(file: File, options?: { durationSeconds?: number }): Promise<Asset> {
+    if (io.desktop) return io.saveGeneratedMedia(file);
+    const [asset] = await probeBrowserFiles([file]);
+    if (!asset || !asset.width || !asset.height) throw new Error("Could not read the generated media.");
+    if (asset.kind === "video" && (!Number.isFinite(asset.duration) || asset.duration <= 0)) {
+      const duration = options?.durationSeconds;
+      if (!duration || !Number.isFinite(duration) || duration > 60) {
+        URL.revokeObjectURL(asset.path);
+        throw new Error("The generated video has no readable duration.");
+      }
+      return { ...asset, duration };
+    }
+    return asset;
+  }
+
+  async function importPhotoIntoVideo(file: File, epoch: number, fromPhotoStudio: boolean) {
+    try {
+      const asset = await prepareGeneratedAsset(file);
+      const stillInPhoto = () => activeWorkspace.current.photoMode && !activeWorkspace.current.home;
+      const isCurrent = () => epoch === projectEpoch.current && (!fromPhotoStudio || stillInPhoto());
+      if (!isCurrent()) {
+        if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
+        return;
+      }
+      const attach = () => {
+        if (!isCurrent()) return;
+        addAssets([asset]);
+        setNotice(`Added "${file.name}" from Photo Studio to Video Editor.`);
+        if (fromPhotoStudio) {
+          setHome(false);
+          setMode("Edit");
+        }
+      };
+      if (fromPhotoStudio) runTransition(attach, "video", "forward");
+      else attach();
+    } catch (error) {
+      if (epoch === projectEpoch.current) setNotice(errorMessage(error));
+    }
+  }
+
   function handleSendPhotoToVideo(dataUrl: string, name: string, target: "current" | "new" | string) {
+    const epoch = projectEpoch.current;
     void (async () => {
       try {
-        const resp = await fetch(dataUrl);
-        const blob = await resp.blob();
+        const response = await fetch(dataUrl);
+        if (!response.ok) throw new Error("Could not read the Photo Studio image.");
+        const blob = await response.blob();
+        if (epoch !== projectEpoch.current || activeWorkspace.current.home || !activeWorkspace.current.photoMode) return;
         const file = new File([blob], name, { type: "image/png" });
-        const imported = await probeBrowserFiles([file]);
-        if (!imported.length) return;
-        const applyImport = () => {
-          addAssets(imported);
-          setNotice(`Added "${name}" from Photo Studio to Video Editor.`);
-        };
         if (target === "new") {
           newProject();
-          window.setTimeout(applyImport, 260);
-        } else if (target !== "current") {
-          await open(target);
-          window.setTimeout(applyImport, 260);
+          pendingNewPhotoTransfer.current = file;
+        } else if (target === "current") {
+          await importPhotoIntoVideo(file, epoch, true);
         } else {
-          runTransition(() => {
-            setHome(false);
-            setMode("Edit");
-            applyImport();
-          }, "video", "forward");
+          open(target, file);
         }
-      } catch (err) {
-        setNotice(errorMessage(err));
+      } catch (error) {
+        if (epoch === projectEpoch.current) setNotice(errorMessage(error));
       }
     })();
   }
 
-  async function importAiGeneratedFile(file: File): Promise<string> {
-    const imported = await probeBrowserFiles([file]);
-    if (!imported.length) return "Could not probe generated file.";
-    addAssets(imported);
-    return `Imported "${file.name}" to Media Library & Timeline.`;
+  async function importAiGeneratedFile(
+    file: File,
+    commitGenerated: (update: (root: Project) => Project) => void = commitRoot,
+    isCurrent: () => boolean = () => true,
+    options?: { durationSeconds?: number },
+  ): Promise<string> {
+    const epoch = projectEpoch.current;
+    const at = position.current;
+    const asset = await prepareGeneratedAsset(file, options);
+    if (projectEpoch.current !== epoch || !isCurrent()) {
+      if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
+      throw new Error("The project changed before the generated media could be added.");
+    }
+    const organized = { ...asset, organization: { addedAt: Date.now(), ...asset.organization } };
+    const clipId = uid();
+    commitGenerated((root) => {
+      if (asset.kind !== "video") return { ...root, assets: [...root.assets, organized] };
+      return changeTimeline(root, activeAddress, (p) => {
+        const canvas = p.matchFirstClip ? matchCanvas(asset, p.fps) : undefined;
+        const start = roundTime(Math.max(0, at), canvas?.fps ?? p.fps);
+        const editable = p.tracks.find((track) => track.kind === "video" && !track.locked && !p.clips.some(
+          (clip) => clip.trackId === track.id && clip.start < start + asset.duration - 0.001 && endOf(clip) > start + 0.001,
+        ));
+        const lane = editable ?? createTrack("video", p.tracks.filter((track) => track.kind === "video").length + 1);
+        const tracks = editable ? p.tracks : [lane, ...p.tracks];
+        const clip = { ...newClip(lane, start, organized), id: clipId };
+        return { ...p, ...canvas, assets: [...p.assets, organized], tracks, clips: [...p.clips, clip] };
+      });
+    });
+    setMediaSelected(asset.id);
+    setTab("Media");
+    return asset.kind === "video"
+      ? `Imported "${file.name}" to Media Library and placed it on the timeline.`
+      : `Imported "${file.name}" to Media Library.`;
   }
 
-  function makeAiRuntime() {
+  function makeAiRuntime(owner?: string, signal?: AbortSignal) {
+    const epoch = projectEpoch.current;
+    const address = activeAddress;
+    const scope = latestAiScope.current;
+    const chosenId = selected ?? undefined;
+    const getPlayhead = () => position.current;
+    const getProject = () => timelineView(latestProject.current, address);
+    const isCurrent = () => !signal?.aborted && projectEpoch.current === epoch && scope.key !== null && latestAiScope.current === scope;
+    const commitGenerated = (update: (root: Project) => Project) => {
+      if (!isCurrent()) throw new Error("The project or timeline changed. Run this edit again in the intended timeline.");
+      commitRoot((root) => isCurrent() ? update(root) : root, owner);
+    };
+    const commitProject = (update: (view: Project) => Project) =>
+      commitGenerated((root) => changeTimeline(root, address, update));
+    const persistGenerated: (
+      file: File, submit: typeof commitGenerated, isValid: typeof isCurrent, options?: { durationSeconds?: number },
+    ) => Promise<string> = importAiGeneratedFile;
     return {
-      getProject: () => project,
-      getSelectedClipId: () => selected ?? undefined,
-      getPlayhead: () => position.current,
-      commitProject: (updater: (p: Project) => Project) => commit(updater),
+      getProject,
+      getSelectedClipId: () => chosenId,
+      getPlayhead,
+      commitProject,
+      isCurrent,
+      signal,
       splitAtPlayhead: (clipId?: string) => {
-        if (clipId) setClipSelection(clipId);
-        split(false);
+        if (!clipId) throw new Error("Choose a clip to split.");
+        const at = getPlayhead();
+        const snapshot = getProject();
+        if (!splitAt(snapshot, roundTime(at, snapshot.fps), new Set([clipId])).right.length) {
+          throw new Error("Move the playhead inside the unlocked target clip to split it.");
+        }
+        commitProject((view) => splitAt(view, roundTime(at, view.fps), new Set([clipId])).project);
       },
       duplicateSelected: (clipId?: string) => {
-        if (clipId) setClipSelection(clipId);
-        duplicate();
+        const snapshot = getProject();
+        const target = snapshot.clips.find(({ id }) => id === clipId);
+        if (!target || !snapshot.tracks.some((track) => track.id === target.trackId && !track.locked)) {
+          throw new Error("Choose an unlocked target clip to duplicate.");
+        }
+        commitProject((view) => {
+          const tracks = view.tracks.filter((track) => track.id === target.trackId && !track.locked);
+          const clips = view.clips.filter((clip) => clip.id === target.id && clip.trackId === tracks[0]?.id);
+          if (!clips.length) return view;
+          const bundle = { tracks, clips, assets: clipboardMedia(clips, view.assets) };
+          const media = resolveClipboardMedia(view, bundle, uid);
+          const placed = insertClips(view, { ...bundle, clips: media.clips }, roundTime(durationOf(bundle), view.fps), uid);
+          return placed.added.length ? { ...view, tracks: placed.tracks, assets: media.assets, clips: [...view.clips, ...placed.added] } : view;
+        });
       },
-      importGeneratedFile: importAiGeneratedFile,
+      importGeneratedFile: (file: File, options?: { durationSeconds?: number }) =>
+        persistGenerated(file, commitGenerated, isCurrent, options),
       getAiConfig: () => aiConfig,
       getActivePermissions: () => aiConfig.agents[aiConfig.activeAgent]?.permissions,
     };
@@ -3637,19 +3761,29 @@ function App() {
     return executeAiTool(tool, args, makeAiRuntime());
   }
 
-  function handleUndoAiTurn(turnId: string, undoCount: number) {
-    for (let i = 0; i < undoCount; i++) {
-      undo();
+  function handleUndoAiTurn(turnId: string) {
+    if (aiAbortRef.current || !canUndoEditGroup(history, turnId)) {
+      setNotice("This reply is not the latest uninterrupted edit. Your other changes were kept.");
+      return;
     }
-    setAiTurns((prev) => prev.map((t) => (t.id === turnId ? { ...t, undone: true } : t)));
+    setBeforePreset(undefined);
+    setShowBeforePreset(false);
+    const event = { id: uid(), at: new Date().toISOString(), actor: editorName.trim() || "Local editor", summary: "Undid AI reply" };
+    setHistory((current) => {
+      const next = undoEditGroup(current, turnId);
+      if (next === current) return current;
+      return { ...next, current: appendProjectActivity(next.current, current.current.activity ?? [], event) };
+    });
   }
 
   async function runAiPromptSession(promptText: string) {
-    if (aiBusy) return;
+    if (aiAbortRef.current) return;
     aiLastPromptRef.current = promptText;
     const ctrl = new AbortController();
     aiAbortRef.current = ctrl;
     const turnId = uid();
+    const runtime = makeAiRuntime(turnId, ctrl.signal);
+    const originalProject = latestProject.current;
     const activeProv = aiConfig.providers[aiConfig.activeProvider];
     const providerLabel = hasConfiguredApiKey(activeProv)
       ? `${activeProv.name}${activeProv.model ? ` (${activeProv.model})` : ""}`
@@ -3681,16 +3815,23 @@ function App() {
         formatToolSchemasForPrompt(),
         aiConfig,
         ctrl.signal,
+        aiTurns.filter((turn) => !turn.error && !turn.undone).slice(-4),
       );
+      if (ctrl.signal.aborted) return;
+      if (!runtime.isCurrent() || latestProject.current !== originalProject) {
+        throw new Error("The project changed while the AI was planning. Run the request again on the current project.");
+      }
+      const renderingVideo = plan.calls.some((call) => call.tool === "assets.generate_video_code");
+      const pendingSummary = renderingVideo ? "Rendering your video…" : plan.summary;
       setAiProviderLabel(plan.source);
-      setAiSummary(plan.summary);
+      setAiSummary(pendingSummary);
       setAiTurns((prev) =>
-        prev.map((t) => (t.id === turnId ? { ...t, reply: plan.summary, source: plan.source } : t)),
+        prev.map((t) => (t.id === turnId ? { ...t, reply: pendingSummary, source: plan.source } : t)),
       );
 
-      let editsApplied = 0;
       for (const call of plan.calls) {
         if (ctrl.signal.aborted) break;
+        if (!runtime.isCurrent()) throw new Error("The project or timeline changed before the AI finished. No further edits were applied.");
         const stepId = uid();
         const stepLabel = call.reason || call.tool;
         setAiCurrentStep(stepLabel);
@@ -3709,14 +3850,12 @@ function App() {
           ),
         );
         try {
-          const output = await executeAiTool(call.tool, call.args, makeAiRuntime());
-          if (call.tool !== "project.get_state") editsApplied += 1;
+          const output = await executeAiTool(call.tool, call.args, runtime);
           setAiTurns((prev) =>
             prev.map((t) =>
               t.id === turnId
                 ? {
                     ...t,
-                    undoCount: editsApplied,
                     steps: t.steps.map((s) =>
                       s.id === stepId ? { ...s, status: "done", output, finishedAt: Date.now() } : s,
                     ),
@@ -3738,6 +3877,7 @@ function App() {
                 : t,
             ),
           );
+          if (renderingVideo) throw stepErr;
         }
         await new Promise((r) => window.setTimeout(r, 90));
       }
@@ -3746,7 +3886,12 @@ function App() {
           prev.map((t) => (t.id === turnId ? { ...t, reply: "Stopped." } : t)),
         );
       }
-      setNotice(ctrl.signal.aborted ? "AI stopped." : plan.summary);
+      if (renderingVideo && !ctrl.signal.aborted) {
+        setAiSummary("Video added to Media and the timeline.");
+        setAiTurns((prev) => prev.map((turn) => turn.id === turnId
+          ? { ...turn, reply: "Video added to Media and the timeline." } : turn));
+      }
+      setNotice(ctrl.signal.aborted ? "AI stopped." : renderingVideo ? "Video added to Media and the timeline." : plan.summary);
     } catch (err) {
       if (!ctrl.signal.aborted) {
         const msg = errorMessage(err);
@@ -3757,9 +3902,13 @@ function App() {
         setNotice(`AI error: ${msg}`);
       }
     } finally {
-      aiAbortRef.current = null;
-      setAiBusy(false);
-      setAiCurrentStep("");
+      if (ctrl.signal.aborted) setAiTurns((turns) => turns.map((turn) =>
+        turn.id === turnId ? { ...turn, reply: "Stopped." } : turn));
+      if (aiAbortRef.current === ctrl) {
+        aiAbortRef.current = null;
+        setAiBusy(false);
+        setAiCurrentStep("");
+      }
     }
   }
 
@@ -3782,27 +3931,7 @@ function App() {
   });
 
   function applyVideoMotionGraphic(preset: VideoMotionGraphicPreset) {
-    const fallbackPreset = presets.catalog.entries.find((e) => e.kind === "text");
-    if (fallbackPreset) addText(fallbackPreset.id);
-    commit((p) => {
-      const last = p.clips[p.clips.length - 1];
-      if (!last) return p;
-      return {
-        ...p,
-        clips: p.clips.map((c) =>
-          c.id === last.id
-            ? {
-                ...c,
-                name: preset.name,
-                duration: preset.durationSec,
-                text: preset.text,
-                textColor: preset.accent,
-                textSize: preset.fontSize,
-              }
-            : c,
-        ),
-      };
-    });
+    placeOverlay("text", roundTime(position.current, project.fps), videoMotionGraphicClip(preset));
     setNotice(`Added motion graphic: ${preset.name}`);
   }
 
@@ -3853,6 +3982,7 @@ function App() {
     edits?: SavedHistory | null,
     revision?: string,
     draftSlotId?: string,
+    photoTransfer?: File,
   ) {
     if (backupTimer.current !== undefined) {
       window.clearTimeout(backupTimer.current);
@@ -3913,6 +4043,7 @@ function App() {
     setRecover(null);
     setFileMenu(false);
     setNotice("");
+    if (photoTransfer) void importPhotoIntoVideo(photoTransfer, projectEpoch.current, false);
   }
   function loadRecovery() {
     if (!recover) return;
@@ -3955,8 +4086,11 @@ function App() {
     edits?: SavedHistory | null,
     revision?: string,
     draftSlotId?: string,
+    photoTransfer?: File,
   ) {
+    const epoch = projectEpoch.current;
     const missingPaths = await findMissingAssetPaths(p);
+    if (photoTransfer && (epoch !== projectEpoch.current || activeWorkspace.current.home || !activeWorkspace.current.photoMode)) return;
     if (missingPaths.length > 0) {
       const missingSet = new Set(missingPaths);
       const missingAssetIds = p.assets.filter((asset) => missingSet.has(asset.path)).map((asset) => asset.id);
@@ -3968,11 +4102,12 @@ function App() {
         revision,
         draftSlotId,
         missingAssetIds,
+        photoTransfer,
       });
       setDialog("missing-media-open");
       return;
     }
-    load(p, path, didSave, edits, revision, draftSlotId);
+    load(p, path, didSave, edits, revision, draftSlotId, photoTransfer);
   }
   function openSavedDraft(id: string) {
     if (!io.desktop) {
@@ -4082,17 +4217,20 @@ function App() {
   function deleteRecentProject(path: string) {
     setRecent((items) => storeRecent(items.filter((item) => item.path !== path)));
   }
-  function open(path?: string) {
+  function open(path?: string, photoTransfer?: File) {
     if (!io.desktop) {
       setNotice(
         "Open this editor in the Cutlane desktop app to load a project.",
       );
       return;
     }
+    const epoch = projectEpoch.current;
     void withBusy("Opening project", async () => {
       if (dirty) await queueBackup(history);
       const result = await io.openProject(path);
-      if (result) await openWithMediaVerification(result.project, result.path, true, result.history, result.revision);
+      if (result && (!photoTransfer || (epoch === projectEpoch.current && activeWorkspace.current.photoMode && !activeWorkspace.current.home))) {
+        await openWithMediaVerification(result.project, result.path, true, result.history, result.revision, undefined, photoTransfer);
+      }
     });
   }
   function save(as = false, copy = false) {
@@ -7944,7 +8082,7 @@ function App() {
         return;
       }
       if (event.key === "Escape" && dialog) {
-        if (!installingUpdate) setDialog(null);
+        if (!installingUpdate) cancelOpenDialog();
         return;
       }
       if (context && event.key === "Escape") {
@@ -10414,7 +10552,7 @@ function App() {
             onClose={() => setAiStudioOpen(false)}
             config={aiConfig}
             onChangeConfig={setAiConfig}
-            turns={aiTurns}
+            turns={displayedAiTurns}
             busy={aiBusy}
             currentStep={aiCurrentStep}
             lastError={aiLastError}
@@ -10422,10 +10560,10 @@ function App() {
             onRunPrompt={(p) => void runAiPromptSession(p)}
             onStop={() => {
               aiAbortRef.current?.abort();
-              setAiBusy(false);
-              setAiCurrentStep("");
+              setAiCurrentStep("Stopping…");
             }}
             onNewChat={() => {
+              aiAbortRef.current?.abort();
               setAiTurns([]);
               setAiLastError(null);
             }}
@@ -10689,7 +10827,7 @@ function App() {
         <div
           className={dialog === "speech" ? "modal-background speech-background" : "modal-background"}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !installingUpdate) setDialog(null);
+            if (event.target === event.currentTarget && !installingUpdate) cancelOpenDialog();
           }}
         >
           <section
@@ -10720,10 +10858,7 @@ function App() {
               <IconButton
                 label={t("Close dialog")}
                 disabled={installingUpdate}
-                onClick={() => {
-                  if (dialog === "missing-media-open") setPendingOpenProject(null);
-                  setDialog(null);
-                }}
+                onClick={cancelOpenDialog}
               >
                 <X />
               </IconButton>
@@ -10755,7 +10890,7 @@ function App() {
                         bytes: pickedFile.size,
                       };
                     }
-                    if (!replacement) return;
+                    if (!replacement || (pendingOpenProject.photoTransfer && pendingOpenProjectRef.current !== pendingOpenProject)) return;
                     const updatedProject: Project = {
                       ...pendingOpenProject.project,
                       assets: pendingOpenProject.project.assets.map((item) =>
@@ -10775,6 +10910,7 @@ function App() {
                         pendingOpenProject.history as SavedHistory | null,
                         pendingOpenProject.revision,
                         pendingOpenProject.draftSlotId,
+                        pendingOpenProject.photoTransfer,
                       );
                       setNotice(`Relinked ${replacement.name}.`);
                     } else {
@@ -10801,7 +10937,7 @@ function App() {
                         ),
                       })),
                     );
-                    if (!linked.length) return;
+                    if (!linked.length || (pendingOpenProject.photoTransfer && pendingOpenProjectRef.current !== pendingOpenProject)) return;
                     const byId = new Map(linked.map((asset) => [asset.id, asset]));
                     const updatedProject: Project = {
                       ...pendingOpenProject.project,
@@ -10817,6 +10953,7 @@ function App() {
                         pendingOpenProject.history as SavedHistory | null,
                         pendingOpenProject.revision,
                         pendingOpenProject.draftSlotId,
+                        pendingOpenProject.photoTransfer,
                       );
                       setNotice(`Relinked all ${linked.length} missing files.`);
                     } else {
@@ -10837,6 +10974,7 @@ function App() {
                       next.history as SavedHistory | null,
                       next.revision,
                       next.draftSlotId,
+                      next.photoTransfer,
                     );
                   }}
                   onCancel={() => {
@@ -11045,7 +11183,11 @@ function App() {
               ) : dialog === "social-publish" ? (
                 <SocialPublish key={socialExport} id={socialExport} projectTitle={project.name} offline={localOnly} />
               ) : dialog === "new-project" ? (
-                <ProjectStart dirty={dirty} busy={!!busy} create={confirmNew} />
+                <ProjectStart dirty={dirty} busy={!!busy} create={(next) => {
+                  const photoTransfer = pendingNewPhotoTransfer.current ?? undefined;
+                  pendingNewPhotoTransfer.current = null;
+                  confirmNew(next, photoTransfer);
+                }} />
               ) : dialog === "commands" || dialog === "timeline-index" ? (
                 <EditorSearch key={dialog} entries={searchEntries(dialog === "commands")} index={dialog === "timeline-index"} />
               ) : dialog === "timecode" ? (

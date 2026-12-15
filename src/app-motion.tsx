@@ -128,7 +128,7 @@ export function useScreenTransition(settings: MotionSettings) {
         commit();
         return;
       }
-      const style: TransitionStyle = settings.transitionStyle;
+      const style: TransitionStyle = effective === "subtle" ? "fade" : settings.transitionStyle;
       const duration = style === "water" ? 640 : style === "ripple" ? 500 : style === "slide" ? 380 : 280;
       const mid = Math.round(duration * 0.44);
       const id = ++seqRef.current;

@@ -47,6 +47,21 @@ export const downloadGoogleFont = (id: string) => invoke<ArrayBuffer>("google_fo
 export const visionModel = (id: "faces" | "point-mask" | "screens") => invoke<ArrayBuffer>("vision_model", { id });
 export const onnxVisionModel = async (id: "identity" | "plates" | "repair") =>
   convertFileSrc(await invoke<string>("onnx_vision_model", { id }));
+export async function saveGeneratedMedia(file: File): Promise<Asset> {
+  const extensionByType: Record<string, string> = {
+    "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp",
+    "video/webm": "webm", "video/mp4": "mp4",
+  };
+  const container = extensionByType[file.type.split(";", 1)[0].trim().toLowerCase()];
+  if (!container) throw new Error("Unsupported generated media type.");
+  if (!file.size || file.size > 100 * 1024 * 1024) {
+    throw new Error("Generated media must be between one byte and 100 MB.");
+  }
+  const asset = await invoke<Asset>("save_generated_media", await file.arrayBuffer(), {
+    headers: { "x-cutlane-container": container },
+  });
+  return { ...asset, name: file.name };
+}
 export const saveRepairPlate = (png: ArrayBuffer) => invoke<Asset>("save_repair_plate", png);
 export type WhisperStatus = { ready: boolean; modelBytes: number; downloadBytes: number };
 export const whisperStatus = () => invoke<WhisperStatus>("whisper_status");

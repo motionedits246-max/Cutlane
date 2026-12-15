@@ -1,3 +1,5 @@
+import type { Clip, Key } from "./model";
+
 export interface VideoMotionGraphicPreset {
   id: string;
   name: string;
@@ -70,6 +72,54 @@ export const VIDEO_MOTION_GRAPHICS: VideoMotionGraphicPreset[] = [
   { id: "vmg-tr-flash", name: "Whip Flash Card", category: "Transitions", text: "NEXT SCENE", accent: "#ffffff", bgColor: "#0e1013", fontSize: 68, animation: "zoom", durationSec: 1.2 },
   { id: "vmg-tr-glitch", name: "Chromatic Cut Title", category: "Transitions", text: "/// TRANSITION", accent: "#f43f5e", bgColor: "#0d0912", fontSize: 60, animation: "pop", durationSec: 1.5 },
 ];
+
+/** Convert catalog artwork to the same title properties preview and export use. */
+export function videoMotionGraphicClip(preset: VideoMotionGraphicPreset): Partial<Clip> {
+  const motionTime = Math.min(0.65, preset.durationSec * 0.35);
+  const y = preset.category === "Lower Thirds" ? 30 :
+    preset.category === "HUD & Tech" ? -27 :
+    preset.category === "Callouts" ? 20 : 0;
+  const textVisual: NonNullable<Clip["textVisual"]> = {
+    align: "center",
+    font: preset.category === "HUD & Tech" ? "mono" : preset.id === "vmg-title-editorial" ? "serif" : "sans",
+    autoFit: { width: preset.category === "Lower Thirds" ? 66 : 83, height: 19 },
+    ...(preset.bgColor !== "transparent" && (preset.category === "Transitions"
+      ? { plate: preset.bgColor } : { boxColor: preset.bgColor })),
+  };
+  const keys: Key[] = [];
+  let x = 0, opacity = 100, scale = 100;
+  switch (preset.animation) {
+    case "slide":
+      x = -28; opacity = 0;
+      keys.push({ at: motionTime, x: 0, opacity: 100 });
+      break;
+    case "pop":
+      scale = 55; opacity = 0;
+      keys.push({ at: motionTime * 0.63, scale: 111, opacity: 100 }, { at: motionTime, scale: 100 });
+      break;
+    case "fade":
+      opacity = 0;
+      keys.push({ at: motionTime, opacity: 100 });
+      break;
+    case "zoom":
+      scale = 150; opacity = 10;
+      keys.push({ at: motionTime, scale: 100, opacity: 100 });
+      break;
+    case "typewriter":
+      textVisual.reveal = "characters";
+      textVisual.revealTime = Math.min(preset.durationSec * 0.5, 1.35);
+      break;
+    case "wipe":
+      textVisual.mask = "right";
+      textVisual.revealTime = motionTime;
+      break;
+  }
+  return {
+    label: preset.name, text: preset.text, length: preset.durationSec, color: preset.accent,
+    fontSize: preset.fontSize / 10.8, x, y, opacity, scale, keys, interpolation: "smooth",
+    textBox: Boolean(textVisual.boxColor), textVisual,
+  };
+}
 
 export const PHOTO_MOTION_GRAPHICS: PhotoMotionGraphicPreset[] = [
   // Frames (6)

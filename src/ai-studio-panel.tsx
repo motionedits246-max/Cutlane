@@ -35,6 +35,7 @@ import {
 import { CUTLANE_AI_TOOLS, type AiToolExecutionLog } from "./ai-agent-tools";
 import { desktop } from "./desktop";
 import { LoadingBar } from "./loading-bar";
+import { Select } from "./select";
 import "./ai-studio.css";
 
 export interface AiChatTurn {
@@ -44,6 +45,7 @@ export interface AiChatTurn {
   source: string;
   steps: AiToolExecutionLog[];
   undoCount: number;
+  undoAvailable?: boolean;
   undone?: boolean;
   error?: string;
   createdAt: number;
@@ -140,7 +142,7 @@ export function AiSidebar({
   onRunPrompt: (prompt: string) => void;
   onStop: () => void;
   onNewChat: () => void;
-  onUndoTurn: (turnId: string, undoCount: number) => void;
+  onUndoTurn: (turnId: string) => void;
   onRetryLast: () => void;
 }) {
   const [view, setView] = useState<"chat" | "settings">("chat");
@@ -444,8 +446,9 @@ export function AiSidebar({
                           <button
                             type="button"
                             className="ai-undo-btn"
-                            disabled={busy || turn.undone}
-                            onClick={() => onUndoTurn(turn.id, turn.undoCount)}
+                            disabled={busy || turn.undone || !turn.undoAvailable}
+                            title={!turn.undone && !turn.undoAvailable ? "A newer or interleaved change prevents safely undoing this reply." : undefined}
+                            onClick={() => onUndoTurn(turn.id)}
                           >
                             <Undo2 size={12} /> {turn.undone ? "Undone" : "Undo"}
                           </button>
@@ -501,19 +504,19 @@ export function AiSidebar({
 
               <div className="ai-footer-bar">
                 {availableModels.length > 0 && providerHasKey ? (
-                  <select
+                  <Select
                     className="ai-model-mini-select"
                     aria-label="Active AI model"
                     value={activeProvider.model}
-                    onChange={(e) => updateProvider(activeProvider.id, { model: e.currentTarget.value })}
+                    onChange={(model) => updateProvider(activeProvider.id, { model })}
                   >
-                    {!activeProvider.model && <option value="">Choose model…</option>}
+                    {(!activeProvider.model || savedModelMissing) && <option value={activeProvider.model}>Choose model…</option>}
                     {availableModels.map((m) => (
                       <option key={m.id} value={m.id}>
                         {activeProvider.name} · {m.id}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 ) : (
                   <button
                     type="button"
@@ -553,12 +556,13 @@ export function AiSidebar({
           <div className={`ai-settings-body ai-view-pane${slideDir === "to-settings" ? " slide-in-right" : ""}`}>
             <div className="ai-setting-group">
               <label htmlFor="ai-provider-select">Provider</label>
-              <select
+              <Select
                 id="ai-provider-select"
                 className="ai-select"
+                aria-label="Provider"
                 value={config.activeProvider}
-                onChange={(e) => {
-                  const nextId = e.currentTarget.value as ByokProviderId;
+                onChange={(value) => {
+                  const nextId = value as ByokProviderId;
                   onChangeConfig({ ...config, activeProvider: nextId });
                 }}
               >
@@ -567,7 +571,7 @@ export function AiSidebar({
                     {config.providers[id].name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             {activeProvider.id !== "ollama" && (
@@ -753,18 +757,18 @@ export function AiSidebar({
                 <ChevronRight size={13} className="ai-chev" /> Coding agents (CLI / MCP)
               </summary>
               <div className="ai-details-body">
-                <select
+                <Select
                   className="ai-select"
                   aria-label="Coding agent"
                   value={selectedAgent}
-                  onChange={(e) => onChangeConfig({ ...config, activeAgent: e.currentTarget.value as CodingAgentId })}
+                  onChange={(value) => onChangeConfig({ ...config, activeAgent: value as CodingAgentId })}
                 >
                   {(Object.keys(config.agents) as CodingAgentId[]).map((id) => (
                     <option key={id} value={id}>
                       {config.agents[id].name}
                     </option>
                   ))}
-                </select>
+                </Select>
 
                 <label className="ai-switch-row compact">
                   <span>Enabled</span>
