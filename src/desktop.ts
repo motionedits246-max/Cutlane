@@ -47,6 +47,22 @@ export const downloadGoogleFont = (id: string) => invoke<ArrayBuffer>("google_fo
 export const visionModel = (id: "faces" | "point-mask" | "screens") => invoke<ArrayBuffer>("vision_model", { id });
 export const onnxVisionModel = async (id: "identity" | "plates" | "repair") =>
   convertFileSrc(await invoke<string>("onnx_vision_model", { id }));
+export async function saveGeneratedMedia(file: File): Promise<Asset> {
+  const extensionByType: Record<string, string> = {
+    "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp",
+    "video/webm": "webm", "video/mp4": "mp4", "audio/wav": "wav",
+  };
+  const container = extensionByType[file.type.split(";", 1)[0].trim().toLowerCase()];
+  if (!container) throw new Error("Unsupported generated media type.");
+  if (!file.size || file.size > 100 * 1024 * 1024) {
+    throw new Error("Generated media must be between one byte and 100 MB.");
+  }
+  const asset = await invoke<Asset>("save_generated_media", await file.arrayBuffer(), {
+    headers: { "x-cutlane-container": container },
+  });
+  return { ...asset, name: file.name };
+}
+export const saveAiBridgeScript = () => invoke<string | null>("save_ai_bridge_script");
 export const saveRepairPlate = (png: ArrayBuffer) => invoke<Asset>("save_repair_plate", png);
 export type WhisperStatus = { ready: boolean; modelBytes: number; downloadBytes: number };
 export const whisperStatus = () => invoke<WhisperStatus>("whisper_status");
@@ -177,9 +193,12 @@ export const watchImportErrors = (fn: (errors: string[]) => void) =>
 
 export const watchCloseRequest = (fn: (event: CloseRequestedEvent) => void) =>
   getCurrentWindow().onCloseRequested(fn);
-export const savePhoto = (png: ArrayBuffer, name: string) =>
-  invoke<string | null>("save_photo", png, {
-    headers: { "x-cutlane-photo": name.replace(/[^a-z0-9 -]/gi, "-").slice(0, 70) },
+export const savePhoto = (bytes: ArrayBuffer, name: string, ext: "png" | "jpg" | "webp" = "png") =>
+  invoke<string | null>("save_photo", bytes, {
+    headers: {
+      "x-cutlane-photo": name.replace(/[^a-z0-9 -]/gi, "-").slice(0, 70),
+      "x-cutlane-photo-ext": ext,
+    },
   });
 
 export type PhotoProjectSaveResult =
@@ -326,3 +345,35 @@ export const renameSavedProject = (path: string, name: string, revision?: string
   invoke<string>("rename_saved_project", { path, name, revision: revision ?? null });
 
 export const deleteSavedProject = (path: string) => invoke<void>("delete_saved_project", { path });
+
+export type SystemStats = {
+  cpuPercent: number;
+  ramPercent: number;
+  ramUsedMb: number;
+  ramTotalMb: number;
+  cores: number;
+};
+
+export const getSystemStats = () => invoke<SystemStats>("get_system_stats");
+
+export type AiHttpResponse = {
+  status: number;
+  ok: boolean;
+  body: string;
+};
+
+export const aiHttpGet = async (url: string, headers: Record<string, string>): Promise<AiHttpResponse> => {
+  const res = await invoke<{ status: number; body: string }>("ai_http_get", { url, headers });
+  return { status: res.status, ok: res.status >= 200 && res.status < 300, body: res.body };
+};
+
+export const aiHttpPost = async (url: string, headers: Record<string, string>, body: string, timeoutSeconds?: number): Promise<AiHttpResponse> => {
+  const res = await invoke<{ status: number; body: string }>("ai_http_post", { url, headers, body, timeoutSeconds });
+  return { status: res.status, ok: res.status >= 200 && res.status < 300, body: res.body };
+};
+
+export const setAiApiKey = (provider: string, apiKey: string) =>
+  invoke<void>("set_ai_api_key", { provider, apiKey });
+
+export const getAiApiKey = (provider: string) =>
+  invoke<string | null>("get_ai_api_key", { provider });

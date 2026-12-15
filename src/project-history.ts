@@ -1,6 +1,20 @@
 import type { Asset, Clip, Marker, Project, Sequence, Track } from "./model";
 
-export type HistoryState = { past: Project[]; current: Project; future: Project[] };
+export type HistoryState = { past: Project[]; current: Project; future: Project[]; undoneGroup?: string };
+
+// Only the exact live snapshots made by this editor session have an owner.
+// Loaded/restored projects and ordinary manual edits never inherit one.
+const editOwners = new WeakMap<Project, string>();
+
+export function sameProjectEdit(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || !a || typeof b !== "object" || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b) && a.length !== b.length) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && sameProjectEdit(left[key], right[key]));
+}
 
 type Snapshot = Omit<Project, "assets" | "clips" | "tracks" | "markers" | "sequences"> & {
   assets: number[];
@@ -23,9 +37,38 @@ export type SavedHistory = {
 
 export type ProjectDocument = { project: Project; history?: SavedHistory | null };
 
-export function recordEdit(history: HistoryState, update: (project: Project) => Project): HistoryState {
+export function recordEdit(history: HistoryState, update: (project: Project) => Project, owner?: string): HistoryState {
   const current = update(history.current);
-  return current === history.current ? history : { past: [...history.past, history.current], current, future: [] };
+  if (current === history.current) return history;
+  if (owner) editOwners.set(current, owner);
+  return { past: [...history.past, history.current], current, future: [] };
+}
+
+export function editGroupCount(history: HistoryState, owner: string): number {
+  return Number(editOwners.get(history.current) === owner) +
+    history.past.reduce((count, project) => count + Number(editOwners.get(project) === owner), 0);
+}
+
+function undoGroupBoundary(history: HistoryState, owner: string): number {
+  if (editOwners.get(history.current) !== owner) return -1;
+  let boundary = history.past.length - 1;
+  while (boundary >= 0 && editOwners.get(history.past[boundary]) === owner) boundary--;
+  // Never jump over an unrelated edit, even if a later step of this turn is on top.
+  if (boundary < 0 || history.past.slice(0, boundary).some((project) => editOwners.get(project) === owner)) return -1;
+  return boundary;
+}
+
+export function canUndoEditGroup(history: HistoryState, owner: string): boolean {
+  return undoGroupBoundary(history, owner) >= 0;
+}
+
+export function undoEditGroup(history: HistoryState, owner: string): HistoryState {
+  const index = undoGroupBoundary(history, owner);
+  if (index < 0) return history;
+  return {
+    past: history.past.slice(0, index), current: history.past[index],
+    future: [...history.past.slice(index + 1), history.current, ...history.future], undoneGroup: owner,
+  };
 }
 
 export function undoEdit(history: HistoryState): HistoryState {

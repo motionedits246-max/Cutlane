@@ -665,6 +665,101 @@ fn generated_media(app: &AppHandle, filename: &str) -> Result<PathBuf> {
     Ok(folder.join(filename))
 }
 
+/// Preserve generated assets in application data, not the evictable media cache.
+#[tauri::command]
+pub async fn save_generated_media(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Asset> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Could not read generated media.".into());
+    };
+    if bytes.is_empty() || bytes.len() > 100 * 1024 * 1024 {
+        return Err("Generated media must be between one byte and 100 MB.".into());
+    }
+    let container = request.headers().get("x-cutlane-container").and_then(|value| value.to_str().ok());
+    let (extension, expected) = generated_media_container(container, bytes)?;
+    let bytes = bytes.clone();
+    worker(move || {
+        let id = uuid::Uuid::new_v4().to_string();
+        let path = generated_media(&app, &format!("{id}.{extension}"))?;
+        let result = (|| {
+            let tools = ffmpeg(&app);
+            if expected == "video" {
+                let mut source = tempfile::NamedTempFile::new().map_err(str_error)?;
+                source.write_all(&bytes).map_err(str_error)?;
+                source.flush().map_err(str_error)?;
+                // MediaRecorder can omit container duration. Stream-copying rebuilds
+                // that metadata without re-encoding frames or changing the codec.
+                tools.remux_capture(source.path(), &path, false)?;
+            } else {
+                fs::write(&path, &bytes).map_err(str_error)?;
+            }
+            let asset = tools.probe(&path, id, &cache(&app)?)?;
+            let readable_stream = if expected == "audio" {
+                asset.audio && asset.audio_codec.as_deref() == Some("pcm_s16le")
+                    && asset.channels == Some(2) && asset.duration <= 12.01
+            } else {
+                asset.width > 0 && asset.height > 0 && asset.poster.is_some()
+            };
+            if asset.kind != expected || !readable_stream || !asset.duration.is_finite() || asset.duration <= 0.0 {
+                return Err("Generated media did not contain a readable stream of the expected kind.".into());
+            }
+            allow(&app, &path)?;
+            allow_asset(&app, &asset);
+            Ok(asset)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(path);
+        }
+        result
+    }).await
+}
+
+fn generated_media_container(container: Option<&str>, bytes: &[u8]) -> Result<(&'static str, &'static str)> {
+    match container {
+        Some("png") if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(("png", "image")),
+        Some("jpg") if bytes.starts_with(b"\xff\xd8\xff") => Ok(("jpg", "image")),
+        Some("webp") if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => Ok(("webp", "image")),
+        Some("webm") if bytes.starts_with(b"\x1a\x45\xdf\xa3") => Ok(("webm", "video")),
+        Some("mp4") if bytes.get(4..8) == Some(b"ftyp") => Ok(("mp4", "video")),
+        Some("wav") if valid_generated_wav(bytes) => Ok(("wav", "audio")),
+        _ => Err("Unsupported or invalid generated media container.".into()),
+    }
+}
+
+fn valid_generated_wav(bytes: &[u8]) -> bool {
+    // The synthesis engine emits one short 48 kHz, stereo, PCM16 RIFF chunk.
+    // No extra chunks, path/URL references, or alternate media types are allowed.
+    if bytes.len() < 44 || bytes.len() > 44 + 48_000 * 4 * 12 || bytes.len() % 4 != 0 {
+        return false;
+    }
+    let u32_at = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+    bytes.starts_with(b"RIFF") && &bytes[8..16] == b"WAVEfmt "
+        && u32_at(4) == bytes.len() - 8 && u32_at(16) == 16
+        && &bytes[20..24] == b"\x01\0\x02\0"
+        && u32_at(24) == 48_000 && u32_at(28) == 192_000
+        && &bytes[32..40] == b"\x04\0\x10\0data"
+        && u32_at(40) == bytes.len() - 44 && bytes.len() >= 44 + 4
+}
+
+#[cfg(test)]
+mod generated_media_tests {
+    use super::generated_media_container;
+
+    #[test]
+    fn detected_container_must_match_allowed_type_and_signature() {
+        assert_eq!(generated_media_container(Some("png"), b"\x89PNG\r\n\x1a\n"), Ok(("png", "image")));
+        assert_eq!(generated_media_container(Some("webm"), b"\x1a\x45\xdf\xa3"), Ok(("webm", "video")));
+        assert_eq!(generated_media_container(Some("mp4"), b"\x00\x00\x00\x18ftypisom"), Ok(("mp4", "video")));
+        assert!(generated_media_container(Some("png"), b"<b>not a PNG</b>").is_err());
+        assert!(generated_media_container(Some("mp4"), b"\x1a\x45\xdf\xa3").is_err());
+        assert!(generated_media_container(Some("../../outside"), b"\x1a\x45\xdf\xa3").is_err());
+        let mut wav = *b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\x80\xbb\0\0\0\xee\x02\0\x04\0\x10\0data\x04\0\0\0\0\0\0\0";
+        assert_eq!(generated_media_container(Some("wav"), &wav), Ok(("wav", "audio")));
+        wav[40] = 127;
+        assert!(generated_media_container(Some("wav"), &wav).is_err());
+        assert!(generated_media_container(Some("wav"), b"RIFF\0\0\0\0WAVE").is_err());
+    }
+}
+
 #[tauri::command]
 pub async fn save_repair_plate(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Asset> {
     let tauri::ipc::InvokeBody::Raw(png) = request.body() else { return Err("Could not read the repair image.".into()); };
@@ -1889,6 +1984,37 @@ pub async fn collect_project(project: Project, history: Option<SavedHistory>) ->
 }
 
 #[tauri::command]
+pub async fn save_ai_bridge_script() -> Result<Option<PathBuf>> {
+    const BRIDGE: &[u8] = include_bytes!("../../scripts/cutlane-ai-cli.mjs");
+    worker(move || {
+        let Some(output) = FileDialog::new()
+            .add_filter("Node.js module", &["mjs"])
+            .set_file_name("cutlane-ai-cli.mjs")
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        let output = match output.extension().and_then(|extension| extension.to_str()) {
+            Some(extension) if extension.eq_ignore_ascii_case("mjs") => output,
+            None => {
+                let with_extension = output.with_extension("mjs");
+                if with_extension.exists() {
+                    return Err("That .mjs file exists. Select it by its full name to replace it.".into());
+                }
+                with_extension
+            }
+            _ => return Err("Choose a filename ending in .mjs.".into()),
+        };
+        let parent = output.parent().ok_or("Invalid bridge script path.")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
+        temp.write_all(BRIDGE).map_err(str_error)?;
+        temp.as_file().sync_all().map_err(str_error)?;
+        temp.persist(&output).map_err(str_error)?;
+        Ok(Some(output))
+    }).await
+}
+
+#[tauri::command]
 pub async fn save_subtitles(name: String, format: String, text: String) -> Result<Option<PathBuf>> {
     let label = match format.as_str() {
         "srt" => "SubRip subtitles",
@@ -2740,33 +2866,56 @@ pub fn cancel_job(jobs: State<'_, EditorJobs>, id: String) -> Result<()> {
 
 #[tauri::command]
 pub async fn save_photo(request: tauri::ipc::Request<'_>) -> Result<Option<PathBuf>> {
-    let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("Could not read the rendered photo.".into());
     };
-    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err("The rendered photo is not a PNG.".into());
-    }
+    let ext = request
+        .headers()
+        .get("x-cutlane-photo-ext")
+        .and_then(|value| value.to_str().ok())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_else(|| "png".into());
+    let (filter_label, extensions, default_ext): (&str, &[&str], &str) = match ext.as_str() {
+        "jpg" | "jpeg" => {
+            if !bytes.starts_with(b"\xff\xd8\xff") {
+                return Err("The rendered photo is not a JPEG.".into());
+            }
+            ("JPEG image", &["jpg", "jpeg"], "jpg")
+        }
+        "webp" => {
+            if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+                return Err("The rendered photo is not a WebP image.".into());
+            }
+            ("WebP image", &["webp"], "webp")
+        }
+        _ => {
+            if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                return Err("The rendered photo is not a PNG.".into());
+            }
+            ("PNG image", &["png"], "png")
+        }
+    };
     let name = request
         .headers()
         .get("x-cutlane-photo")
         .and_then(|value| value.to_str().ok())
         .map(safe_name)
         .unwrap_or_else(|| "Cutlane".into());
-    let png = png.clone();
+    let bytes = bytes.clone();
     worker(move || {
         let Some(mut output) = FileDialog::new()
-            .add_filter("PNG image", &["png"])
-            .set_file_name(format!("{name}.png"))
+            .add_filter(filter_label, extensions)
+            .set_file_name(format!("{name}.{default_ext}"))
             .save_file()
         else {
             return Ok(None);
         };
         if output.extension().is_none() {
-            output.set_extension("png");
+            output.set_extension(default_ext);
         }
         let parent = output.parent().ok_or("Invalid photo path.")?;
         let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
-        temp.write_all(&png).map_err(str_error)?;
+        temp.write_all(&bytes).map_err(str_error)?;
         temp.as_file().sync_all().map_err(str_error)?;
         temp.persist(&output).map_err(str_error)?;
         Ok(Some(output))
@@ -2856,6 +3005,381 @@ pub async fn open_photo_project() -> Result<PhotoProjectOpenResult> {
         })
     })
     .await
+}
+
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemStats {
+    pub cpu_percent: f32,
+    pub ram_percent: f32,
+    pub ram_used_mb: u64,
+    pub ram_total_mb: u64,
+    pub cores: usize,
+}
+
+#[cfg(windows)]
+static PREV_CPU_TIMES: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+
+#[cfg(windows)]
+#[repr(C)]
+struct WinMemoryStatusEx {
+    dw_length: u32,
+    dw_memory_load: u32,
+    ull_total_phys: u64,
+    ull_avail_phys: u64,
+    ull_total_page_file: u64,
+    ull_avail_page_file: u64,
+    ull_total_virtual: u64,
+    ull_avail_virtual: u64,
+    ull_avail_extended_virtual: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct WinFileTime {
+    dw_low_date_time: u32,
+    dw_high_date_time: u32,
+}
+
+#[cfg(windows)]
+impl WinFileTime {
+    fn to_u64(self) -> u64 {
+        ((self.dw_high_date_time as u64) << 32) | (self.dw_low_date_time as u64)
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GlobalMemoryStatusEx(lp_buffer: *mut WinMemoryStatusEx) -> i32;
+    fn GetSystemTimes(
+        lp_idle_time: *mut WinFileTime,
+        lp_kernel_time: *mut WinFileTime,
+        lp_user_time: *mut WinFileTime,
+    ) -> i32;
+}
+
+#[tauri::command]
+pub fn get_system_stats() -> SystemStats {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+
+    #[cfg(windows)]
+    {
+        let mut mem = WinMemoryStatusEx {
+            dw_length: std::mem::size_of::<WinMemoryStatusEx>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_extended_virtual: 0,
+        };
+        let (ram_percent, ram_used_mb, ram_total_mb) = unsafe {
+            if GlobalMemoryStatusEx(&mut mem) != 0 && mem.ull_total_phys > 0 {
+                let total_mb = mem.ull_total_phys / (1024 * 1024);
+                let avail_mb = mem.ull_avail_phys / (1024 * 1024);
+                let used_mb = total_mb.saturating_sub(avail_mb);
+                let pct = ((used_mb as f64 / total_mb as f64) * 100.0).clamp(0.0, 100.0) as f32;
+                (pct, used_mb, total_mb)
+            } else {
+                (0.0, 0, 0)
+            }
+        };
+
+        let mut idle_ft = WinFileTime::default();
+        let mut kernel_ft = WinFileTime::default();
+        let mut user_ft = WinFileTime::default();
+        let cpu_percent = unsafe {
+            if GetSystemTimes(&mut idle_ft, &mut kernel_ft, &mut user_ft) != 0 {
+                let idle = idle_ft.to_u64();
+                let total = kernel_ft.to_u64().saturating_add(user_ft.to_u64());
+                if let Ok(mut guard) = PREV_CPU_TIMES.lock() {
+                    let result = if let Some((prev_idle, prev_total)) = *guard {
+                        let d_idle = idle.saturating_sub(prev_idle);
+                        let d_total = total.saturating_sub(prev_total);
+                        if d_total > 0 {
+                            let busy = d_total.saturating_sub(d_idle);
+                            ((busy as f64 / d_total as f64) * 100.0).clamp(0.0, 100.0) as f32
+                        } else {
+                            0.0
+                        }
+                    } else {
+                        0.0
+                    };
+                    *guard = Some((idle, total));
+                    result
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            }
+        };
+
+        SystemStats {
+            cpu_percent: cpu_percent.round(),
+            ram_percent: ram_percent.round(),
+            ram_used_mb,
+            ram_total_mb,
+            cores,
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        SystemStats {
+            cpu_percent: 0.0,
+            ram_percent: 0.0,
+            ram_used_mb: 0,
+            ram_total_mb: 0,
+            cores,
+        }
+    }
+}
+
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiHttpResponse {
+    pub status: u16,
+    pub body: String,
+}
+
+fn validate_ai_url(url: &str) -> Result<()> {
+    let parsed = reqwest::Url::parse(url.trim())
+        .map_err(|_| "Invalid AI provider URL.".to_string())?;
+    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some() {
+        return Err("AI provider URLs must not include credentials or fragments.".into());
+    }
+    match (parsed.scheme(), parsed.host_str()) {
+        ("https", Some(_)) | ("http", Some("localhost" | "127.0.0.1" | "[::1]")) => Ok(()),
+        _ => Err("Use HTTPS for remote providers. HTTP is only allowed for localhost.".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn ai_http_get(
+    url: String,
+    headers: HashMap<String, String>,
+) -> Result<AiHttpResponse> {
+    validate_ai_url(&url)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
+        let mut req = client.get(&url);
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let resp = req.send().map_err(|e| format!("Network request failed: {}", e.without_url()))?;
+        let status = resp.status().as_u16();
+        let text = resp
+            .text()
+            .map_err(|e| format!("Failed reading response body: {}", e.without_url()))?;
+        Ok(AiHttpResponse { status, body: text })
+    })
+    .await
+    .map_err(|e| format!("AI HTTP task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn ai_http_post(
+    url: String,
+    headers: HashMap<String, String>,
+    body: String,
+    timeout_seconds: Option<u64>,
+) -> Result<AiHttpResponse> {
+    validate_ai_url(&url)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(timeout_seconds.unwrap_or(45).clamp(1, 120)))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
+        let mut req = client.post(&url).body(body);
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let resp = req.send().map_err(|e| format!("Network request failed: {}", e.without_url()))?;
+        let status = resp.status().as_u16();
+        use std::io::Read;
+        // Keep enough room for one base64 image plus metadata, without buffering unbounded bodies.
+        const MAX_AI_RESPONSE_BYTES: usize = 25 * 1024 * 1024;
+        let mut bytes = Vec::new();
+        resp.take(MAX_AI_RESPONSE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Failed reading the AI provider response.".to_string())?;
+        if bytes.len() > MAX_AI_RESPONSE_BYTES {
+            return Err("The AI provider response was too large.".into());
+        }
+        let body = String::from_utf8(bytes).map_err(|_| "The AI provider did not return UTF-8 JSON.".to_string())?;
+        Ok(AiHttpResponse { status, body })
+    })
+    .await
+    .map_err(|e| format!("AI HTTP task failed: {e}"))?
+}
+
+fn sanitize_provider_id(provider: &str) -> Result<String> {
+    let cleaned: String = provider
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if cleaned.is_empty() || cleaned.len() > 48 {
+        return Err("Invalid AI provider identifier.".into());
+    }
+    Ok(cleaned)
+}
+
+#[cfg(windows)]
+mod win_cred {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    const CRED_TYPE_GENERIC: u32 = 1;
+    const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
+
+    #[repr(C)]
+    struct CredentialW {
+        flags: u32,
+        type_: u32,
+        target_name: *mut u16,
+        comment: *mut u16,
+        last_written: [u32; 2],
+        credential_blob_size: u32,
+        credential_blob: *mut u8,
+        persist: u32,
+        attribute_count: u32,
+        attributes: *mut std::ffi::c_void,
+        target_alias: *mut u16,
+        user_name: *mut u16,
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn CredWriteW(credential: *const CredentialW, flags: u32) -> i32;
+        fn CredReadW(
+            target_name: *const u16,
+            type_: u32,
+            flags: u32,
+            credential: *mut *mut CredentialW,
+        ) -> i32;
+        fn CredDeleteW(target_name: *const u16, type_: u32, flags: u32) -> i32;
+        fn CredFree(buffer: *mut std::ffi::c_void);
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn write_secret(target: &str, secret: &str) -> std::result::Result<(), String> {
+        let mut target_w = to_wide(target);
+        let mut user_w = to_wide("Cutlane");
+        let mut blob = secret.as_bytes().to_vec();
+        let cred = CredentialW {
+            flags: 0,
+            type_: CRED_TYPE_GENERIC,
+            target_name: target_w.as_mut_ptr(),
+            comment: ptr::null_mut(),
+            last_written: [0, 0],
+            credential_blob_size: blob.len() as u32,
+            credential_blob: blob.as_mut_ptr(),
+            persist: CRED_PERSIST_LOCAL_MACHINE,
+            attribute_count: 0,
+            attributes: ptr::null_mut(),
+            target_alias: ptr::null_mut(),
+            user_name: user_w.as_mut_ptr(),
+        };
+        let ok = unsafe { CredWriteW(&cred, 0) };
+        if ok == 0 {
+            Err("Could not save API key to Windows Credential Manager.".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn read_secret(target: &str) -> std::result::Result<Option<String>, String> {
+        let target_w = to_wide(target);
+        let mut ptr_cred: *mut CredentialW = ptr::null_mut();
+        let ok = unsafe { CredReadW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0, &mut ptr_cred) };
+        if ok == 0 || ptr_cred.is_null() {
+            return Ok(None);
+        }
+        let result = unsafe {
+            let cred = &*ptr_cred;
+            if cred.credential_blob.is_null() || cred.credential_blob_size == 0 {
+                None
+            } else {
+                let slice = std::slice::from_raw_parts(
+                    cred.credential_blob,
+                    cred.credential_blob_size as usize,
+                );
+                String::from_utf8(slice.to_vec()).ok()
+            }
+        };
+        unsafe { CredFree(ptr_cred as *mut std::ffi::c_void) };
+        Ok(result)
+    }
+
+    pub fn delete_secret(target: &str) -> std::result::Result<(), String> {
+        let target_w = to_wide(target);
+        unsafe {
+            let _ = CredDeleteW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+static FALLBACK_AI_KEYS: std::sync::OnceLock<Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+
+#[tauri::command]
+pub fn set_ai_api_key(provider: String, api_key: String) -> Result<()> {
+    let clean = sanitize_provider_id(&provider)?;
+    let target = format!("Cutlane:ai:{clean}");
+    #[cfg(windows)]
+    {
+        if api_key.trim().is_empty() {
+            win_cred::delete_secret(&target)
+        } else {
+            win_cred::write_secret(&target, api_key.trim())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let map = FALLBACK_AI_KEYS.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut guard) = map.lock() {
+            if api_key.trim().is_empty() {
+                guard.remove(&target);
+            } else {
+                guard.insert(target, api_key.trim().to_string());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn get_ai_api_key(provider: String) -> Result<Option<String>> {
+    let clean = sanitize_provider_id(&provider)?;
+    let target = format!("Cutlane:ai:{clean}");
+    #[cfg(windows)]
+    {
+        win_cred::read_secret(&target)
+    }
+    #[cfg(not(windows))]
+    {
+        let map = FALLBACK_AI_KEYS.get_or_init(|| Mutex::new(HashMap::new()));
+        Ok(map.lock().ok().and_then(|g| g.get(&target).cloned()))
+    }
 }
 
 

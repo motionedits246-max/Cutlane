@@ -25,6 +25,7 @@ export function Select({
   disabled,
   onOptionContext,
   id: buttonId,
+  className,
   compactLabel,
   title: buttonTitle,
   "aria-label": label,
@@ -36,6 +37,7 @@ export function Select({
   disabled?: boolean;
   onOptionContext?: (value: string) => void;
   id?: string;
+  className?: string;
   compactLabel?: ReactNode;
   title?: string;
   "aria-label"?: string;
@@ -189,7 +191,7 @@ export function Select({
       <button
         id={buttonId}
         type="button"
-        className={`select-trigger${compactLabel ? " is-compact" : ""}`}
+        className={`select-trigger${compactLabel ? " is-compact" : ""}${className ? ` ${className}` : ""}`}
         ref={trigger}
         role="combobox"
         disabled={disabled}

@@ -1,3 +1,17 @@
+import {
+  anchorOffsets,
+  applySharpenAndDenoise,
+  buildCurveLut,
+  buildLevelsLut,
+  defaultCurvePoints,
+  defaultLevels,
+  type Anchor9,
+  type CurvePoint,
+  type FreeCropRect,
+  type GradientSpec,
+  type LevelsConfig,
+  type PhotoGuide,
+} from "./photo-advanced-engine";
 export type BlendMode =
   | "source-over"
   | "multiply"
@@ -41,6 +55,10 @@ export type PhotoAdjustments = {
   blur: number;
   grayscale: boolean;
   invert: boolean;
+  sharpen?: number;
+  denoise?: number;
+  levels?: LevelsConfig;
+  curves?: CurvePoint[];
 };
 
 export const neutralAdjustments: PhotoAdjustments = {
@@ -61,6 +79,10 @@ export const neutralAdjustments: PhotoAdjustments = {
   blur: 0,
   grayscale: false,
   invert: false,
+  sharpen: 0,
+  denoise: 0,
+  levels: { ...defaultLevels },
+  curves: defaultCurvePoints.map((p) => ({ ...p })),
 };
 
 export type PhotoPreset = {
@@ -109,6 +131,9 @@ export type PhotoTransform = {
   flipX: boolean;
   flipY: boolean;
   ratio: number;
+  freeCrop?: FreeCropRect | null;
+  perspectiveX?: number;
+  perspectiveY?: number;
 };
 
 export const neutralTransform: PhotoTransform = {
@@ -117,6 +142,9 @@ export const neutralTransform: PhotoTransform = {
   flipX: false,
   flipY: false,
   ratio: 0,
+  freeCrop: null,
+  perspectiveX: 0,
+  perspectiveY: 0,
 };
 
 export type BrushPoint = { x: number; y: number };
@@ -139,6 +167,8 @@ export type TextLayerData = {
   color: string;
   align: CanvasTextAlign;
   shadow: boolean;
+  shadowColor?: string;
+  shadowBlur?: number;
 };
 
 export type ShapeVariant = "rect" | "ellipse" | "rounded" | "line";
@@ -154,7 +184,7 @@ export type ShapeLayerData = {
   radius: number;
 };
 
-export type LayerKind = "background" | "paint" | "text" | "shape" | "image";
+export type LayerKind = "background" | "paint" | "text" | "shape" | "image" | "group" | "gradient";
 
 export type PhotoLayer = {
   id: string;
@@ -172,6 +202,11 @@ export type PhotoLayer = {
   text?: TextLayerData;
   shape?: ShapeLayerData;
   image?: { element: HTMLImageElement; name: string; source?: PhotoImageSource };
+  gradient?: GradientSpec;
+  groupId?: string;
+  collapsed?: boolean;
+  maskDataUrl?: string;
+  maskEnabled?: boolean;
 };
 
 export type PhotoImageSource = {
@@ -190,6 +225,8 @@ export type PhotoDocument = {
   transform: PhotoTransform;
   layers: PhotoLayer[];
   activeLayerId: string;
+  backgroundColor?: string | null;
+  guides?: PhotoGuide[];
 };
 
 export type HistoryEntry = {
@@ -464,8 +501,12 @@ export function removeLayer(doc: PhotoDocument, layerId: string): PhotoDocument 
 
 export function photoDimensions(doc: Pick<PhotoDocument, "width" | "height" | "transform">) {
   const quarterTurn = Math.abs(doc.transform.turns % 2) === 1;
-  const width = quarterTurn ? doc.height : doc.width;
-  const height = quarterTurn ? doc.width : doc.height;
+  let width = quarterTurn ? doc.height : doc.width;
+  let height = quarterTurn ? doc.width : doc.height;
+  if (doc.transform.freeCrop) {
+    width = Math.max(1, Math.round(width * clampNum(doc.transform.freeCrop.w, 0.05, 1)));
+    height = Math.max(1, Math.round(height * clampNum(doc.transform.freeCrop.h, 0.05, 1)));
+  }
   const ratio = doc.transform.ratio;
   return {
     width: ratio ? Math.max(1, Math.min(width, Math.round(height * ratio))) : width,
@@ -473,6 +514,13 @@ export function photoDimensions(doc: Pick<PhotoDocument, "width" | "height" | "t
   };
 }
 
+function hasNonDefaultLevels(levels?: LevelsConfig) {
+  return Boolean(levels && (levels.black !== 0 || levels.white !== 255 || Math.abs(levels.gamma - 1) > 0.01));
+}
+function hasNonDefaultCurves(curves?: CurvePoint[]) {
+  if (!curves || curves.length < 2) return false;
+  return curves.some((p) => Math.abs(p.x - p.y) > 0.5);
+}
 function hasPixelAdjustments(adj: PhotoAdjustments) {
   return (
     adj.highlights !== 0 ||
@@ -483,7 +531,11 @@ function hasPixelAdjustments(adj: PhotoAdjustments) {
     adj.tint !== 0 ||
     adj.vibrance !== 0 ||
     adj.clarity !== 0 ||
-    adj.grain > 0
+    adj.grain > 0 ||
+    (adj.sharpen ?? 0) > 0 ||
+    (adj.denoise ?? 0) > 0 ||
+    hasNonDefaultLevels(adj.levels) ||
+    hasNonDefaultCurves(adj.curves)
   );
 }
 
@@ -549,6 +601,24 @@ function applyPixelAdjustments(ctx: CanvasRenderingContext2D, width: number, hei
     data[i] = clampNum(r, 0, 255);
     data[i + 1] = clampNum(g, 0, 255);
     data[i + 2] = clampNum(b, 0, 255);
+  }
+  const useLevels = hasNonDefaultLevels(adj.levels);
+  const useCurves = hasNonDefaultCurves(adj.curves);
+  if (useLevels || useCurves) {
+    const levelsLut = useLevels && adj.levels ? buildLevelsLut(adj.levels) : null;
+    const curvesLut = useCurves && adj.curves ? buildCurveLut(adj.curves) : null;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) continue;
+      for (let c = 0; c < 3; c++) {
+        let v = data[i + c];
+        if (levelsLut) v = levelsLut[v];
+        if (curvesLut) v = curvesLut[v];
+        data[i + c] = v;
+      }
+    }
+  }
+  if ((adj.sharpen ?? 0) > 0 || (adj.denoise ?? 0) > 0) {
+    applySharpenAndDenoise(data, width, height, adj.sharpen ?? 0, adj.denoise ?? 0);
   }
   ctx.putImageData(frame, 0, 0);
 }
@@ -680,6 +750,10 @@ export function renderPhotoDocument(
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("A 2D canvas could not be opened.");
   ctx.clearRect(0, 0, outW, outH);
+  if (doc.backgroundColor) {
+    ctx.fillStyle = doc.backgroundColor;
+    ctx.fillRect(0, 0, outW, outH);
+  }
 
   const adj = effDoc.adjustments;
   const cssFilters = [
@@ -740,7 +814,41 @@ export function renderPhotoDocument(
       continue;
     }
 
-    if (layer.kind === "paint") {
+    if (layer.kind === "group") {
+      ctx.restore();
+      continue;
+    }
+    if (layer.groupId) {
+      const parentGroup = doc.layers.find((g) => g.id === layer.groupId && g.kind === "group");
+      if (parentGroup) {
+        if (!parentGroup.visible) {
+          ctx.restore();
+          continue;
+        }
+        ctx.globalAlpha *= clampNum(parentGroup.opacity, 0, 100) / 100;
+      }
+    }
+    if (layer.kind === "gradient" && layer.gradient) {
+      const g = layer.gradient;
+      const grad =
+        g.kind === "radial"
+          ? ctx.createRadialGradient(
+              g.x0 * outW,
+              g.y0 * outH,
+              0,
+              g.x0 * outW,
+              g.y0 * outH,
+              Math.max(10, Math.hypot((g.x1 - g.x0) * outW, (g.y1 - g.y0) * outH)),
+            )
+          : ctx.createLinearGradient(g.x0 * outW, g.y0 * outH, g.x1 * outW, g.y1 * outH);
+      grad.addColorStop(0, g.startColor);
+      grad.addColorStop(1, g.endTransparent ? "rgba(0,0,0,0)" : g.endColor);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.restore();
+      continue;
+    }
+        if (layer.kind === "paint") {
       const strokes =
         activeStroke && activeStroke.layerId === layer.id
           ? [...(layer.strokes ?? []), activeStroke.stroke]
@@ -815,8 +923,185 @@ export function samplePixelHex(canvas: HTMLCanvasElement, normX: number, normY: 
   return `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
 }
 
+export function createCustomDocument(
+  width: number,
+  height: number,
+  name = "Untitled canvas",
+  backgroundColor: string | null = null,
+): PhotoDocument {
+  const doc = createBlankDocument(
+    clampNum(Math.round(width), 16, 8192),
+    clampNum(Math.round(height), 16, 8192),
+    name,
+  );
+  return { ...doc, backgroundColor, guides: [] };
+}
+
+export function createGroupLayer(name = "Group"): PhotoLayer {
+  return {
+    id: photoUid("grp"),
+    name,
+    kind: "group",
+    visible: true,
+    locked: false,
+    opacity: 100,
+    blendMode: "source-over",
+    x: 0,
+    y: 0,
+    scale: 1,
+    rotation: 0,
+    collapsed: false,
+  };
+}
+
+export function createGradientLayer(gradient: GradientSpec, name = "Gradient"): PhotoLayer {
+  return {
+    id: photoUid("grad"),
+    name,
+    kind: "gradient",
+    visible: true,
+    locked: false,
+    opacity: 100,
+    blendMode: "source-over",
+    x: 0,
+    y: 0,
+    scale: 1,
+    rotation: 0,
+    gradient,
+  };
+}
+
+export function moveLayerToIndex(doc: PhotoDocument, fromIndex: number, toIndex: number): PhotoDocument {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= doc.layers.length ||
+    toIndex >= doc.layers.length
+  ) {
+    return doc;
+  }
+  const layers = [...doc.layers];
+  const [moved] = layers.splice(fromIndex, 1);
+  layers.splice(toIndex, 0, moved);
+  return { ...doc, layers };
+}
+
+export function toggleGroupCollapsed(doc: PhotoDocument, groupId: string): PhotoDocument {
+  return {
+    ...doc,
+    layers: doc.layers.map((l) => (l.id === groupId && l.kind === "group" ? { ...l, collapsed: !l.collapsed } : l)),
+  };
+}
+
+export function assignLayerToGroup(doc: PhotoDocument, layerId: string, groupId?: string): PhotoDocument {
+  return {
+    ...doc,
+    layers: doc.layers.map((l) => (l.id === layerId && l.kind !== "group" ? { ...l, groupId } : l)),
+  };
+}
+
+export function mergeLayerDownDoc(
+  doc: PhotoDocument,
+  layerId: string,
+  mergedImage: HTMLImageElement,
+  mergedSource?: PhotoImageSource,
+): PhotoDocument {
+  const idx = doc.layers.findIndex((l) => l.id === layerId);
+  if (idx <= 0) return doc;
+  const below = doc.layers[idx - 1];
+  const mergedLayer: PhotoLayer = {
+    ...below,
+    id: photoUid("mrg"),
+    name: `${below.name} (Merged)`,
+    kind: "image",
+    opacity: 100,
+    blendMode: "source-over",
+    x: 0,
+    y: 0,
+    scale: 1,
+    rotation: 0,
+    strokes: undefined,
+    text: undefined,
+    shape: undefined,
+    gradient: undefined,
+    image: { element: mergedImage, name: `${below.name}.png`, source: mergedSource },
+  };
+  const layers = [...doc.layers];
+  layers.splice(idx - 1, 2, mergedLayer);
+  return { ...doc, layers, activeLayerId: mergedLayer.id };
+}
+
+export function flattenPhotoDocument(
+  doc: PhotoDocument,
+  flattenedImage: HTMLImageElement,
+  flattenedSource?: PhotoImageSource,
+): PhotoDocument {
+  const bgId = photoUid("bg");
+  return {
+    ...doc,
+    baseImage: flattenedImage,
+    baseImageSource: flattenedSource,
+    adjustments: { ...neutralAdjustments },
+    transform: { ...neutralTransform },
+    layers: [
+      {
+        id: bgId,
+        name: "Flattened",
+        kind: "background",
+        visible: true,
+        locked: false,
+        opacity: 100,
+        blendMode: "source-over",
+        x: 0,
+        y: 0,
+        scale: 1,
+        rotation: 0,
+      },
+    ],
+    activeLayerId: bgId,
+  };
+}
+
+export function resizeDocumentDimensions(
+  doc: PhotoDocument,
+  newWidth: number,
+  newHeight: number,
+): PhotoDocument {
+  return {
+    ...doc,
+    width: clampNum(Math.round(newWidth), 16, 8192),
+    height: clampNum(Math.round(newHeight), 16, 8192),
+  };
+}
+
+export function resizeCanvasWithAnchor(
+  doc: PhotoDocument,
+  newWidth: number,
+  newHeight: number,
+  anchor: Anchor9,
+  backgroundColor: string | null = doc.backgroundColor ?? null,
+): PhotoDocument {
+  const w = clampNum(Math.round(newWidth), 16, 8192);
+  const h = clampNum(Math.round(newHeight), 16, 8192);
+  const { dx, dy } = anchorOffsets(doc.width, doc.height, w, h, anchor);
+  const normDx = dx / w;
+  const normDy = dy / h;
+  return {
+    ...doc,
+    width: w,
+    height: h,
+    backgroundColor,
+    layers: doc.layers.map((l) => ({
+      ...l,
+      x: l.x + normDx,
+      y: l.y + normDy,
+    })),
+  };
+}
+
 export const PHOTO_PROJECT_FORMAT = "cutlane-photo";
-export const PHOTO_PROJECT_VERSION = 1;
+export const PHOTO_PROJECT_VERSION = 2;
 export const PHOTO_PROJECT_EXTENSION = ".clphoto";
 
 export type PhotoProjectAsset = {
@@ -839,6 +1124,8 @@ export type PhotoProjectFile = {
   transform: PhotoTransform;
   layers: SerializedPhotoLayer[];
   activeLayerId: string;
+  backgroundColor?: string | null;
+  guides?: PhotoGuide[];
   assets: Record<string, PhotoProjectAsset>;
 };
 
@@ -918,6 +1205,13 @@ export function serializePhotoProject(doc: PhotoDocument): string {
     }
     if (layer.text) base.text = { ...layer.text };
     if (layer.shape) base.shape = { ...layer.shape };
+    if (layer.kind === "gradient" && layer.gradient) {
+      base.gradient = { ...layer.gradient };
+    }
+    if (layer.groupId) base.groupId = layer.groupId;
+    if (layer.collapsed !== undefined) base.collapsed = layer.collapsed;
+    if (layer.maskDataUrl) base.maskDataUrl = layer.maskDataUrl;
+    if (layer.maskEnabled !== undefined) base.maskEnabled = layer.maskEnabled;
     if (layer.kind === "image" && layer.image) {
       const assetId = registerAsset(layer.image.source, `layer "${layer.name}"`);
       base.image = { name: layer.image.name, assetId };
@@ -936,6 +1230,8 @@ export function serializePhotoProject(doc: PhotoDocument): string {
     transform: { ...doc.transform },
     layers,
     activeLayerId: doc.activeLayerId,
+    backgroundColor: doc.backgroundColor ?? null,
+    guides: doc.guides ? doc.guides.map((g) => ({ ...g })) : [],
     assets,
   };
 
@@ -943,7 +1239,7 @@ export function serializePhotoProject(doc: PhotoDocument): string {
 }
 
 const validBlendModes = new Set<string>(Object.keys(blendModeLabels));
-const validLayerKinds = new Set<string>(["background", "paint", "text", "shape", "image"]);
+const validLayerKinds = new Set<string>(["background", "paint", "text", "shape", "image", "group", "gradient"]);
 const validShapeVariants = new Set<string>(["rect", "ellipse", "rounded", "line"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1025,6 +1321,20 @@ export function parsePhotoProject(raw: string): PhotoProjectFile {
     blur: asFiniteNumber(adjRaw.blur, neutralAdjustments.blur),
     grayscale: typeof adjRaw.grayscale === "boolean" ? adjRaw.grayscale : neutralAdjustments.grayscale,
     invert: typeof adjRaw.invert === "boolean" ? adjRaw.invert : neutralAdjustments.invert,
+    sharpen: asFiniteNumber(adjRaw.sharpen, 0),
+    denoise: asFiniteNumber(adjRaw.denoise, 0),
+    levels: isRecord(adjRaw.levels)
+      ? {
+          black: asFiniteNumber(adjRaw.levels.black, 0),
+          gamma: asFiniteNumber(adjRaw.levels.gamma, 1),
+          white: asFiniteNumber(adjRaw.levels.white, 255),
+        }
+      : { ...defaultLevels },
+    curves: Array.isArray(adjRaw.curves)
+      ? adjRaw.curves
+          .filter(isRecord)
+          .map((pt) => ({ x: asFiniteNumber(pt.x, 0), y: asFiniteNumber(pt.y, 0) }))
+      : defaultCurvePoints.map((p) => ({ ...p })),
   };
 
   const trRaw = parsed.transform;
@@ -1034,6 +1344,20 @@ export function parsePhotoProject(raw: string): PhotoProjectFile {
     flipX: typeof trRaw.flipX === "boolean" ? trRaw.flipX : neutralTransform.flipX,
     flipY: typeof trRaw.flipY === "boolean" ? trRaw.flipY : neutralTransform.flipY,
     ratio: asFiniteNumber(trRaw.ratio, neutralTransform.ratio),
+    ...(isRecord(trRaw.freeCrop)
+      ? {
+          freeCrop: {
+            x: asFiniteNumber(trRaw.freeCrop.x, 0),
+            y: asFiniteNumber(trRaw.freeCrop.y, 0),
+            w: asFiniteNumber(trRaw.freeCrop.w, 1),
+            h: asFiniteNumber(trRaw.freeCrop.h, 1),
+          },
+        }
+      : trRaw.freeCrop === null
+        ? { freeCrop: null }
+        : {}),
+    ...(typeof trRaw.perspectiveX === "number" ? { perspectiveX: asFiniteNumber(trRaw.perspectiveX, 0) } : {}),
+    ...(typeof trRaw.perspectiveY === "number" ? { perspectiveY: asFiniteNumber(trRaw.perspectiveY, 0) } : {}),
   };
 
   const layers: SerializedPhotoLayer[] = parsed.layers.map((rawLayer, idx) => {
@@ -1148,6 +1472,8 @@ export function parsePhotoProject(raw: string): PhotoProjectFile {
     transform,
     layers,
     activeLayerId,
+    backgroundColor: typeof parsed.backgroundColor === "string" ? parsed.backgroundColor : null,
+    guides: Array.isArray(parsed.guides) ? parsed.guides.filter(isRecord).map((g) => ({ id: typeof g.id === "string" ? g.id : photoUid("g"), axis: g.axis === "v" ? "v" : "h", position: asFiniteNumber(g.position, 0) })) : [],
     assets,
   };
 }
@@ -1188,6 +1514,9 @@ export async function hydratePhotoProject(
         ...(layer.text ? { text: { ...layer.text } } : {}),
         ...(layer.shape ? { shape: { ...layer.shape } } : {}),
       };
+      if (layer.kind === "gradient" && layer.gradient) {
+        hydrated.gradient = { ...layer.gradient };
+      }
       if (layer.kind === "image" && serializedImage) {
         const loaded = loadAsset(serializedImage.assetId);
         hydrated.image = {
@@ -1210,5 +1539,7 @@ export async function hydratePhotoProject(
     transform: { ...project.transform },
     layers,
     activeLayerId: project.activeLayerId,
+    backgroundColor: project.backgroundColor ?? null,
+    guides: project.guides ? project.guides.map((g) => ({ ...g })) : [],
   };
 }

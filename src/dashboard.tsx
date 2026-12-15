@@ -22,10 +22,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { desktop } from "./desktop";
 import { formatRelativeTime } from "./drafts";
+import { deletePhotoDraft, listPhotoDrafts, type PhotoDraftRecord } from "./photo-drafts";
 import { WindowTitlebar } from "./window-chrome";
+import { AnimatedToolCover, type CoverKind } from "./animated-covers";
+import { SystemMonitorPill, type SystemMonitorMode } from "./system-monitor";
 
 export type Recent = {
   name: string;
@@ -124,6 +127,7 @@ function ProjectTile({
   detail,
   cover,
   draft,
+  kind = "video",
   open,
   title,
   disabled,
@@ -136,6 +140,7 @@ function ProjectTile({
   detail: string;
   cover?: string;
   draft?: boolean;
+  kind?: "video" | "image";
   open: () => void;
   title?: string;
   disabled: boolean;
@@ -159,7 +164,7 @@ function ProjectTile({
       title={title ?? name}
     >
       <span className="home-project-cover" aria-hidden="true">
-        {draft ? <History size={26} /> : <Film size={26} />}
+        {kind === "image" ? <ImageIcon size={26} /> : draft ? <History size={26} /> : <Film size={26} />}
         {cover && failedCover !== cover && (
           <img
             src={cover}
@@ -168,6 +173,9 @@ function ProjectTile({
             onError={() => setFailedCover(cover)}
           />
         )}
+        <span className="home-draft-badge" style={{ left: 8, right: "auto" }}>
+          {kind === "image" ? <><ImageIcon size={11} /> Image</> : <><Film size={11} /> Video</>}
+        </span>
         {draft && (
           <span className="home-draft-badge">
             <History size={12} /> Draft
@@ -295,6 +303,7 @@ export function Dashboard({
   renameRecent,
   deleteRecent,
   openDraft,
+  openPhotoDraft,
   renameDraft,
   deleteDraft,
   restore,
@@ -302,6 +311,7 @@ export function Dashboard({
   settings,
   shortcuts,
   tool,
+  systemMonitorMode = "dot",
 }: {
   recent: Recent[];
   drafts?: DashboardDraft[];
@@ -317,6 +327,7 @@ export function Dashboard({
   renameRecent?: (path: string, name: string) => void | Promise<void>;
   deleteRecent?: (path: string) => void | Promise<void>;
   openDraft?: (id: string) => void;
+  openPhotoDraft?: (id: string) => void;
   renameDraft?: (id: string, name: string) => void | Promise<void>;
   deleteDraft?: (id: string) => void | Promise<void>;
   restore: () => void;
@@ -324,9 +335,18 @@ export function Dashboard({
   settings: () => void;
   shortcuts: () => void;
   tool: (name: HomeTool) => void;
+  systemMonitorMode?: SystemMonitorMode;
 }) {
   const [section, setSection] = useState<Destination>("home");
   const [query, setQuery] = useState("");
+  const [newProjectPickerOpen, setNewProjectPickerOpen] = useState(false);
+  const [photoDrafts, setPhotoDrafts] = useState<PhotoDraftRecord[]>([]);
+  useEffect(() => {
+    const refresh = () => { void listPhotoDrafts().then(setPhotoDrafts); };
+    refresh();
+    window.addEventListener("cutlane-photo-drafts-changed", refresh);
+    return () => window.removeEventListener("cutlane-photo-drafts-changed", refresh);
+  }, []);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const scroll = useRef<HTMLDivElement>(null);
   const destination = useRef<HTMLElement>(null);
@@ -334,6 +354,7 @@ export function Dashboard({
   const filter = query.trim().toLocaleLowerCase();
   const matches = (name: string) => name.toLocaleLowerCase().includes(filter);
   const visibleDrafts = drafts.filter((item) => matches(item.name));
+  const visiblePhotoDrafts = photoDrafts.filter((item) => matches(item.name));
   const draft = !visibleDrafts.length && recover && matches(recover.name) ? recover : undefined;
   const filtered = recent.filter((item) => matches(item.name));
 
@@ -433,13 +454,14 @@ export function Dashboard({
           <div className="home-location">
             {links.find(({ id }) => id === section)?.label}
           </div>
+          <SystemMonitorPill mode={systemMonitorMode} />
         </header>
         <div className="home-scroll" ref={scroll}>
           <div className="home-content">
             {section === "home" && <section className="home-launch" aria-label="Project actions"
               ref={destination} tabIndex={-1}>
               <button
-                type="button" className="home-create" onClick={create} disabled={!!busy}
+                type="button" className="home-create" onClick={() => setNewProjectPickerOpen(true)} disabled={!!busy}
               >
                 <span className="home-create-label"><Plus size={21} /> Create project</span>
                 <span className="home-create-art" aria-hidden="true">
@@ -487,7 +509,7 @@ export function Dashboard({
                   <button type="button" className={`home-work-card home-work-${art}`}
                     key={id} onClick={() => tool(id)} disabled={!!busy}>
                     <span className="home-work-art" aria-hidden="true">
-                      <img src={`/art/${art}.webp`} alt="" />
+                      <AnimatedToolCover kind={art as CoverKind} />
                       {id === "Color" && <span className="home-grade-swatches"><i /><i /><i /><i /><i /></span>}
                     </span>
                     <span className="home-work-info">
@@ -510,10 +532,10 @@ export function Dashboard({
                 {section === "projects" && (
                   <div className="home-project-actions">
                     <button className="subtle" onClick={open} disabled={!!busy}><FolderOpen size={16} /> Open project</button>
-                    <button className="primary" onClick={create} disabled={!!busy}><Plus size={16} /> New project</button>
+                    <button className="primary" onClick={() => setNewProjectPickerOpen(true)} disabled={!!busy}><Plus size={16} /> New project</button>
                   </div>
                 )}
-                {(recover || drafts.length > 0 || recent.length > 0) && (
+                {(recover || drafts.length > 0 || photoDrafts.length > 0 || recent.length > 0) && (
                   <div className="home-project-controls">
                     <label className="home-project-search">
                       <Search size={15} />
@@ -552,7 +574,7 @@ export function Dashboard({
                   </div>
                 )}
               </div>
-              {draft || visibleDrafts.length || filtered.length ? (
+              {draft || visibleDrafts.length || visiblePhotoDrafts.length || filtered.length ? (
                 <div className={`home-projects home-projects-${layout}`}>
                   {visibleDrafts.map((item) => (
                     <ProjectTile
@@ -564,6 +586,23 @@ export function Dashboard({
                       open={() => (openDraft ? openDraft(item.id) : restore())}
                       rename={renameDraft ? (nextName) => renameDraft(item.id, nextName) : undefined}
                       remove={deleteDraft ? () => deleteDraft(item.id) : undefined}
+                      disabled={!!busy}
+                    />
+                  ))}
+                  {visiblePhotoDrafts.map((item) => (
+                    <ProjectTile
+                      key={`photo-draft-${item.id}`}
+                      name={item.name}
+                      detail={`Image draft · ${formatRelativeTime(item.updatedAt)} · ${item.width}×${item.height}`}
+                      cover={item.cover}
+                      draft
+                      kind="image"
+                      open={() => (openPhotoDraft ? openPhotoDraft(item.id) : tool("Photo"))}
+                      remove={() => {
+                        void deletePhotoDraft(item.id).then(() =>
+                          setPhotoDrafts((prev) => prev.filter((x) => x.id !== item.id)),
+                        );
+                      }}
                       disabled={!!busy}
                     />
                   ))}
@@ -606,6 +645,49 @@ export function Dashboard({
       </div>
     </div>
     </div>
+    {newProjectPickerOpen && (
+      <div
+        className="cutlane-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Choose project type"
+        onClick={() => setNewProjectPickerOpen(false)}
+      >
+        <div className="cutlane-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="cutlane-modal-head">
+            <h3>Create new project</h3>
+            <button type="button" className="icon-button" aria-label="Close" onClick={() => setNewProjectPickerOpen(false)}>
+              <X size={15} />
+            </button>
+          </div>
+          <p className="cutlane-modal-body">Choose whether to start a Video Editor project or a Photo Studio image project.</p>
+          <div className="cutlane-modal-actions" style={{ justifyContent: "stretch" }}>
+            <button
+              type="button"
+              className="primary"
+              style={{ flex: 1 }}
+              onClick={() => {
+                setNewProjectPickerOpen(false);
+                create();
+              }}
+            >
+              <Film size={15} /> Video project
+            </button>
+            <button
+              type="button"
+              className="subtle"
+              style={{ flex: 1 }}
+              onClick={() => {
+                setNewProjectPickerOpen(false);
+                tool("Photo");
+              }}
+            >
+              <ImageIcon size={15} /> Image project
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
     </div>
   );
 }

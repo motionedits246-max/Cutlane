@@ -106,12 +106,12 @@ function glyphPath(text: string, family: string, pen: boolean) {
   const known=templates.get(key);
   if(known) return known;
   const size=64;
-  const start=surface(8,8).getContext("2d")!;
+  const start=surface(8,8).getContext("2d") as CanvasRenderingContext2D;
   start.font=`650 ${size}px ${family}`;
   const width=Math.min(1600,Math.max(20,Math.ceil(start.measureText(text).width+size*.6)));
   const height=96, centerY=height/2;
   const mask=surface(width,height);
-  const ctx=mask.getContext("2d",{willReadFrequently:true})!;
+  const ctx=mask.getContext("2d",{willReadFrequently:true}) as CanvasRenderingContext2D;
   ctx.font=start.font;
   ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle="#fff";
   ctx.fillText(text,width/2,centerY,width-4);
@@ -130,7 +130,7 @@ function glyphPath(text: string, family: string, pen: boolean) {
 export function drawTitleTrace(ctx:CanvasContext,text:string,x:number,y:number,family:string,size:number,
   phase:number,ink:string,style:"laser"|"ink"|"chalk",pressure:number) {
   const glyph=glyphPath(text,family,style!=="laser");
-  const brush=glyph.buffer.getContext("2d")!;
+  const brush=glyph.buffer.getContext("2d") as CanvasRenderingContext2D;
   const width=glyph.width,height=glyph.mask.height;
   brush.clearRect(0,0,width,height);
   brush.save();

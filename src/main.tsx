@@ -67,7 +67,7 @@ import { VersionsPanel } from "./project-versions";
 import { exportFormats, exportResolutions, exportVariants, readExportProfiles, storeExportProfiles, resolveExportSize, estimatedExportBytes, approximateVideoBitrate, type DeliveryExtras, type ExportFormat, type ExportResolution, type ExportVariant } from "./export-variants";
 import { socialPlatformNames } from "./safe-zones";
 import { checkSocialExport, socialLoudnessTarget, socialUploadSpecs, type SocialExportTarget } from "./social-export";
-import { recordEdit, redoEdit, restoreHistory, saveHistory, undoEdit,
+import { canUndoEditGroup, editGroupCount, recordEdit, redoEdit, restoreHistory, sameProjectEdit, saveHistory, undoEdit, undoEditGroup,
   type HistoryState, type SavedHistory } from "./project-history";
 import { appendProjectActivity, describeProjectEdit, mergeProjectRevisions, readEditorName } from "./project-collaboration";
 import {
@@ -251,6 +251,7 @@ import {
   Link2,
   Flag,
   Repeat,
+  Bot,
   Brackets,
   PanelTopOpen,
   LoaderCircle,
@@ -298,7 +299,7 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import * as io from "./desktop";
 import {
@@ -359,15 +360,58 @@ import {
 } from "./mask";
 import { Viewer, type ViewerGuide, type ViewerBackground, type ViewerZoom } from "./viewer";
 import { PhotoEditor } from "./photo-editor";
+import { VIDEO_MOTION_GRAPHICS, videoMotionGraphicClip, type VideoMotionGraphicPreset } from "./motion-graphics-catalog";
 import { CutoutPanel } from "./cutout-panel";
 import { PluginManager, PluginPanel, loadPlugins, savePlugins, type OpenPluginPanel } from "./plugins";
 import type { Caption, PluginAction } from "./plugin-schema";
 import { usePresetDownloads, type Preset, type PresetKind, type PresetLibrary } from "./preset-downloads";
 import { callToAction, callToActionTitles, emphasizeCaptions, readTitleCsv, tutorialProject } from "./title-workflows";
 import { WindowCaptionControls } from "./window-chrome";
+import { SystemMonitorPill, loadSystemMonitorMode, saveSystemMonitorMode, type SystemMonitorMode } from "./system-monitor";
+import { LoadingBar } from "./loading-bar";
+import {
+  hasConfiguredApiKey,
+  hydrateProviderApiKeys,
+  loadAiControlConfig,
+  planAiEdits,
+  saveAiControlConfig,
+  type AiControlConfig,
+} from "./ai-providers";
+import {
+  CUTLANE_AI_TOOLS,
+  executeAiTool,
+  formatToolSchemasForPrompt,
+  summarizeProjectForAi,
+  type AiToolExecutionLog,
+} from "./ai-agent-tools";
+import { describeTimelineClipCount, isTimelineClipCountQuestion, runAiSession, type AiToolOutcome } from "./ai-session";
+import { AI_FRAME_LIMIT, AI_FRAME_TOOL, requestsTimelineVision } from "./ai-vision";
+import { imageGenerationRequested, requestsGeneratedVideo } from "./ai-plan-response";
+import { readAiChat, writeAiChat } from "./ai-chat-history";
+import type { GeneratedImportOptions } from "./ai-agent-tools";
+import { AiSidebar, AiWorkingBlocker, type AiChatTurn } from "./ai-studio-panel";
+import { validateCliProfileDraft, type CliProfileDraft } from "./ai-connections";
 import { ColorClipsPanel, ColorLooksPanel } from "./color-scopes";
 import { AudioBalanceMeter, AudioStudioPanel, TimelineAudioMeterDock } from "./audio-studio";
 import { SettingsModal, type SettingsTab } from "./settings-panel";
+import "./app-motion.css";
+import "./cursor-themes.css";
+import {
+  applyMotionSettings,
+  loadMotionSettings,
+  saveMotionSettings,
+  ScreenTransitionOverlay,
+  useLaunchAnimation,
+  usePauseAmbientMotion,
+  useScreenTransition,
+  type MotionSettings,
+} from "./app-motion";
+import {
+  applyCursorSettings,
+  loadCursorSettings,
+  saveCursorSettings,
+  type CursorSettings,
+} from "./cursor-themes";
 import { AppUpdatePrompt, AppUpdateSettings, useAppUpdates } from "./app-updates";
 import { MissingMediaOpenDialog, type PendingProjectOpen } from "./missing-media-dialog";
 import "./styles.css";
@@ -2011,6 +2055,9 @@ function App() {
   const faceScan = useRef<AbortController>(undefined);
   const latestProject = useRef(rootProject);
   latestProject.current = rootProject;
+  const aiScopeKey = home || mode === "Photo" ? null : timelineKey(activeAddress);
+  const latestAiScope = useRef({ key: aiScopeKey });
+  if (latestAiScope.current.key !== aiScopeKey) latestAiScope.current = { key: aiScopeKey };
   const [cutoutForClip, setCutoutForClip] = useState<Record<string, string>>({});
   const cutoutRequests = useRef(new Map<string, { clip: string; asset: string; address: TimelineAddress; epoch: number; replacement?: BackgroundPlacement }>());
   const projectEpoch = useRef(0);
@@ -2025,6 +2072,95 @@ function App() {
   const [favoriteCut, setFavoriteCut] = useState(0);
   const [busy, setBusy] = useState("");
   const [interfaceScale, setInterfaceScale] = useState(() => savedPreference("cutlane.interface-scale", 100, 80, 130));
+  const [motionSettings, setMotionSettings] = useState<MotionSettings>(() => loadMotionSettings());
+  const [cursorSettings, setCursorSettings] = useState<CursorSettings>(() => loadCursorSettings());
+  const { transition: screenTransition, runTransition } = useScreenTransition(motionSettings);
+  const isLaunching = useLaunchAnimation(motionSettings.level);
+  useEffect(() => { applyMotionSettings(motionSettings); saveMotionSettings(motionSettings); }, [motionSettings]);
+  useEffect(() => { applyCursorSettings(cursorSettings); saveCursorSettings(cursorSettings); }, [cursorSettings]);
+  const [systemMonitorMode, setSystemMonitorMode] = useState<SystemMonitorMode>(() => loadSystemMonitorMode());
+  useEffect(() => { saveSystemMonitorMode(systemMonitorMode); }, [systemMonitorMode]);
+  const [aiStudioOpen, setAiStudioOpen] = useState(() => {
+    try { return localStorage.getItem("cutlane.ai-sidebar-open") === "true"; } catch { return false; }
+  });
+  const [aiSidebarWidth, setAiSidebarWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem("cutlane.ai-sidebar-width") || "360");
+      return Number.isFinite(saved) ? Math.max(320, Math.min(480, saved)) : 360;
+    } catch { return 360; }
+  });
+  const [isNarrowViewport, setIsNarrowViewport] = useState(() => typeof window !== "undefined" ? window.innerWidth < 1280 : false);
+  useEffect(() => {
+    try { localStorage.setItem("cutlane.ai-sidebar-open", String(aiStudioOpen)); } catch { /* ignore */ }
+  }, [aiStudioOpen]);
+  useEffect(() => {
+    try { localStorage.setItem("cutlane.ai-sidebar-width", String(aiSidebarWidth)); } catch { /* ignore */ }
+  }, [aiSidebarWidth]);
+  useEffect(() => {
+    const onResize = () => setIsNarrowViewport(window.innerWidth < 1280);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "a") {
+        if (!home && mode !== "Photo") {
+          e.preventDefault();
+          setAiStudioOpen((v) => !v);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [home, mode]);
+  const [aiConfig, setAiConfig] = useState<AiControlConfig>(() => loadAiControlConfig());
+  const [cliProfileDraft, setCliProfileDraft] = useState<CliProfileDraft | null>(null);
+  function offerAiCliProfile(args: Record<string, unknown>): string {
+    const draft = validateCliProfileDraft(args);
+    setCliProfileDraft(draft);
+    return `Prepared a profile for "${draft.name}". Review it and click Save coding agent. Nothing was saved or executed.`;
+  }
+  const [aiTurns, setAiTurns] = useState<AiChatTurn[]>([]);
+  const activeDraftId = useRef<string>(uid());
+  const chatKey = projectPath ? `project:${projectPath}` : `draft:${activeDraftId.current}`;
+
+  const displayedAiTurns = useMemo(() => aiTurns.map((turn) => ({
+    ...turn,
+    undoCount: turn.undone ? Math.max(1, turn.undoCount) : editGroupCount(history, turn.id),
+    undoAvailable: !turn.undone && canUndoEditGroup(history, turn.id),
+  })), [history, aiTurns]);
+  useEffect(() => {
+    if (history.undoneGroup) setAiTurns((turns) => turns.map((turn) =>
+      turn.id === history.undoneGroup ? { ...turn, undone: true } : turn));
+  }, [history.undoneGroup]);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiSummary, setAiSummary] = useState("");
+  const [aiCurrentStep, setAiCurrentStep] = useState("");
+  const [aiLastError, setAiLastError] = useState<string | null>(null);
+  const [aiProviderLabel, setAiProviderLabel] = useState("");
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const aiLastPromptRef = useRef<string>("");
+  useEffect(() => {
+    if (aiBusy) return;
+    writeAiChat(localStorage, chatKey, aiTurns.filter((turn) => !turn.undone && !turn.error));
+  }, [aiBusy, aiTurns, chatKey]);
+  useEffect(() => { saveAiControlConfig(aiConfig); }, [aiConfig]);
+  useEffect(() => {
+    let active = true;
+    void hydrateProviderApiKeys(loadAiControlConfig()).then((hydrated) => {
+      if (active) setAiConfig((curr) => {
+        const providers = { ...curr.providers };
+        for (const entry of Object.values(hydrated.providers)) {
+          const current = providers[entry.id];
+          if (current?.baseUrl === entry.baseUrl && current.protocol === entry.protocol && !current.apiKey && entry.apiKey) {
+            providers[entry.id] = { ...current, apiKey: entry.apiKey };
+          }
+        }
+        return { ...curr, providers };
+      });
+    });
+    return () => { active = false; };
+  }, []);
   const [highContrast, setHighContrast] = useState(() => localStorage.getItem("cutlane.high-contrast") === "true");
   useEffect(() => {
     document.documentElement.dataset.contrast = highContrast ? "high" : "standard";
@@ -2048,7 +2184,6 @@ function App() {
   const [compatibilitySources, setCompatibilitySources] = useState<ReadonlySet<string>>(() => new Set());
   const [proxyBuilding, setProxyBuilding] = useState("");
   const [notice, setNotice] = useState("");
-  const activeDraftId = useRef<string>(uid());
   const deletedDraftIds = useRef(new Set<string>());
   const backupTimer = useRef<number | undefined>(undefined);
   const suppressBackupHistory = useRef<HistoryState | null>(null);
@@ -2094,7 +2229,21 @@ function App() {
   const batchProjects = useRef(new Map<string, Project>());
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [showAudioMeterDock, setShowAudioMeterDock] = useState(false);
-  const [pendingOpenProject, setPendingOpenProject] = useState<PendingProjectOpen | null>(null);
+  const [pendingOpenProject, updatePendingOpenProject] = useState<(PendingProjectOpen & { photoTransfer?: File }) | null>(null);
+  const pendingOpenProjectRef = useRef<typeof pendingOpenProject>(null);
+  const pendingNewPhotoTransfer = useRef<File | null>(null);
+  function setPendingOpenProject(next: typeof pendingOpenProject) {
+    pendingOpenProjectRef.current = next;
+    updatePendingOpenProject(next);
+  }
+  useEffect(() => {
+    if (dialog !== "new-project") pendingNewPhotoTransfer.current = null;
+  }, [dialog]);
+  function cancelOpenDialog() {
+    if (dialog === "new-project") pendingNewPhotoTransfer.current = null;
+    if (dialog === "missing-media-open") setPendingOpenProject(null);
+    setDialog(null);
+  }
   const activeWorkspaceMode: WorkspaceMode = mode === "Color" ? "Color" : mode === "Audio" ? "Audio" : "Edit";
   const [modeLayouts, setModeLayouts] = useState(readWorkspaceModeLayouts);
   const workspaceLayout = modeLayouts[activeWorkspaceMode];
@@ -2436,7 +2585,9 @@ function App() {
   };
   const activeWorkspace = useRef({ home, installingUpdate: false, photoMode: false, returnHome: () => {} });
   const photoCloseHandler = useRef<(() => void) | null>(null);
+  const [photoLaunch, setPhotoLaunch] = useState<{ image?: { url: string; name: string }; draftId?: string } | null>(null);
   const activeJob = jobs.some((job) => job.state === "running");
+  usePauseAmbientMotion(playing || Boolean(busy) || activeJob);
   const currentJob = jobs.find((job) => job.state === "running");
   const [cacheBytes, setCacheBytes] = useState<number>();
   useEffect(() => {
@@ -2533,13 +2684,13 @@ function App() {
       run={(action, input) => runPlugin(pluginPanel, action, input)}
     /> : null;
 
-  const commitRoot = useCallback((update: (current: Project) => Project) => {
+  const commitRoot = useCallback((update: (current: Project) => Project, owner?: string) => {
     const event = { id: uid(), at: new Date().toISOString(), actor: editorName.trim() || "Local editor" };
     setHistory((old) => recordEdit(old, (root) => {
       const next = synchronizeSequenceInstances(update(root));
-      if (next === root) return root;
+      if (next === root || (owner && sameProjectEdit(root, next))) return root;
       return appendProjectActivity(next, root.activity ?? [], { ...event, summary: describeProjectEdit(root, next) });
-    }));
+    }, owner));
   }, [editorName]);
   const commit = useCallback(
     (update: (current: Project) => Project) => {
@@ -3417,6 +3568,7 @@ function App() {
     });
   }
   function newProject() {
+    pendingNewPhotoTransfer.current = null;
     setFileMenu(false);
     setDialog("new-project");
   }
@@ -3426,9 +3578,9 @@ function App() {
     confirmNew(tutorialProject());
     setTutorialStep(0);
   }
-  function confirmNew(next: Project) {
+  function confirmNew(next: Project, photoTransfer?: File) {
     if (!dirty) {
-      load(next, null, false);
+      load(next, null, false, undefined, undefined, undefined, photoTransfer);
       return;
     }
     if (!io.desktop) {
@@ -3439,7 +3591,7 @@ function App() {
       } catch (error) {
         warning = errorMessage(error);
       }
-      load(next, null, false);
+      load(next, null, false, undefined, undefined, undefined, photoTransfer);
       setRecover(snapshot);
       if (warning) setNotice(warning);
       return;
@@ -3447,18 +3599,400 @@ function App() {
     void withBusy("Saving recovery draft", async () => {
       await queueBackup(history);
       const snapshot = history;
-      load(next, null, false);
+      load(next, null, false, undefined, undefined, undefined, photoTransfer);
       setRecover(snapshot);
     });
   }
   function launchTool(tool: HomeTool) {
-    setHome(false);
-    setMode(tool === "Photo" || tool === "Color" ? tool : "Edit");
-
-    setPanel(tool === "Color" ? "Color" : tool === "Cutout" ? "Cutout" : "Video");
-    setTab(tool === "Motion" ? "Animations" : "Media");
-    setQuery("");
+    runTransition(() => {
+      setHome(false);
+      setMode(tool === "Photo" || tool === "Color" ? tool : "Edit");
+      setPanel(tool === "Color" ? "Color" : tool === "Cutout" ? "Cutout" : "Video");
+      setTab(tool === "Motion" ? "Animations" : "Media");
+      setQuery("");
+    }, tool === "Photo" ? "photo" : "video", "forward");
   }
+  function openImageInPhotoStudio(asset: Asset) {
+    const url = io.mediaUrl(asset.path) ?? asset.path;
+    setPhotoLaunch({ image: { url, name: asset.name } });
+    runTransition(() => {
+      setHome(false);
+      setMode("Photo");
+    }, "photo", "forward");
+  }
+
+  function openPhotoDraftFromHome(id: string) {
+    setPhotoLaunch({ draftId: id });
+    runTransition(() => {
+      setHome(false);
+      setMode("Photo");
+    }, "photo", "forward");
+  }
+
+  async function prepareGeneratedAsset(file: File, options?: { durationSeconds?: number }): Promise<Asset> {
+    if (io.desktop) return io.saveGeneratedMedia(file);
+    const [asset] = await probeBrowserFiles([file]);
+    if (!asset) throw new Error("Could not read the generated media.");
+    if (asset.kind === "audio") {
+      if (!Number.isFinite(asset.duration) || asset.duration <= 0) {
+        URL.revokeObjectURL(asset.path);
+        throw new Error("The generated sound has no readable duration.");
+      }
+      return asset;
+    }
+    if (!asset.width || !asset.height) {
+      URL.revokeObjectURL(asset.path);
+      throw new Error("Could not read the generated media dimensions.");
+    }
+    if (asset.kind === "video" && (!Number.isFinite(asset.duration) || asset.duration <= 0)) {
+      const duration = options?.durationSeconds;
+      if (!duration || !Number.isFinite(duration) || duration > 60) {
+        URL.revokeObjectURL(asset.path);
+        throw new Error("The generated video has no readable duration.");
+      }
+      return { ...asset, duration };
+    }
+    return asset;
+  }
+
+  async function importPhotoIntoVideo(file: File, epoch: number, fromPhotoStudio: boolean) {
+    try {
+      const asset = await prepareGeneratedAsset(file);
+      const stillInPhoto = () => activeWorkspace.current.photoMode && !activeWorkspace.current.home;
+      const isCurrent = () => epoch === projectEpoch.current && (!fromPhotoStudio || stillInPhoto());
+      if (!isCurrent()) {
+        if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
+        return;
+      }
+      const attach = () => {
+        if (!isCurrent()) return;
+        addAssets([asset]);
+        setNotice(`Added "${file.name}" from Photo Studio to Video Editor.`);
+        if (fromPhotoStudio) {
+          setHome(false);
+          setMode("Edit");
+        }
+      };
+      if (fromPhotoStudio) runTransition(attach, "video", "forward");
+      else attach();
+    } catch (error) {
+      if (epoch === projectEpoch.current) setNotice(errorMessage(error));
+    }
+  }
+
+  function handleSendPhotoToVideo(dataUrl: string, name: string, target: "current" | "new" | string) {
+    const epoch = projectEpoch.current;
+    void (async () => {
+      try {
+        const response = await fetch(dataUrl);
+        if (!response.ok) throw new Error("Could not read the Photo Studio image.");
+        const blob = await response.blob();
+        if (epoch !== projectEpoch.current || activeWorkspace.current.home || !activeWorkspace.current.photoMode) return;
+        const file = new File([blob], name, { type: "image/png" });
+        if (target === "new") {
+          newProject();
+          pendingNewPhotoTransfer.current = file;
+        } else if (target === "current") {
+          await importPhotoIntoVideo(file, epoch, true);
+        } else {
+          open(target, file);
+        }
+      } catch (error) {
+        if (epoch === projectEpoch.current) setNotice(errorMessage(error));
+      }
+    })();
+  }
+
+  async function importAiGeneratedFile(
+    file: File,
+    commitGenerated: (update: (root: Project) => Project) => void = commitRoot,
+    isCurrent: () => boolean = () => true,
+    options?: GeneratedImportOptions,
+  ): Promise<string> {
+    const epoch = projectEpoch.current;
+    const at = options?.atSeconds ?? position.current;
+    const asset = await prepareGeneratedAsset(file, options);
+    if (projectEpoch.current !== epoch || !isCurrent()) {
+      if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
+      throw new Error("The project changed before the generated media could be added.");
+    }
+    const organized = { ...asset, organization: { addedAt: Date.now(), ...asset.organization } };
+    const clipId = uid();
+    const place = (asset.kind === "video" || asset.kind === "audio") && options?.addToTimeline !== false;
+    commitGenerated((root) => {
+      if (!place) return { ...root, assets: [...root.assets, organized] };
+      if (asset.kind === "audio") {
+        return changeTimeline(root, activeAddress, (p) => {
+          const start = roundTime(Math.max(0, at), p.fps);
+          const editable = p.tracks.find((track) => track.kind === "audio" && !track.locked && !track.muted && !track.hidden && !p.clips.some(
+            (clip) => clip.trackId === track.id && clip.start < start + asset.duration - 0.001 && endOf(clip) > start + 0.001,
+          ));
+          const lane = editable ?? createTrack("audio", p.tracks.filter((track) => track.kind === "audio").length + 1);
+          const clip: Clip = { ...newClip(lane, start, organized), id: clipId, audioRole: "effects" };
+          return { ...p, assets: [...p.assets, organized], tracks: editable ? p.tracks : [...p.tracks, lane], clips: [...p.clips, clip] };
+        });
+      }
+      return changeTimeline(root, activeAddress, (p) => {
+        const canvas = p.matchFirstClip ? matchCanvas(asset, p.fps) : undefined;
+        const start = roundTime(Math.max(0, at), canvas?.fps ?? p.fps);
+        const editable = p.tracks.find((track) => track.kind === "video" && !track.locked && !p.clips.some(
+          (clip) => clip.trackId === track.id && clip.start < start + asset.duration - 0.001 && endOf(clip) > start + 0.001,
+        ));
+        const lane = editable ?? createTrack("video", p.tracks.filter((track) => track.kind === "video").length + 1);
+        const tracks = editable ? p.tracks : [lane, ...p.tracks];
+        const clip = { ...newClip(lane, start, organized), id: clipId };
+        return { ...p, ...canvas, assets: [...p.assets, organized], tracks, clips: [...p.clips, clip] };
+      });
+    });
+    setMediaSelected(asset.id);
+    setTab("Media");
+    const message = place
+      ? `Imported "${file.name}" to Media Library and placed it on the timeline.`
+      : `Imported "${file.name}" to Media Library.`;
+    return options?.reportAssetId ? `${message} (asset ID: ${asset.id})` : message;
+  }
+
+  async function importDirectAiImage(makeFile: () => Promise<File>, signal: AbortSignal): Promise<string> {
+    const epoch = projectEpoch.current;
+    const scope = latestAiScope.current;
+    const isCurrent = () => !signal.aborted && scope.key !== null && latestAiScope.current === scope && projectEpoch.current === epoch;
+    if (!isCurrent() || aiAbortRef.current) throw new Error("Finish the current AI task before generating an image.");
+    const file = await makeFile();
+    if (!isCurrent()) throw new Error("The project or timeline changed. No image was added.");
+    return importAiGeneratedFile(file, commitRoot, isCurrent, { addToTimeline: false });
+  }
+
+  function makeAiRuntime(owner?: string, signal?: AbortSignal) {
+    const epoch = projectEpoch.current;
+    const address = activeAddress;
+    const scope = latestAiScope.current;
+    const chosenId = selected ?? undefined;
+    let expectedRoot = latestProject.current;
+    const getPlayhead = () => position.current;
+    const getProject = () => timelineView(latestProject.current, address);
+    const isCurrent = () => !signal?.aborted && projectEpoch.current === epoch && scope.key !== null && latestAiScope.current === scope;
+    const assertCurrent = () => {
+      if (!isCurrent() || (owner && latestProject.current !== expectedRoot)) {
+        throw new Error("The project or timeline changed. No further AI edits were applied.");
+      }
+    };
+    const commitGenerated = (update: (root: Project) => Project) => {
+      assertCurrent();
+      // Flush only AI tool commits so the next tool reads the actual updated timeline.
+      flushSync(() => commitRoot((root) => isCurrent() ? update(root) : root, owner));
+      expectedRoot = latestProject.current;
+    };
+    const commitProject = (update: (view: Project) => Project) =>
+      commitGenerated((root) => changeTimeline(root, address, update));
+    const persistGenerated: (
+      file: File, submit: typeof commitGenerated, isValid: typeof isCurrent, options?: GeneratedImportOptions,
+    ) => Promise<string> = importAiGeneratedFile;
+    return {
+      getProject,
+      getSelectedClipId: () => chosenId,
+      getPlayhead,
+      commitProject,
+      isCurrent,
+      assertCurrent,
+      signal,
+      splitAtPlayhead: (clipId?: string) => {
+        if (!clipId) throw new Error("Choose a clip to split.");
+        const at = getPlayhead();
+        const snapshot = getProject();
+        if (!splitAt(snapshot, roundTime(at, snapshot.fps), new Set([clipId])).right.length) {
+          throw new Error("Move the playhead inside the unlocked target clip to split it.");
+        }
+        commitProject((view) => splitAt(view, roundTime(at, view.fps), new Set([clipId])).project);
+      },
+      duplicateSelected: (clipId?: string) => {
+        const snapshot = getProject();
+        const target = snapshot.clips.find(({ id }) => id === clipId);
+        if (!target || !snapshot.tracks.some((track) => track.id === target.trackId && !track.locked)) {
+          throw new Error("Choose an unlocked target clip to duplicate.");
+        }
+        commitProject((view) => {
+          const tracks = view.tracks.filter((track) => track.id === target.trackId && !track.locked);
+          const clips = view.clips.filter((clip) => clip.id === target.id && clip.trackId === tracks[0]?.id);
+          if (!clips.length) return view;
+          const bundle = { tracks, clips, assets: clipboardMedia(clips, view.assets) };
+          const media = resolveClipboardMedia(view, bundle, uid);
+          const placed = insertClips(view, { ...bundle, clips: media.clips }, roundTime(durationOf(bundle), view.fps), uid);
+          return placed.added.length ? { ...view, tracks: placed.tracks, assets: media.assets, clips: [...view.clips, ...placed.added] } : view;
+        });
+      },
+      importGeneratedFile: (file: File, options?: GeneratedImportOptions) =>
+        persistGenerated(file, commitGenerated, isCurrent, options),
+      getAiConfig: () => aiConfig,
+      getActivePermissions: () => owner ? undefined : aiConfig.agents[aiConfig.activeAgent]?.permissions,
+    };
+  }
+
+  async function runAiSingleTool(tool: string, args: Record<string, unknown>, reason?: string) {
+    return executeAiTool(tool, args, makeAiRuntime());
+  }
+
+  function handleUndoAiTurn(turnId: string) {
+    if (aiAbortRef.current || !canUndoEditGroup(history, turnId)) {
+      setNotice("This reply is not the latest uninterrupted edit. Your other changes were kept.");
+      return;
+    }
+    setBeforePreset(undefined);
+    setShowBeforePreset(false);
+    const event = { id: uid(), at: new Date().toISOString(), actor: editorName.trim() || "Local editor", summary: "Undid AI reply" };
+    setHistory((current) => {
+      const next = undoEditGroup(current, turnId);
+      if (next === current) return current;
+      return { ...next, current: appendProjectActivity(next.current, current.current.activity ?? [], event) };
+    });
+  }
+
+  async function runAiPromptSession(promptText: string) {
+    if (aiAbortRef.current || aiConfig.route === "cli") return;
+    aiLastPromptRef.current = promptText;
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
+    const turnId = uid();
+    const runtime = makeAiRuntime(turnId, ctrl.signal);
+    const activeProv = aiConfig.providers[aiConfig.activeProvider];
+    const providerLabel = hasConfiguredApiKey(activeProv)
+      ? `${activeProv.name}${activeProv.model ? ` (${activeProv.model})` : ""}`
+      : "Offline Planner";
+    const priorTurns = aiTurns.filter((turn) => turn.reply && !turn.error && !turn.undone).slice(-16);
+    const countQuestion = isTimelineClipCountQuestion(promptText);
+    const canInspectPicture = hasConfiguredApiKey(activeProv) && requestsTimelineVision(promptText);
+    let capturedFrames = 0;
+    const generateVideo = requestsGeneratedVideo(promptText);
+    const generateImage = imageGenerationRequested(promptText);
+    let imageGenerationAttempted = false;
+    const explicitAgentRegistration = (message: string) =>
+      /\b(?:add|register|save|set up|connect|configure)\b[\s\S]{0,100}\b(?:cli|coding agent|agent profile|mcp)\b/i.test(message)
+      && !/\b(?:do not|don’t|don't|never)\b/i.test(message);
+    const canProposeAgent = explicitAgentRegistration(promptText)
+      || Boolean(priorTurns.at(-1) && explicitAgentRegistration(priorTurns.at(-1)!.prompt)
+        && /\b(?:command|executable|path)\b/i.test(priorTurns.at(-1)!.reply));
+    let completedSteps = 0;
+
+    setAiBusy(true);
+    setAiLastError(null);
+    setAiCurrentStep(countQuestion ? "Checking the timeline…" : "Planning edits…");
+    setAiSummary("");
+    setAiProviderLabel(providerLabel);
+    setAiTurns((prev) => [...prev, {
+      id: turnId, prompt: promptText, reply: "", source: countQuestion ? "Cutlane" : providerLabel,
+      steps: [], undoCount: 0, createdAt: Date.now(),
+    }].slice(-64));
+
+    const stateJson = () => summarizeProjectForAi(runtime.getProject(), runtime.getSelectedClipId(), runtime.getPlayhead());
+    try {
+      const result = await runAiSession({
+        signal: ctrl.signal,
+        assertCurrent: runtime.assertCurrent,
+        plan: async (outcomes) => {
+          if (countQuestion) return outcomes.length
+            ? { calls: [], source: "Cutlane", summary: describeTimelineClipCount(runtime.getProject().clips.length) }
+            : { calls: [{ tool: "project.get_state", args: {} }], source: "Cutlane", summary: "Checking the timeline" };
+          setAiCurrentStep(outcomes.length ? "Reviewing tool results…" : "Planning edits…");
+          return planAiEdits(promptText, stateJson(), formatToolSchemasForPrompt(canInspectPicture), aiConfig, ctrl.signal, priorTurns, outcomes);
+        },
+        onRound: (source) => {
+          setAiProviderLabel(source);
+          setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? { ...turn, source } : turn));
+        },
+        execute: async (call): Promise<AiToolOutcome> => {
+          const stepId = uid();
+          const startedAt = Date.now();
+          const title = call.tool === AI_FRAME_TOOL ? "Preparing a timeline still for visual analysis…"
+            : call.tool === "assets.generate_video_code" ? "Rendering your video…" : "Running editor tools…";
+          setAiCurrentStep(title);
+          setAiSummary(title);
+          const record: AiToolExecutionLog = { id: stepId, tool: call.tool, args: call.args, status: "running", startedAt };
+          setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? { ...turn, steps: [...turn.steps, record] } : turn));
+          let outcome: AiToolOutcome;
+          try {
+            if (call.tool === "assets.generate_image_ai") {
+              if (!generateImage) throw new Error("Ask for a new image before using the image generation model.");
+              if (imageGenerationAttempted) throw new Error("Only one image can be generated per chat request.");
+              imageGenerationAttempted = true;
+            }
+            if (generateVideo && call.tool === "timeline.delete_clip") throw new Error("Original clips were kept while generating the video.");
+            if (call.tool === "settings.offer_cli_profile" && !canProposeAgent) {
+              throw new Error("Ask explicitly to add a CLI coding agent before suggesting a profile.");
+            }
+            if (call.tool === AI_FRAME_TOOL) {
+              if (!canInspectPicture) throw new Error("Ask explicitly for a visual review of the timeline before sending a still to the selected AI provider.");
+              if (capturedFrames >= AI_FRAME_LIMIT) throw new Error("Up to four frames can be inspected in one request.");
+              const { captureAiTimelineFrame } = await import("./ai-timeline-frame");
+              runtime.assertCurrent();
+              const frame = await captureAiTimelineFrame(runtime.getProject(), call.args.at === undefined ? runtime.getPlayhead() : call.args.at, ctrl.signal);
+              runtime.assertCurrent();
+              capturedFrames++;
+              outcome = { tool: call.tool, ok: true, output: `Prepared timeline preview still at ${frame.at.toFixed(3)}s for ${activeProv.name}.`, visionFrame: frame };
+            } else {
+              const output = call.tool === "settings.offer_cli_profile"
+                ? offerAiCliProfile(call.args)
+                : await executeAiTool(call.tool, call.args, runtime);
+              const detail = call.tool === "project.get_state" ? stateJson()
+                : ["timeline.list_keyframes", "timeline.list_geometry_keyframes"].includes(call.tool) ? output : undefined;
+              outcome = { tool: call.tool, ok: true, output, detail };
+              completedSteps++;
+            }
+          } catch (error) {
+            outcome = { tool: call.tool, ok: false, output: errorMessage(error) };
+          }
+          setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? {
+            ...turn, steps: turn.steps.map((step) => step.id === stepId ? {
+              ...step, output: outcome.output, status: outcome.ok ? "done" : "error", finishedAt: Date.now(),
+            } : step),
+          } : turn));
+          return outcome;
+        },
+      });
+      if (!ctrl.signal.aborted) {
+        setAiTurns((turns) => turns.map((turn) => turn.id === turnId
+          ? { ...turn, reply: result.reply, source: result.source } : turn));
+      }
+    } catch (error) {
+      if (!ctrl.signal.aborted) {
+        const msg = errorMessage(error);
+        // Retry is only safe before a successful tool has possibly edited the timeline.
+        if (!completedSteps && !imageGenerationAttempted) setAiLastError(msg);
+        setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? { ...turn, error: msg } : turn));
+      }
+    } finally {
+      if (ctrl.signal.aborted) setAiTurns((turns) => turns.map((turn) => turn.id === turnId
+        ? { ...turn, reply: completedSteps ? "Stopped. Completed edits are kept unless you undo this reply." : "Stopped." } : turn));
+      if (aiAbortRef.current === ctrl) {
+        aiAbortRef.current = null;
+        setAiBusy(false);
+        setAiCurrentStep("");
+        setAiSummary("");
+      }
+    }
+  }
+
+  useEffect(() => {
+    const win = window as Window & {
+      __CUTLANE_AI__?: {
+        listTools: () => typeof CUTLANE_AI_TOOLS;
+        getState: () => string;
+        exec: (tool: string, args?: Record<string, unknown>) => Promise<string>;
+      };
+    };
+    win.__CUTLANE_AI__ = {
+      listTools: () => CUTLANE_AI_TOOLS,
+      getState: () => summarizeProjectForAi(project, selected ?? undefined, position.current),
+      exec: (tool: string, args: Record<string, unknown> = {}) => runAiSingleTool(tool, args, "External CLI / Agent"),
+    };
+    return () => {
+      delete win.__CUTLANE_AI__;
+    };
+  });
+
+  function applyVideoMotionGraphic(preset: VideoMotionGraphicPreset) {
+    placeOverlay("text", roundTime(position.current, project.fps), videoMotionGraphicClip(preset));
+    setNotice(`Added motion graphic: ${preset.name}`);
+  }
+
   function returnHome() {
     transitionPreviewEnd.current = null;
     audioPreviewHub.pause();
@@ -3468,13 +4002,16 @@ function App() {
       window.clearTimeout(backupTimer.current);
       backupTimer.current = undefined;
     }
-    setHome(true);
-    setPlaying(false);
-    setDialog(null);
-    setFileMenu(false);
-    setTrackMenu(false);
-    setContext(undefined);
-    if (mode === "Photo") setMode("Edit");
+    const leavingPhoto = mode === "Photo";
+    runTransition(() => {
+      setHome(true);
+      setPlaying(false);
+      setDialog(null);
+      setFileMenu(false);
+      setTrackMenu(false);
+      setContext(undefined);
+      if (leavingPhoto) setMode("Edit");
+    }, "home", "back");
     if (dirty && mode !== "Photo" && suppressBackupHistory.current !== history) {
       const slotId = activeDraftId.current;
       const epoch = projectEpoch.current;
@@ -3503,6 +4040,7 @@ function App() {
     edits?: SavedHistory | null,
     revision?: string,
     draftSlotId?: string,
+    photoTransfer?: File,
   ) {
     if (backupTimer.current !== undefined) {
       window.clearTimeout(backupTimer.current);
@@ -3515,6 +4053,12 @@ function App() {
     setBatchTimelines([]);
     setRenderCache(undefined);
     projectEpoch.current++;
+    aiAbortRef.current?.abort();
+    aiLastPromptRef.current = "";
+    setCliProfileDraft(null);
+    const historyKey = path ? `project:${path}` : `draft:${activeDraftId.current}`;
+    setAiTurns(readAiChat(localStorage, historyKey).map((turn) => ({ ...turn, steps: [], undoCount: 0 })));
+    setAiLastError(null);
     setBeforePreset(undefined);
     setShowBeforePreset(false);
     proxyRequests.current.clear();
@@ -3524,8 +4068,15 @@ function App() {
     setVisualDraft(undefined);
     if (p.name !== "Learn Cutlane") setTutorialStep(undefined);
     setHistory(restoreHistory(p, edits));
-    setHome(false);
-    setMode("Edit");
+    if (home) {
+      runTransition(() => {
+        setHome(false);
+        setMode("Edit");
+      }, "video", "forward");
+    } else {
+      setHome(false);
+      setMode("Edit");
+    }
 
     setDialog(null);
     if (path && didSave) remember(path, p);
@@ -3556,6 +4107,7 @@ function App() {
     setRecover(null);
     setFileMenu(false);
     setNotice("");
+    if (photoTransfer) void importPhotoIntoVideo(photoTransfer, projectEpoch.current, false);
   }
   function loadRecovery() {
     if (!recover) return;
@@ -3598,8 +4150,11 @@ function App() {
     edits?: SavedHistory | null,
     revision?: string,
     draftSlotId?: string,
+    photoTransfer?: File,
   ) {
+    const epoch = projectEpoch.current;
     const missingPaths = await findMissingAssetPaths(p);
+    if (photoTransfer && (epoch !== projectEpoch.current || activeWorkspace.current.home || !activeWorkspace.current.photoMode)) return;
     if (missingPaths.length > 0) {
       const missingSet = new Set(missingPaths);
       const missingAssetIds = p.assets.filter((asset) => missingSet.has(asset.path)).map((asset) => asset.id);
@@ -3611,11 +4166,12 @@ function App() {
         revision,
         draftSlotId,
         missingAssetIds,
+        photoTransfer,
       });
       setDialog("missing-media-open");
       return;
     }
-    load(p, path, didSave, edits, revision, draftSlotId);
+    load(p, path, didSave, edits, revision, draftSlotId, photoTransfer);
   }
   function openSavedDraft(id: string) {
     if (!io.desktop) {
@@ -3725,17 +4281,20 @@ function App() {
   function deleteRecentProject(path: string) {
     setRecent((items) => storeRecent(items.filter((item) => item.path !== path)));
   }
-  function open(path?: string) {
+  function open(path?: string, photoTransfer?: File) {
     if (!io.desktop) {
       setNotice(
         "Open this editor in the Cutlane desktop app to load a project.",
       );
       return;
     }
+    const epoch = projectEpoch.current;
     void withBusy("Opening project", async () => {
       if (dirty) await queueBackup(history);
       const result = await io.openProject(path);
-      if (result) await openWithMediaVerification(result.project, result.path, true, result.history, result.revision);
+      if (result && (!photoTransfer || (epoch === projectEpoch.current && activeWorkspace.current.photoMode && !activeWorkspace.current.home))) {
+        await openWithMediaVerification(result.project, result.path, true, result.history, result.revision, undefined, photoTransfer);
+      }
     });
   }
   function save(as = false, copy = false) {
@@ -7587,7 +8146,7 @@ function App() {
         return;
       }
       if (event.key === "Escape" && dialog) {
-        if (!installingUpdate) setDialog(null);
+        if (!installingUpdate) cancelOpenDialog();
         return;
       }
       if (context && event.key === "Escape") {
@@ -7825,7 +8384,7 @@ function App() {
 
   return (
     <main
-      className={`app ${home ? "home-mode" : ""} ${mode === "Color" ? "grading-mode" : ""} ${mode === "Photo" && !home ? "photo-mode" : ""} ${timelineMaximized ? "timeline-maximized" : ""} ${timelineCollapsed ? "timeline-collapsed" : ""} ${timelineFloated ? "timeline-floated" : ""}`}
+      className={`app ${isLaunching ? "is-launching" : ""} ${home ? "home-mode" : ""} ${mode === "Color" ? "grading-mode" : ""} ${mode === "Photo" && !home ? "photo-mode" : ""} ${!home && mode !== "Photo" ? "has-ai-sidebar" : ""} ${timelineMaximized ? "timeline-maximized" : ""} ${timelineCollapsed ? "timeline-collapsed" : ""} ${timelineFloated ? "timeline-floated" : ""}`}
       onContextMenu={(event) => event.preventDefault()}
       style={
         { "--timeline-height": `${timelineHeight}vh` } as React.CSSProperties
@@ -7874,24 +8433,47 @@ function App() {
           renameRecent={renameRecentProject}
           deleteRecent={deleteRecentProject}
           openDraft={openSavedDraft}
+          openPhotoDraft={openPhotoDraftFromHome}
           renameDraft={renameSavedDraft}
           deleteDraft={deleteSavedDraft}
           restore={() => {
             if (recover) loadRecovery();
           }}
           continueEdit={() => {
-            if (mode === "Photo") setMode("Edit");
-            setHome(false);
+            runTransition(() => {
+              if (mode === "Photo") setMode("Edit");
+              setHome(false);
+            }, "video", "forward");
           }}
           settings={() => openSettingsModal("general")}
           shortcuts={() => openSettingsModal("shortcuts")}
           tool={launchTool}
+          systemMonitorMode={systemMonitorMode}
         />
       ) : mode === "Photo" ? (
-        <PhotoEditor close={returnHome} registerClose={(handler) => { photoCloseHandler.current = handler; }} />
+        <PhotoEditor
+          close={() => {
+            setPhotoLaunch(null);
+            returnHome();
+          }}
+          registerClose={(handler) => { photoCloseHandler.current = handler; }}
+          initialImage={photoLaunch?.image ?? null}
+          initialDraftId={photoLaunch?.draftId ?? null}
+          recentVideoProjects={recent.map((r) => ({ name: r.name, path: r.path }))}
+          onSendToVideo={handleSendPhotoToVideo}
+          systemMonitorMode={systemMonitorMode}
+        />
       ) : (
         <>
-          <header className="project-bar">
+          <div className="cutlane-top-loading-strip">
+            <LoadingBar
+              active={Boolean(busy)}
+              label={typeof busy === "string" ? busy : "Working…"}
+              delayMs={400}
+              compact
+            />
+          </div>
+          <header className="project-bar" data-tauri-drag-region>
             <div className="project-left" ref={fileMenuRef}>
               <IconButton
                 label="Back to home page"
@@ -7951,6 +8533,12 @@ function App() {
                       <History /> Restore recent draft
                     </button>
                   )}
+                  <button onClick={() => { setFileMenu(false); setDialog("commands"); }}>
+                    <Command /> Command palette ({shortcuts.commands})
+                  </button>
+                  <button onClick={() => { setFileMenu(false); setDialog("workspace-layout"); }}>
+                    <Columns3 /> Panels
+                  </button>
                   <button onClick={() => { setFileMenu(false); openSettingsModal("general"); }}>
                     <Settings2 /> Settings
                   </button>
@@ -7970,19 +8558,6 @@ function App() {
                   </button>
                 </div>
               )}
-              <span
-                className={`saved-status ${saved === rootProject ? "saved" : ""}`}
-                title={saved === rootProject ? "Saved" : "Auto-saving locally"}
-              >
-                <i className="saved-dot" aria-hidden="true" />
-                {saved === rootProject
-                  ? "Saved"
-                  : project.assets.length || project.clips.length
-                    ? "Auto-save"
-                    : "Local"}
-              </span>
-            </div>
-            <div className="project-center">
               <button
                 className="project-name"
                 onClick={() => setDialog("settings")}
@@ -7990,6 +8565,9 @@ function App() {
               >
                 {project.name}
               </button>
+            </div>
+            <div className="project-drag-spacer" data-tauri-drag-region />
+            <div className="project-center">
               <nav className="workspaces" aria-label={t("Workspaces")}>
                 <button
                   className={mode === "Edit" ? "current" : ""}
@@ -8024,34 +8602,19 @@ function App() {
                 >
                   {t("Audio")}
                 </button>
-                <button
-                  type="button"
-                  className={dialog === "workspace-layout" ? "current" : ""}
-                  title={t("Add or remove panels and customize layout")}
-                  onClick={() => setDialog("workspace-layout")}
-                >
-                  <Columns3 size={13} /> {t("Panels")}
-                </button>
               </nav>
             </div>
+            <div className="project-drag-spacer" data-tauri-drag-region />
             <div className="project-actions">
-              <IconButton label={`${t("Command palette")} (${shortcuts.commands})`} onClick={() => setDialog("commands")}><Command /></IconButton>
-              <IconButton label={t("Open project")} shortcut={shortcuts.open} onClick={() => open()}>
-                <FolderOpen />
-              </IconButton>
-              <IconButton label={t("Save project")} shortcut={shortcuts.save} onClick={() => save()}>
-                <Save />
-              </IconButton>
+              <SystemMonitorPill mode={systemMonitorMode} />
               <button
                 type="button"
-                className="shortcut-pill"
-                title={t("Settings, Shortcuts, Jobs & Plugins")}
-                onClick={() => openSettingsModal("general")}
+                className={`shortcut-pill ai-toggle-btn${aiStudioOpen ? " is-ai-open" : ""}`}
+                title="Toggle AI Sidebar (Ctrl+Shift+A)"
+                aria-pressed={aiStudioOpen}
+                onClick={() => setAiStudioOpen((v) => !v)}
               >
-                <Settings2 size={14} /> <span>{t("Settings")}</span>
-                {activeJob && (
-                  <span className="job-progress-badge">{Math.floor((jobs.find((job) => job.state === "running")?.progress ?? 0) * 100)}%</span>
-                )}
+                <Sparkles size={14} /> <span>AI</span>
               </button>
               <button
                 className="primary export-button"
@@ -8454,6 +9017,14 @@ function App() {
                                   >
                                     <MonitorPlay />
                                   </IconButton>
+                                  {a.kind === "image" && (
+                                    <IconButton
+                                      label={`Edit ${a.name} in Photo Studio`}
+                                      onClick={() => openImageInPhotoStudio(a)}
+                                    >
+                                      <ImageIcon />
+                                    </IconButton>
+                                  )}
                                   <IconButton
                                     label={`Add ${a.name} to timeline`}
                                     onClick={() => addAsset(a.id)}
@@ -8690,6 +9261,26 @@ function App() {
                           else addEffect(id, kind === "filter");
                         })}
                       />
+                      {tab === "Animations" && (
+                        <div className="video-mg-section" style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+                          <div className="section-label">Motion Graphics Pack ({VIDEO_MOTION_GRAPHICS.length})</div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, marginTop: 6 }}>
+                            {VIDEO_MOTION_GRAPHICS.map((mg) => (
+                              <button
+                                key={mg.id}
+                                type="button"
+                                className="subtle"
+                                style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-start", textAlign: "left", padding: "6px 8px", fontSize: 11 }}
+                                title={`${mg.category} · ${mg.durationSec}s · ${mg.animation}`}
+                                onClick={() => applyVideoMotionGraphic(mg)}
+                              >
+                                <span style={{ width: 8, height: 8, borderRadius: 99, background: mg.accent, flexShrink: 0 }} />
+                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mg.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       </>
                     )}
                   </div>
@@ -9305,6 +9896,7 @@ function App() {
               let lastExpanded: WorkspacePanel | null = null;
               for (const panelId of workspaceLayout.order) {
                 if (floatingPanels[panelId]) continue;
+                if (aiStudioOpen && isNarrowViewport && panelId === "inspector") continue;
                 if (hiddenPanels.has(panelId)) {
                   gridTracks.push("28px");
                   gridChildren.push(
@@ -10017,6 +10609,39 @@ function App() {
             <span>{dirty ? "Unsaved" : projectPath ? "Saved" : "Draft"}</span>
             <span>{project.width} × {project.height} · {project.fps} fps</span>
           </footer>
+          <AiSidebar
+            open={aiStudioOpen}
+            width={aiSidebarWidth}
+            onResizeWidth={setAiSidebarWidth}
+            onClose={() => setAiStudioOpen(false)}
+            config={aiConfig}
+            onChangeConfig={setAiConfig}
+            cliProfileDraft={cliProfileDraft}
+            onDismissCliProfile={() => setCliProfileDraft(null)}
+            turns={displayedAiTurns}
+            busy={aiBusy}
+            currentStep={aiCurrentStep}
+            lastError={aiLastError}
+            projectPath={projectPath}
+            onRunPrompt={(p) => void runAiPromptSession(p)}
+            onImportImage={importDirectAiImage}
+            onStop={() => {
+              aiAbortRef.current?.abort();
+              setAiCurrentStep("Stopping…");
+            }}
+            onNewChat={() => {
+              aiAbortRef.current?.abort();
+              setAiTurns([]);
+              aiLastPromptRef.current = "";
+              writeAiChat(localStorage, chatKey, []);
+              setCliProfileDraft(null);
+              setAiLastError(null);
+            }}
+            onUndoTurn={handleUndoAiTurn}
+            onRetryLast={() => {
+              if (aiLastPromptRef.current) void runAiPromptSession(aiLastPromptRef.current);
+            }}
+          />
         </>
       )}
 
@@ -10047,10 +10672,125 @@ function App() {
             }}
             style={{
               position: "fixed",
-              left: clamp(context.x, 8, Math.max(8, window.innerWidth - 210)),
-              top: clamp(context.y, 8, Math.max(8, window.innerHeight - 185)),
+              left: clamp(context.x, 8, Math.max(8, window.innerWidth - 240)),
+              top: clamp(context.y, 8, Math.max(8, window.innerHeight - 360)),
+              maxHeight: "calc(100vh - 20px)",
+              overflowY: "auto",
             }}
           >
+            {(() => {
+              const menuAsset = project.assets.find(({ id }) => id === menuItem.assetId);
+              return menuAsset && menuAsset.kind === "image" ? (
+                <button onClick={() => contextAction(() => openImageInPhotoStudio(menuAsset))}>
+                  <ImageIcon size={15} /> Open in Photo Studio
+                </button>
+              ) : null;
+            })()}
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                split(false);
+              })}
+              disabled={menuLocked}
+            >
+              <Scissors size={15} /> Split at playhead
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                duplicate();
+              })}
+              disabled={menuLocked}
+            >
+              <Copy size={15} /> Duplicate clip
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                toggleKey();
+              })}
+              disabled={menuLocked}
+            >
+              <Sparkles size={15} /> Add / toggle keyframe
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setDialog("keyframe-graph");
+              })}
+            >
+              <SlidersHorizontal size={15} /> Keyframe graph
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setDialog("keyframe-cleanup");
+              })}
+            >
+              <Workflow size={15} /> Smooth keyframes
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setDialog("speed-ramps");
+              })}
+              disabled={menuLocked}
+            >
+              <Sliders size={15} /> Speed &amp; ramp
+            </button>
+            {io.desktop && project.assets.some(({ id, kind }) => id === menuItem.assetId && kind === "video") && (
+              <button
+                onClick={() => contextAction(() => void reverseClipPlayback(menuItem))}
+                disabled={menuLocked || !!busy || activeJob}
+              >
+                <Rewind size={15} /> Reverse clip
+              </button>
+            )}
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setMode("Color");
+                setPanel("Color");
+              })}
+            >
+              <Palette size={15} /> Color grade
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                setClipSelection(menuItem.id);
+                setTab("Animations");
+              })}
+            >
+              <Sparkles size={15} /> Animations &amp; motion
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                commit((p) => ({
+                  ...p,
+                  clips: p.clips.map((c) =>
+                    c.id === menuItem.id
+                      ? { ...c, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }
+                      : c,
+                  ),
+                }));
+              })}
+              disabled={menuLocked}
+            >
+              <Undo2 size={15} /> Reset transform
+            </button>
+            <button
+              onClick={() => contextAction(() => {
+                commit((p) => ({
+                  ...p,
+                  clips: p.clips.map((c) =>
+                    c.id === menuItem.id ? { ...c, volume: c.volume > 0 ? 0 : 1 } : c,
+                  ),
+                }));
+              })}
+              disabled={menuLocked}
+            >
+              <Volume2 size={15} /> {menuItem.volume > 0 ? "Mute clip" : "Unmute clip"}
+            </button>
             <button
               title={shortcuts.compound}
               onClick={() => contextAction(makeCompound)}
@@ -10157,7 +10897,7 @@ function App() {
         <div
           className={dialog === "speech" ? "modal-background speech-background" : "modal-background"}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !installingUpdate) setDialog(null);
+            if (event.target === event.currentTarget && !installingUpdate) cancelOpenDialog();
           }}
         >
           <section
@@ -10188,10 +10928,7 @@ function App() {
               <IconButton
                 label={t("Close dialog")}
                 disabled={installingUpdate}
-                onClick={() => {
-                  if (dialog === "missing-media-open") setPendingOpenProject(null);
-                  setDialog(null);
-                }}
+                onClick={cancelOpenDialog}
               >
                 <X />
               </IconButton>
@@ -10223,7 +10960,7 @@ function App() {
                         bytes: pickedFile.size,
                       };
                     }
-                    if (!replacement) return;
+                    if (!replacement || (pendingOpenProject.photoTransfer && pendingOpenProjectRef.current !== pendingOpenProject)) return;
                     const updatedProject: Project = {
                       ...pendingOpenProject.project,
                       assets: pendingOpenProject.project.assets.map((item) =>
@@ -10243,6 +10980,7 @@ function App() {
                         pendingOpenProject.history as SavedHistory | null,
                         pendingOpenProject.revision,
                         pendingOpenProject.draftSlotId,
+                        pendingOpenProject.photoTransfer,
                       );
                       setNotice(`Relinked ${replacement.name}.`);
                     } else {
@@ -10269,7 +11007,7 @@ function App() {
                         ),
                       })),
                     );
-                    if (!linked.length) return;
+                    if (!linked.length || (pendingOpenProject.photoTransfer && pendingOpenProjectRef.current !== pendingOpenProject)) return;
                     const byId = new Map(linked.map((asset) => [asset.id, asset]));
                     const updatedProject: Project = {
                       ...pendingOpenProject.project,
@@ -10285,6 +11023,7 @@ function App() {
                         pendingOpenProject.history as SavedHistory | null,
                         pendingOpenProject.revision,
                         pendingOpenProject.draftSlotId,
+                        pendingOpenProject.photoTransfer,
                       );
                       setNotice(`Relinked all ${linked.length} missing files.`);
                     } else {
@@ -10305,6 +11044,7 @@ function App() {
                       next.history as SavedHistory | null,
                       next.revision,
                       next.draftSlotId,
+                      next.photoTransfer,
                     );
                   }}
                   onCancel={() => {
@@ -10369,6 +11109,12 @@ function App() {
                   setInterfaceScale={setInterfaceScale}
                   highContrast={highContrast}
                   setHighContrast={setHighContrast}
+                  motionSettings={motionSettings}
+                  onChangeMotionSettings={setMotionSettings}
+                  cursorSettings={cursorSettings}
+                  onChangeCursorSettings={setCursorSettings}
+                  systemMonitorMode={systemMonitorMode}
+                  onChangeSystemMonitorMode={setSystemMonitorMode}
                   autoProxy={autoProxy}
                   onToggleAutoProxy={(enabled) => {
                     setAutoProxy(enabled);
@@ -10507,7 +11253,11 @@ function App() {
               ) : dialog === "social-publish" ? (
                 <SocialPublish key={socialExport} id={socialExport} projectTitle={project.name} offline={localOnly} />
               ) : dialog === "new-project" ? (
-                <ProjectStart dirty={dirty} busy={!!busy} create={confirmNew} />
+                <ProjectStart dirty={dirty} busy={!!busy} create={(next) => {
+                  const photoTransfer = pendingNewPhotoTransfer.current ?? undefined;
+                  pendingNewPhotoTransfer.current = null;
+                  confirmNew(next, photoTransfer);
+                }} />
               ) : dialog === "commands" || dialog === "timeline-index" ? (
                 <EditorSearch key={dialog} entries={searchEntries(dialog === "commands")} index={dialog === "timeline-index"} />
               ) : dialog === "timecode" ? (
@@ -11879,6 +12629,18 @@ function App() {
           </section>
         </div>
       )}
+      <AiWorkingBlocker
+        active={!home && mode !== "Photo" && aiBusy && aiConfig.blockAppWhileWorking}
+        providerLabel={aiProviderLabel}
+        summary={aiCurrentStep || aiSummary}
+        sidebarWidth={aiStudioOpen ? aiSidebarWidth : 0}
+        onStop={() => {
+          aiAbortRef.current?.abort();
+          setAiBusy(false);
+          setAiCurrentStep("");
+        }}
+      />
+      <ScreenTransitionOverlay transition={screenTransition} />
     </main>
   );
 }

@@ -1,11 +1,14 @@
-import { Clapperboard, Download, FolderOpen, HardDrive, Keyboard, Layers, Puzzle, RotateCcw, Settings2, Upload } from "lucide-react";
+import { Clapperboard, Download, FolderOpen, HardDrive, Keyboard, Layers, MousePointer2, Puzzle, RotateCcw, Settings2, Sparkles, Upload } from "lucide-react";
+import { usePerformanceProfile, type MotionLevel, type MotionSettings, type TransitionStyle } from "./app-motion";
+import { CURSOR_THEMES, type CursorSettings, type CursorSize, type CursorTheme } from "./cursor-themes";
+import type { SystemMonitorMode } from "./system-monitor";
 import { useRef, useState, type ReactNode } from "react";
 import { installLanguagePack, parseLanguagePack, type InterfaceLanguage, type LanguagePack } from "./interface-language";
 import { clamp, type Project } from "./model";
 import { Select } from "./select";
 import { ShortcutEditor, type KeyMap } from "./shortcuts";
 
-export type SettingsTab = "general" | "project" | "cache" | "shortcuts" | "jobs" | "plugins" | "updates";
+export type SettingsTab = "general" | "appearance" | "project" | "cache" | "shortcuts" | "jobs" | "plugins" | "updates";
 
 export function SettingsModal({
   initialTab = "general",
@@ -24,6 +27,12 @@ export function SettingsModal({
   setInterfaceScale,
   highContrast,
   setHighContrast,
+  motionSettings,
+  onChangeMotionSettings,
+  cursorSettings,
+  onChangeCursorSettings,
+  systemMonitorMode,
+  onChangeSystemMonitorMode,
   autoProxy,
   onToggleAutoProxy,
   stillLength,
@@ -71,6 +80,12 @@ export function SettingsModal({
   setInterfaceScale: (scale: number) => void;
   highContrast: boolean;
   setHighContrast: (enabled: boolean) => void;
+  motionSettings: MotionSettings;
+  onChangeMotionSettings: (next: MotionSettings) => void;
+  cursorSettings: CursorSettings;
+  onChangeCursorSettings: (next: CursorSettings) => void;
+  systemMonitorMode: SystemMonitorMode;
+  onChangeSystemMonitorMode: (next: SystemMonitorMode) => void;
   autoProxy: boolean;
   onToggleAutoProxy: (enabled: boolean) => void;
   stillLength: number;
@@ -103,11 +118,13 @@ export function SettingsModal({
   onDone: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const perfProfile = usePerformanceProfile();
   const [packName, setPackName] = useState("");
   const packInputRef = useRef<HTMLInputElement>(null);
 
   const navItems: { id: SettingsTab; label: string; icon: ReactNode }[] = [
     { id: "general", label: t("General"), icon: <Settings2 size={14} /> },
+    { id: "appearance", label: t("Appearance"), icon: <Sparkles size={14} /> },
     { id: "project", label: t("Project"), icon: <Clapperboard size={14} /> },
     { id: "cache", label: t("Playback & Cache"), icon: <HardDrive size={14} /> },
     { id: "shortcuts", label: t("Shortcuts"), icon: <Keyboard size={14} /> },
@@ -245,6 +262,112 @@ export function SettingsModal({
                     onChange={(event) => void onToggleLocalOnly(event.currentTarget.checked)}
                   />
                 </label>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "appearance" && (
+            <div className="settings-cards">
+              <div className="settings-card">
+                <div className="settings-card-title">{t("Animations & Screen Transitions")}</div>
+                <div className="settings-row">
+                  <span>{t("Motion")}</span>
+                  <Select
+                    id="editor-motion-level"
+                    aria-label="Motion"
+                    value={motionSettings.level}
+                    onChange={(value) =>
+                      onChangeMotionSettings({ ...motionSettings, level: value as MotionLevel })
+                    }
+                  >
+                    <option value="auto">Auto (adapts to system power)</option>
+                    <option value="full">Enable (full waves, panels &amp; launch)</option>
+                    <option value="subtle">Subtle (short fades only)</option>
+                    <option value="off">Disable (instant)</option>
+                  </Select>
+                </div>
+                <div className="settings-row">
+                  <span>{t("Transition style")}</span>
+                  <Select
+                    id="editor-transition-style"
+                    aria-label="Transition style"
+                    value={motionSettings.transitionStyle}
+                    disabled={motionSettings.level === "off"}
+                    onChange={(value) =>
+                      onChangeMotionSettings({
+                        ...motionSettings,
+                        transitionStyle: value as TransitionStyle,
+                      })
+                    }
+                  >
+                    <option value="water">Water wave</option>
+                    <option value="ripple">Ripple</option>
+                    <option value="slide">Slide</option>
+                    <option value="fade">Fade</option>
+                  </Select>
+                </div>
+                <small className="minor-copy" style={{ display: "block", marginTop: 6 }}>
+                  System profile: <strong>{perfProfile.tier.toUpperCase()}</strong> ({perfProfile.reason})
+                </small>
+              </div>
+
+              <div className="settings-card">
+                <div className="settings-card-title">
+                  <MousePointer2 size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                  {t("Mouse pointer")}
+                </div>
+                <div className="settings-row">
+                  <span>{t("Pointer theme")}</span>
+                  <Select
+                    id="editor-cursor-theme"
+                    aria-label="Mouse pointer"
+                    value={cursorSettings.theme}
+                    onChange={(value) =>
+                      onChangeCursorSettings({ ...cursorSettings, theme: value as CursorTheme })
+                    }
+                  >
+                    {CURSOR_THEMES.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="settings-row">
+                  <span>{t("Pointer size")}</span>
+                  <Select
+                    id="editor-cursor-size"
+                    aria-label="Pointer size"
+                    value={cursorSettings.size}
+                    disabled={cursorSettings.theme === "system"}
+                    onChange={(value) =>
+                      onChangeCursorSettings({ ...cursorSettings, size: value as CursorSize })
+                    }
+                  >
+                    <option value="normal">Normal (32px)</option>
+                    <option value="large">Large (48px)</option>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="settings-card">
+                <div className="settings-card-title">{t("System monitor")}</div>
+                <div className="settings-row">
+                  <span>{t("Title bar display")}</span>
+                  <Select
+                    id="editor-system-monitor"
+                    aria-label="System monitor"
+                    value={systemMonitorMode}
+                    onChange={(value) => onChangeSystemMonitorMode(value as SystemMonitorMode)}
+                  >
+                    <option value="dot">Dot (default)</option>
+                    <option value="always">Always show</option>
+                    <option value="off">Off</option>
+                  </Select>
+                </div>
+                <small className="minor-copy" style={{ display: "block", marginTop: 6 }}>
+                  Dot expands on mouse over without shifting buttons. Off stops polling.
+                </small>
               </div>
             </div>
           )}

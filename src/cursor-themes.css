@@ -1,0 +1,86 @@
+/* Custom mouse pointer themes (15 themes) — applies everywhere including dropdown portals & menus */
+:root[data-cursor-theme]:not([data-cursor-theme="system"]),
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) body,
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) .app,
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) .select-menu,
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) .menu,
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) .photo-popover,
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) .photo-export-popover,
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) [role="listbox"],
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) [role="menu"],
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) [role="dialog"] {
+  cursor: var(--cutlane-cursor-arrow, default) !important;
+}
+
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) :is(
+  a,
+  button,
+  summary,
+  select,
+  option,
+  label.field,
+  [role="button"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  .select-trigger,
+  .select-option,
+  .menu button,
+  .photo-color-well,
+  .photo-color-well input
+):not(:disabled):not([aria-disabled="true"]) {
+  cursor: var(--cutlane-cursor-pointer, pointer) !important;
+}
+
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) :is(
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  [aria-disabled="true"]
+) {
+  cursor: var(--cutlane-cursor-not-allowed, not-allowed) !important;
+}
+
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) :is(
+  input[type="text"],
+  input[type="search"],
+  input[type="number"],
+  input[type="url"],
+  input[type="email"],
+  textarea,
+  .photo-stage.tool-text
+) {
+  cursor: var(--cutlane-cursor-text, text) !important;
+}
+
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) .photo-stage.tool-hand {
+  cursor: var(--cutlane-cursor-grab, grab) !important;
+}
+
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) .photo-stage.tool-hand:active {
+  cursor: var(--cutlane-cursor-grabbing, grabbing) !important;
+}
+
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) :is(
+  .photo-stage.tool-eyedropper,
+  .photo-stage.tool-shape,
+  .photo-stage.tool-crop,
+  .photo-stage.tool-select,
+  .photo-stage.tool-lasso,
+  .photo-stage.tool-wand,
+  .photo-stage.tool-fill,
+  .photo-stage.tool-gradient,
+  .photo-stage.tool-clone,
+  .photo-stage.tool-heal,
+  .photo-stage.tool-redeye
+) {
+  cursor: var(--cutlane-cursor-crosshair, crosshair) !important;
+}
+
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) .photo-inspector-resizer {
+  cursor: var(--cutlane-cursor-ew, ew-resize) !important;
+}
+
+:root[data-cursor-theme]:not([data-cursor-theme="system"]) [data-busy="true"] {
+  cursor: var(--cutlane-cursor-busy, wait) !important;
+}

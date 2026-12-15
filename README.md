@@ -16,6 +16,16 @@ Use **Ctrl+C**, **Ctrl+V**, **Ctrl+D** and **Ctrl+A** for timeline copy, paste, 
 
 The **Color** workspace supports serial grades on individual visual clips and compounds. It includes lift, gamma and gain wheels and RGB values, exposure, contrast, temperature, tint, saturation, hue, linked and per-channel curves, a preview bypass and four source scopes. Scopes sample source media available to the viewer.
 
+## AI Studio
+
+Open **AI Studio** with **Ctrl+Shift+A**. **API** is the in-app chat: it can inspect the current timeline, run several editor tools in order, and answer using their results. Expand **Tool activity** to see what ran. Recent completed messages stay on this device for the current project; API requests include recent context and current timeline details. **New chat** clears that project's conversation.
+
+In **AI settings → API**, choose **Add provider** for an OpenAI-compatible Chat Completions endpoint or an Anthropic-compatible Messages endpoint. Enter its API base URL, choose a listed model or enter a model ID, and add a key if required. Remote endpoints must use HTTPS. Desktop keys are kept in Windows Credential Manager.
+
+**CLI bridge** is separate from in-app chat. Save the project, then add a coding-agent profile and export its Cutlane MCP configuration for the external agent. You can also ask in API chat: “Add a CLI coding agent named Review Agent using the executable review-agent.” Review and save the suggested profile explicitly. Cutlane doesn't install or start external agents. New custom profiles start with edit permissions off.
+
+Try “How many clips are on the timeline?” or “Make a whoosh sound effect and add it at the playhead.” Sound effects are rendered locally as editable stereo WAV clips. A supported effect can also be requested for **Media Library only**. This synthesizer is for sound effects, not speech or full songs.
+
 ## Project, source and timeline tools
 
 - Use **Ctrl+K** to find a command or preset. **Ctrl+F** searches the active timeline for clips, captions, effects and markers. **Ctrl+J** jumps to a timecode.
