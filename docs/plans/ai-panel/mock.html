@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><title>Cutlane AI sidebar mock</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{background:#07080b;color:#e8ebf0;font:13px system-ui,"Segoe UI",sans-serif;width:1600px;padding:24px}
+h2{font-size:15px;margin:0 0 10px;color:#8fd8de}.win{width:1366px;height:700px;background:#0f1116;border:1px solid #2a2f3a;border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.bar{height:44px;background:#161a22;border-bottom:1px solid #2a2f3a;display:flex;align-items:center;gap:10px;padding:0 12px}.sp{flex:1}
+.b{padding:6px 11px;border:1px solid #2a2f3a;border-radius:6px;white-space:nowrap}.pri{background:#00bfc9;border-color:#00bfc9;color:#061416;font-weight:700}.on{background:#1b2c46;border-color:#4f8cff}
+.dot{width:10px;height:10px;border-radius:50%;background:#f45d6d;box-shadow:0 0 0 4px #f45d6d33}
+.body{flex:1;display:flex;min-height:0}.lib{width:250px;border-right:1px solid #2a2f3a;padding:14px;color:#7d8594}.mid{flex:1;display:flex;flex-direction:column}
+.view{flex:1;margin:14px;background:#000;border-radius:6px;display:grid;place-items:center;color:#7d8594}.tl{height:230px;border-top:1px solid #2a2f3a;padding:12px;color:#7d8594}
+.side{width:360px;border-left:1px solid #2a2f3a;background:#13161d;display:flex;flex-direction:column;min-height:0}
+.head{height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #2a2f3a}.head strong{font-size:14px}
+.ico{width:28px;height:28px;display:grid;place-items:center;border:1px solid #2a2f3a;border-radius:6px;color:#aab1bd}
+.log{flex:1;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.me{align-self:flex-end;background:#1b2c46;border-radius:10px 10px 2px 10px;padding:9px 12px;max-width:85%}
+.ai{background:#1a1e27;border:1px solid #2a2f3a;border-radius:10px 10px 10px 2px;padding:10px 12px;line-height:1.5}
+.step{display:flex;justify-content:space-between;color:#aab1bd;border-top:1px solid #2a2f3a;padding-top:7px;margin-top:7px}.ok{color:#34d399}
+.foot{padding:12px;border-top:1px solid #2a2f3a;display:flex;flex-direction:column;gap:8px}.chips{display:flex;gap:6px}.chip{border:1px solid #2a2f3a;border-radius:20px;padding:4px 10px;color:#aab1bd;font-size:12px}
+.input{border:1px solid #3a4150;border-radius:10px;padding:10px;color:#6f7786;height:76px;background:#0f1116}.row{display:flex;align-items:center;gap:8px}
+.pick{border:1px solid #2a2f3a;border-radius:6px;padding:5px 9px;font-size:12px}
+.cards{display:flex;gap:24px;margin-top:22px}.card{width:360px;height:520px}.card .side{width:360px;height:490px;border:1px solid #2a2f3a;border-radius:10px;overflow:hidden}
+.f{display:flex;flex-direction:column;gap:5px}.f label{color:#8a92a0;font-size:12px}.field{border:1px solid #2a2f3a;border-radius:7px;padding:8px 10px;background:#0f1116;display:flex;justify-content:space-between}
+.opt{padding:7px 10px;border-bottom:1px solid #222733;display:flex;justify-content:space-between;color:#c6ccd6}.muted{color:#7d8594}
+</style>
+<h2>1. Video editor with the AI sidebar open (short title bar)</h2>
+<div class="win">
+ <div class="bar"><span class="b">&#8962;</span><span class="b">Menu &#9662;</span><span class="muted">Untitled project</span><span class="sp"></span><span class="b on">Edit</span><span class="b">Color</span><span class="b">Audio</span><span class="sp"></span><span class="dot"></span><span class="b on">&#10022; AI</span><span class="b pri">Export</span><span class="muted">&#8212; &nbsp; &#9633; &nbsp; &#10005;</span></div>
+ <div class="body"><div class="lib">Media library</div><div class="mid"><div class="view">Player</div><div class="tl">Timeline</div></div>
+  <div class="side">
+   <div class="head"><strong>&#10022; AI</strong><span class="sp"></span><span class="ico">+</span><span class="ico">&#9881;</span><span class="ico">&#10005;</span></div>
+   <div class="log">
+    <div class="me">Make this clip look cinematic and add a title "Goa"</div>
+    <div class="ai">Done. I graded the clip and added the title.
+     <div class="step"><span>Color grade on clip 1</span><span class="ok">&#10003;</span></div>
+     <div class="step"><span>Title "Goa" at 0:00</span><span class="ok">&#10003;</span></div>
+     <div class="step"><span class="b">&#8630; Undo</span></div></div>
+   </div>
+   <div class="foot"><div class="chips"><span class="chip">Cinematic look</span><span class="chip">Add title</span><span class="chip">Speed up</span></div>
+    <div class="input">Ask for an edit&#8230;</div>
+    <div class="row"><span class="pick">Gemini &middot; &lt;model from list&gt; &#9662;</span><span class="sp"></span><span class="b pri">Send</span></div></div>
+  </div>
+ </div>
+</div>
+<div class="cards">
+ <div class="card"><h2>2. No key yet</h2><div class="side"><div class="head"><strong>&#10022; AI</strong><span class="sp"></span><span class="ico">&#9881;</span><span class="ico">&#10005;</span></div>
+  <div class="log" style="justify-content:center;align-items:center;text-align:center"><strong>Connect an AI</strong><span class="muted">Add your own key, or use Ollama on this PC.</span><span class="b pri">Set up</span><span class="muted">Simple edits work offline.</span></div></div></div>
+ <div class="card"><h2>3. Settings (inside the sidebar)</h2><div class="side"><div class="head"><span class="ico">&#8592;</span><strong>AI settings</strong><span class="sp"></span><span class="ico">&#10005;</span></div>
+  <div class="log"><div class="f"><label>Provider</label><div class="field">Google Gemini <span>&#9662;</span></div></div>
+   <div class="f"><label>API key</label><div class="field">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull; <span class="ok">Saved</span></div></div>
+   <div class="f"><label>Model &nbsp;&middot;&nbsp; list loaded from provider &#8635;</label><div class="field">Search models&#8230; <span>&#9662;</span></div>
+    <div style="border:1px solid #2a2f3a;border-radius:7px"><div class="opt">&lt;model 1&gt;<span class="ok">&#10003;</span></div><div class="opt">&lt;model 2&gt;</div><div class="opt">&lt;model 3&gt;</div></div></div>
+   <div class="row"><span class="b">Test connection</span><span class="ok">Connected</span></div>
+   <div class="muted">&#9656; Advanced (base URL)</div><div class="muted">&#9656; Coding agents (CLI / MCP)</div><div class="muted">&#9656; What AI can do</div></div></div></div>
+ <div class="card"><h2>4. CPU / RAM dot</h2><div class="side" style="height:200px"><div class="log" style="gap:26px">
+   <div class="row"><span class="muted" style="width:90px">Normal</span><span class="dot"></span></div>
+   <div class="row"><span class="muted" style="width:90px">Mouse over</span><span class="b" style="border-radius:20px"><span style="color:#8fc7ff">CPU 16%</span> &nbsp;&middot;&nbsp; <span style="color:#f45d6d">RAM 91%</span></span></div>
+   <div class="muted">Dot color follows the higher of the two: green, amber, red.</div></div></div></div>
+</div>
