@@ -668,6 +668,62 @@ function decorate(ctx:CanvasRenderingContext2D,base:CanvasRenderingContext2D,aux
     ctx.stroke();ctx.restore();
     stamp(ctx,c.s("label")+"  "+(input.track?.length?"LOCK":"AIM"),cx*w+size*.65,cy*h-size*.90,h*.038);
     stamp(ctx,Math.round(cx*100)+" / "+Math.round(cy*100),cx*w+size*.76,cy*h+size*.94,h*.026);
+  } else if(id===101) {
+    // Halo Blur Bloom (yo7p_ggb6tI)
+    const intensity=c.n("a")/100, spd=c.n("b")/50;
+    const pulse=.55+.45*Math.sin(t*tau*spd);
+    ctx.save();
+    ctx.globalCompositeOperation="screen";
+    ctx.globalAlpha=.52*intensity*pulse;
+    ctx.filter=`blur(${Math.max(2,w*.016*intensity*pulse)}px) brightness(${1+.6*intensity})`;
+    ctx.drawImage(ctx.canvas,0,0,w,h);
+    ctx.filter="none";
+    ctx.restore();
+  } else if(id===102) {
+    // Keyframed Color Shift (fKNDlT5JbTY)
+    const phase=unit(t/4);
+    const hue=c.n("a")*phase;
+    const sat=100+c.n("b")*phase;
+    const snap=base.canvas;
+    ctx.save();
+    ctx.clearRect(0,0,w,h);
+    ctx.filter=`hue-rotate(${hue.toFixed(1)}deg) saturate(${Math.max(10,sat).toFixed(0)}%)`;
+    ctx.drawImage(snap,0,0);
+    ctx.filter="none";
+    ctx.restore();
+  } else if(id===103) {
+    // Manga Bad-TV & Negative (8iUsXyzROCA)
+    const power=c.n("a")/100*(.45+.55*beat), negProb=c.n("b")/100;
+    const snap=base.canvas;
+    const tick=Math.floor(t*24);
+    ctx.save();
+    if(rand(tick*17+3)<negProb*(.35+.5*beat)) ctx.filter="invert(1) contrast(1.2)";
+    const bands=14;
+    for(let i=0;i<bands;i++) {
+      const bh=h/bands, dx=(rand(tick*41+i*13)-.5)*w*.14*power;
+      ctx.drawImage(snap,0,i*bh,w,bh,dx,i*bh,w,bh+1);
+    }
+    ctx.filter="none";
+    ctx.fillStyle=`rgba(255,255,255,${.14*power})`;
+    for(let y=0;y<h;y+=Math.max(3,Math.round(h/85))) ctx.fillRect(0,y,w,1);
+    ctx.restore();
+  } else if(id===104) {
+    // Smooth Dual Ripple Glow (ml-OEIOwF5k & nvL0WYaBQKQ)
+    const twist=c.n("a")/100, spd=c.n("b")/40;
+    const snap=base.canvas;
+    const strips=40, sh=h/strips;
+    for(let i=0;i<strips;i++) {
+      const v=i/strips;
+      const dx=(Math.sin(v*16+t*6*spd)*w*.018+Math.sin(v*29-t*9*spd)*w*.009)*twist;
+      ctx.drawImage(snap,0,i*sh,w,sh,dx,i*sh,w,sh+1);
+    }
+    ctx.save();
+    ctx.globalCompositeOperation="screen";
+    const grad=ctx.createRadialGradient(w*.5,h*.5,w*.06,w*.5,h*.5,w*.6);
+    grad.addColorStop(0,`rgba(160,245,255,${.28*twist})`);
+    grad.addColorStop(1,"rgba(0,0,0,0)");
+    ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
+    ctx.restore();
   }
 }
 

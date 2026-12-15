@@ -1,3 +1,4 @@
+import "./check-keyframe-graph.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "vite";
 

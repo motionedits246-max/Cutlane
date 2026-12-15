@@ -1,177 +1,3930 @@
 {
-  "vector-shape": {"name": "Vector shape", "renderer": "canvas", "seconds": 0.65, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {}, "options": [{"key": "shape", "label": "Shape", "type": "select", "default": "Rectangle", "values": ["Rectangle", "Ellipse", "Line", "Arrow", "Polygon", "Highlight box", "Underline", "Progress bar", "Pointer", "Phone frame", "Tablet frame", "Monitor frame"]}, {"key": "width", "label": "Width (%)", "type": "number", "default": 46, "min": 1, "max": 100, "step": 1}, {"key": "height", "label": "Height (%)", "type": "number", "default": 24, "min": 1, "max": 100, "step": 1}, {"key": "stroke", "label": "Outline width", "type": "number", "default": 4, "min": 0, "max": 40, "step": 1}, {"key": "radius", "label": "Corner rounding", "type": "number", "default": 12, "min": 0, "max": 100, "step": 1}, {"key": "sides", "label": "Polygon sides", "type": "number", "default": 5, "min": 3, "max": 12, "step": 1}, {"key": "fill", "label": "Fill", "type": "select", "default": "Gradient", "values": ["Gradient", "Solid", "None"]}, {"key": "reveal", "label": "Entrance", "type": "select", "default": "None", "values": ["None", "Draw", "Pop", "Slide", "Fade"]}, {"key": "accent", "label": "Outline and gradient", "type": "color", "default": "#f2d296"}]},
-  "animated-background": {"name": "Animated background", "renderer": "canvas", "seconds": 1, "unit": "block", "stagger": 0, "phase": "loop", "ease": "linear", "tracks": {}, "options": [{"key": "mode", "label": "Background", "type": "select", "default": "Gradient", "values": ["Gradient", "Film grain", "Bokeh", "Particles"]}, {"key": "period", "label": "Loop duration (seconds)", "type": "number", "default": 4, "min": 1, "max": 30, "step": 0.25}, {"key": "accent", "label": "Color", "type": "color", "default": "#579FC5"}]},
-  "timeline-generator": {"name": "Timeline generator", "renderer": "canvas", "seconds": 1, "unit": "block", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "mode", "label": "Generator", "type": "select", "default": "Counter", "values": ["Counter", "Countdown", "Progress ring"]}, {"key": "from", "label": "Start value", "type": "number", "default": 0, "min": -1000000, "max": 1000000, "step": 1}, {"key": "to", "label": "End value", "type": "number", "default": 100, "min": -1000000, "max": 1000000, "step": 1}, {"key": "accent", "label": "Ring color", "type": "color", "default": "#71C8FF"}]},
-  "scanline-title": {"name": "Scanline Text", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {}, "shape": "scanlines"},
-  "ta001": {"name": "Fade-In", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {"alpha": [[0, 0], [1, 1]]}},
-  "ta002": {"name": "Slide-Up", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {"y": [[0, 30], [1, 0]], "alpha": [[0, 0], [1, 1]]}, "adjust": {"key": "y", "label": "Distance (px)", "default": 30, "min": 0, "max": 250, "step": 1}},
-  "ta003": {"name": "Slide-From-Side", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {"travel": [[0, -1.1], [1, 0]], "blur": [[0, 8], [1, 0]]}, "direction": "horizontal"},
-  "ta004": {"name": "Pop", "seconds": 0.4, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {"scale": [[0, 0], [0.68, 1.1], [1, 1]]}, "adjust": {"key": "scale", "label": "Overshoot (%)", "default": 10, "min": 0, "max": 60, "step": 1}},
-  "ta005": {"name": "Zoom-In", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {"scale": [[0, 2], [1, 1]], "alpha": [[0, 0], [1, 1]]}, "adjust": {"key": "scale", "label": "Start scale (%)", "default": 200, "min": 100, "max": 380, "step": 1}},
-  "ta006": {"name": "Drop-In", "seconds": 0.6, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {"y": [[0, -80], [0.64, 0], [0.78, -11], [0.9, 0], [0.95, -3], [1, 0]]}, "adjust": {"key": "y", "label": "Drop distance (px)", "default": 80, "min": 0, "max": 300, "step": 1}},
-  "ta007": {"name": "Blur-In", "seconds": 0.6, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {"blur": [[0, 20], [1, 0]], "alpha": [[0, 0], [1, 1]]}, "adjust": {"key": "blur", "label": "Blur (px)", "default": 20, "min": 0, "max": 80, "step": 1}},
-  "ta008": {"name": "Wipe-Right", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "smooth", "phase": "enter", "tracks": {}, "shape": "wipe", "direction": "horizontal", "adjust": {"key": "soft", "label": "Edge softness (%)", "default": 0, "min": 0, "max": 25, "step": 1}},
-  "ta009": {"name": "Rise-Reveal", "seconds": 0.6, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {"rise": [[0, 1.05], [1, 0]]}, "shape": "baseline", "adjust": {"key": "edge", "label": "Mask edge (%)", "default": 100, "min": 40, "max": 160, "step": 1}},
-  "ta010": {"name": "Spread-In", "renderer": "canvas", "seconds": 0.8, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "spacing", "label": "Start spacing (%)", "type": "number", "default": 60, "min": 0, "max": 200, "step": 1}], "speech": false},
-  "ta011": {"name": "Flip-Up", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {"tilt": [[0, -90], [1, 0]]}, "direction": "hinge"},
-  "ta012": {"name": "Stamp", "seconds": 0.3, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {"scale": [[0, 2.5], [0.6, 2], [0.8, 1], [1, 1]], "x": [[0, 0], [0.79, 0], [0.84, 5], [0.91, -4], [1, 0]], "shadow": [[0, 0], [0.79, 0], [0.82, 1], [1, 0]]}, "adjust": {"key": "impact", "label": "Impact strength (%)", "default": 100, "min": 0, "max": 200, "step": 1}},
-  "ta013": {"name": "Fade-Out", "seconds": 0.4, "unit": "block", "stagger": 0, "ease": "in", "phase": "exit", "tracks": {"alpha": [[0, 1], [1, 0]]}},
-  "ta014": {"name": "Sink-Out", "seconds": 0.4, "unit": "block", "stagger": 0, "ease": "in", "phase": "exit", "tracks": {"y": [[0, 0], [1, 30]], "alpha": [[0, 1], [1, 0]]}, "direction": "vertical"},
-  "ta015": {"name": "Pop-Out", "seconds": 0.35, "unit": "block", "stagger": 0, "ease": "linear", "phase": "exit", "tracks": {"scale": [[0, 1], [0.31, 1.08], [1, 0]]}},
-  "ta016": {"name": "Zoom-Away", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "in", "phase": "exit", "tracks": {"scale": [[0, 1], [1, 2]], "alpha": [[0, 1], [1, 0]]}},
-  "ta017": {"name": "Blur-Out", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "in", "phase": "exit", "tracks": {"blur": [[0, 0], [1, 20]], "alpha": [[0, 1], [1, 0]]}, "adjust": {"key": "blur", "label": "Blur (px)", "default": 20, "min": 0, "max": 80, "step": 1}},
-  "ta018": {"name": "Wipe-Out", "seconds": 0.4, "unit": "block", "stagger": 0, "ease": "smooth", "phase": "exit", "tracks": {}, "shape": "wipe", "direction": "horizontal"},
-  "ta019": {"name": "Typewriter", "seconds": 0.06666666666666667, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {}, "typing": "characters", "cursor": true},
-  "ta020": {"name": "Letter Cascade", "renderer": "canvas", "seconds": 0.3, "unit": "letter", "stagger": 0.06666666666666667, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "height", "label": "Drop height (px)", "type": "number", "default": 70, "min": 0, "max": 360, "step": 1}], "speech": false},
-  "ta021": {"name": "Letter Pop", "renderer": "canvas", "seconds": 0.15, "unit": "letter", "stagger": 0.13333333333333333, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "overshoot", "label": "Overshoot (%)", "type": "number", "default": 15, "min": 0, "max": 60, "step": 1}], "speech": false},
-  "ta022": {"name": "Wave", "renderer": "canvas", "seconds": 1.5, "unit": "letter", "stagger": 0, "phase": "loop", "ease": "linear", "tracks": {}, "options": [{"key": "height", "label": "Wave height (px)", "type": "number", "default": 30, "min": 0, "max": 180, "step": 1}, {"key": "wavelength", "label": "Wavelength (letters)", "type": "number", "default": 8, "min": 2, "max": 30, "step": 1}], "speech": false},
-  "ta023": {"name": "Scramble Decode", "renderer": "canvas", "seconds": 0.2, "unit": "letter", "stagger": 0.06666666666666667, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "cycle", "label": "Cycle length (frames)", "type": "number", "default": 6, "min": 2, "max": 30, "step": 1}, {"key": "alphabet", "label": "Character set", "type": "select", "default": "Letters and numbers", "values": ["Letters and numbers", "Numbers", "Symbols"]}], "speech": false},
-  "ta024": {"name": "Letter Spin", "renderer": "canvas", "seconds": 0.4, "unit": "letter", "stagger": 0.06666666666666667, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "axis", "label": "Spin axis", "type": "select", "default": "Vertical", "values": ["Vertical", "Horizontal"]}], "speech": false},
-  "ta025": {"name": "Random Fade", "renderer": "canvas", "seconds": 0.8, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [], "speech": false},
-  "ta026": {"name": "Letter Slide-Mask", "renderer": "canvas", "seconds": 0.3, "unit": "letter", "stagger": 0.05, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "direction", "label": "Slide direction", "type": "select", "default": "Up", "values": ["Up", "Down", "Left", "Right"]}], "speech": false},
-  "ta027": {"name": "Bounce Letters", "renderer": "canvas", "seconds": 0.5, "unit": "letter", "stagger": 0.06666666666666667, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "bounce", "label": "Bounciness (%)", "type": "number", "default": 55, "min": 0, "max": 180, "step": 1}], "speech": false},
-  "ta028": {"name": "Elastic Spread", "renderer": "canvas", "seconds": 0.8, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "spread", "label": "Start spread (%)", "type": "number", "default": 8, "min": 0, "max": 100, "step": 1}], "speech": false},
-  "ta029": {"name": "Focus-Pull Letters", "renderer": "canvas", "seconds": 0.6, "unit": "letter", "stagger": 0.06666666666666667, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "blur", "label": "Blur (px)", "type": "number", "default": 18, "min": 0, "max": 60, "step": 1}], "speech": false},
-  "ta030": {"name": "Rotate-Settle", "renderer": "canvas", "seconds": 0.5, "unit": "letter", "stagger": 0.03333333333333333, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "angle", "label": "Maximum angle (°)", "type": "number", "default": 45, "min": 0, "max": 160, "step": 1}], "speech": false},
-  "ta031": {"name": "Word Pop", "renderer": "canvas", "seconds": 0.3, "unit": "word", "stagger": 0.13333333333333333, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "sync", "label": "Timing", "type": "select", "default": "Stagger", "values": ["Stagger", "Speech"]}], "speech": false},
-  "ta032": {"name": "Word Slide-Up", "renderer": "canvas", "seconds": 0.4, "unit": "word", "stagger": 0.1, "phase": "enter", "ease": "out", "tracks": {}, "options": [], "speech": false},
-  "ta033": {"name": "Word Fall", "renderer": "canvas", "seconds": 0.5, "unit": "word", "stagger": 0.12, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "height", "label": "Drop height (px)", "type": "number", "default": 90, "min": 0, "max": 450, "step": 1}], "speech": false},
-  "ta034": {"name": "Word Fade Chain", "renderer": "canvas", "seconds": 0.25, "unit": "word", "stagger": 0.25, "phase": "enter", "ease": "out", "tracks": {}, "options": [], "speech": false},
-  "ta035": {"name": "Highlighter Sweep", "renderer": "canvas", "seconds": 0.3, "unit": "word", "stagger": 0.3, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "accent", "label": "Highlighter color", "type": "color", "default": "#f3c957"}, {"key": "padding", "label": "Box padding (px)", "type": "number", "default": 12, "min": 0, "max": 48, "step": 1}], "speech": false},
-  "ta036": {"name": "Word Flip", "renderer": "canvas", "seconds": 0.4, "unit": "word", "stagger": 0.1, "phase": "enter", "ease": "out", "tracks": {}, "options": [], "speech": false},
-  "ta037": {"name": "Word Slam", "renderer": "canvas", "seconds": 0.25, "unit": "word", "stagger": 0.25, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "shake", "label": "Shake (px)", "type": "number", "default": 8, "min": 0, "max": 24, "step": 1}], "speech": false},
-  "ta038": {"name": "Word Blur-Reveal", "renderer": "canvas", "seconds": 0.4, "unit": "word", "stagger": 0.11, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "blur", "label": "Blur (px)", "type": "number", "default": 22, "min": 0, "max": 80, "step": 1}], "speech": false},
-  "ta039": {"name": "Word Roll", "renderer": "canvas", "seconds": 1, "unit": "block", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "alternatives", "label": "Alternatives (comma-separated)", "type": "text", "default": "Start, Explore, Create"}], "speech": false},
-  "ta040": {"name": "Stack Build", "renderer": "canvas", "seconds": 0.3, "unit": "word", "stagger": 0.3, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "spacing", "label": "Line spacing (%)", "type": "number", "default": 115, "min": 70, "max": 240, "step": 1}], "speech": false},
-  "ta041": {"name": "Line Slide-Mask", "renderer": "canvas", "seconds": 0.5, "unit": "line", "stagger": 0.13333333333333333, "phase": "enter", "ease": "out", "tracks": {}, "options": [], "speech": false},
-  "ta042": {"name": "Line Fade-Rise", "seconds": 0.5, "unit": "line", "stagger": 0.133333, "ease": "out", "phase": "enter", "tracks": {"y": [[0, 20], [1, 0]], "alpha": [[0, 0], [1, 1]]}},
-  "ta043": {"name": "Line Hinge-In", "renderer": "canvas", "seconds": 0.5, "unit": "line", "stagger": 0.13333333333333333, "phase": "enter", "ease": "out", "tracks": {}, "options": [], "speech": false},
-  "ta044": {"name": "Line Typewriter", "seconds": 0.03333333333333333, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {}, "typing": "characters"},
-  "ta045": {"name": "Line Squeeze", "renderer": "canvas", "seconds": 0.4, "unit": "line", "stagger": 0.13333333333333333, "phase": "enter", "ease": "linear", "tracks": {}, "options": [], "speech": false},
-  "ta046": {"name": "Line Zoom-Cascade", "seconds": 0.4, "unit": "line", "stagger": 0.133333, "ease": "out", "phase": "enter", "tracks": {"scale": [[0, 1.5], [1, 1]], "alpha": [[0, 0], [1, 1]]}},
-  "ta047": {"name": "Karaoke Highlight", "renderer": "canvas", "seconds": 0.15, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "accent", "label": "Accent color", "type": "color", "default": "#f9d56f"}], "speech": true},
-  "ta048": {"name": "Active-Word Pop", "renderer": "canvas", "seconds": 0.15, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "scale", "label": "Active word scale (%)", "type": "number", "default": 120, "min": 100, "max": 175, "step": 1}, {"key": "accent", "label": "Accent color", "type": "color", "default": "#f9d56f"}], "speech": true},
-  "ta049": {"name": "Single-Word Slam", "renderer": "canvas", "seconds": 0.13, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "size", "label": "Word size (%)", "type": "number", "default": 150, "min": 80, "max": 225, "step": 1}], "speech": true},
-  "ta050": {"name": "Two-Word Burst", "renderer": "canvas", "seconds": 0.16, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "words", "label": "Words per group", "type": "number", "default": 2, "min": 1, "max": 6, "step": 1}], "speech": true},
-  "ta051": {"name": "Box Highlight", "renderer": "canvas", "seconds": 0.14, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "accent", "label": "Box color", "type": "color", "default": "#eac145"}, {"key": "radius", "label": "Corner radius (px)", "type": "number", "default": 16, "min": 0, "max": 72, "step": 1}], "speech": true},
-  "ta052": {"name": "Underline Draw", "renderer": "canvas", "seconds": 0.15, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "thickness", "label": "Underline thickness (px)", "type": "number", "default": 7, "min": 1, "max": 25, "step": 1}, {"key": "accent", "label": "Underline color", "type": "color", "default": "#f9d56f"}], "speech": true},
-  "ta053": {"name": "Hop-Along", "renderer": "canvas", "seconds": 0.22, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "height", "label": "Hop height (px)", "type": "number", "default": 12, "min": 0, "max": 100, "step": 1}], "speech": true},
-  "ta054": {"name": "Emoji Punctuation", "renderer": "canvas", "seconds": 0.6, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "emoji", "label": "Emoji set", "type": "select", "default": "Contextual", "values": ["Contextual", "Reactions", "Celebration"]}], "speech": true},
-  "ta055": {"name": "Keyword Colors", "renderer": "canvas", "seconds": 0.2, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "palette", "label": "Keyword palette", "type": "select", "default": "Classic", "values": ["Classic", "Pastel", "Contrast"]}], "speech": true},
-  "ta056": {"name": "Neon Active Word", "renderer": "canvas", "seconds": 0.18, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "accent", "label": "Glow color", "type": "color", "default": "#8defff"}], "speech": true},
-  "ta057": {"name": "Emphasis Shake", "renderer": "canvas", "seconds": 0.1, "unit": "word", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "shake", "label": "Shake (px)", "type": "number", "default": 4, "min": 0, "max": 24, "step": 1}], "speech": true},
-  "ta058": {"name": "Line Swell", "renderer": "canvas", "seconds": 0.2, "unit": "line", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [], "speech": true},
-  "ta059": {"name": "Chat Bubbles", "renderer": "canvas", "seconds": 0.26, "unit": "line", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "bubble", "label": "Bubble style", "type": "select", "default": "Midnight", "values": ["Midnight", "Violet", "Paper"]}], "speech": true},
-  "ta060": {"name": "Dim-and-Roll Subtitles", "renderer": "canvas", "seconds": 0.26, "unit": "line", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "dim", "label": "Previous line opacity (%)", "type": "number", "default": 40, "min": 0, "max": 90, "step": 1}], "speech": true},
-  "ta061": {"name": "Beat Scale", "renderer": "canvas", "seconds": 0.3, "unit": "word", "stagger": 0, "phase": "loop", "ease": "out", "tracks": {}, "options": [{"key": "beat", "label": "Beat source", "type": "select", "default": "Audio peaks", "values": ["Audio peaks", "Manual BPM"]}, {"key": "bpm", "label": "Tempo (BPM)", "type": "number", "default": 120, "min": 40, "max": 240, "step": 1}], "speech": false},
-  "ta062": {"name": "Collision", "renderer": "canvas", "seconds": 0.6, "unit": "word", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "sparks", "label": "Spark amount", "type": "number", "default": 16, "min": 0, "max": 48, "step": 1}], "speech": false},
-  "ta063": {"name": "Weight Swell", "seconds": 0.4, "unit": "block", "stagger": 0, "ease": "smooth", "phase": "enter", "tracks": {"scale": [[0, 1], [0.5, 1.13], [1, 1]]}, "adjust": {"key": "scale", "label": "Scale pulse (%)", "default": 13, "min": 0, "max": 45, "step": 1}},
-  "ta064": {"name": "Marquee Ticker", "renderer": "canvas", "seconds": 4, "unit": "block", "stagger": 0, "phase": "loop", "ease": "linear", "tracks": {}, "options": [{"key": "pixels", "label": "Scroll speed (px/s)", "type": "number", "default": 120, "min": 15, "max": 800, "step": 1}, {"key": "gap", "label": "Gap (px)", "type": "number", "default": 90, "min": 0, "max": 600, "step": 1}], "speech": false},
-  "ta065": {"name": "Orbit Words", "renderer": "canvas", "seconds": 4, "unit": "word", "stagger": 0, "phase": "loop", "ease": "linear", "tracks": {}, "options": [{"key": "radius", "label": "Orbit radius (px)", "type": "number", "default": 175, "min": 40, "max": 400, "step": 1}], "speech": false},
-  "ta066": {"name": "Stretch-and-Snap", "seconds": 0.6, "unit": "block", "stagger": 0, "ease": "smooth", "phase": "enter", "tracks": {"width": [[0, 1], [0.27, 1.62], [0.6, 0.9], [0.79, 1.04], [1, 1]]}, "adjust": {"key": "width", "label": "Stretch (%)", "default": 62, "min": 0, "max": 160, "step": 1}},
-  "ta067": {"name": "Width Squeeze", "seconds": 0.5, "unit": "block", "stagger": 0, "ease": "smooth", "phase": "enter", "tracks": {"width": [[0, 1], [0.32, 0.6], [0.73, 1.06], [0.88, 0.98], [1, 1]]}, "adjust": {"key": "width", "label": "Width reduction (%)", "default": 40, "min": 0, "max": 85, "step": 1}},
-  "ta068": {"name": "Poster Slam", "renderer": "canvas", "seconds": 0.35, "unit": "word", "stagger": 0.1, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "layout", "label": "Poster layout", "type": "select", "default": "Centered", "values": ["Centered", "Staggered", "Columns"]}], "speech": false},
-  "ta069": {"name": "Extrude Rise", "renderer": "canvas", "seconds": 0.8, "unit": "block", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "depth", "label": "Depth (px)", "type": "number", "default": 40, "min": 0, "max": 100, "step": 1}, {"key": "light", "label": "Light angle (°)", "type": "number", "default": 35, "min": -180, "max": 180, "step": 1}], "speech": false},
-  "ta070": {"name": "Cylinder Carousel", "renderer": "canvas", "seconds": 4, "unit": "word", "stagger": 0, "phase": "loop", "ease": "linear", "tracks": {}, "options": [{"key": "radius", "label": "Cylinder radius (px)", "type": "number", "default": 210, "min": 60, "max": 500, "step": 1}], "speech": false},
-  "ta071": {"name": "Fly-Through", "renderer": "canvas", "seconds": 1.5, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "path", "label": "Camera path", "type": "select", "default": "Straight", "values": ["Straight", "Arc", "Diagonal"]}], "speech": false},
-  "ta072": {"name": "Tilt-and-Settle", "seconds": 0.6, "unit": "block", "stagger": 0, "ease": "out", "phase": "enter", "tracks": {"tilt": [[0, -40], [1, 0]], "alpha": [[0, 0.4], [0.75, 1], [1, 1]]}, "adjust": {"key": "tilt", "label": "Tilt (°)", "default": 40, "min": 0, "max": 85, "step": 1}},
-  "ta073": {"name": "Letter Tumble", "renderer": "canvas", "seconds": 0.5, "unit": "letter", "stagger": 0.06666666666666667, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "spin", "label": "Spin (°)", "type": "number", "default": 360, "min": 90, "max": 720, "step": 1}], "speech": false},
-  "ta074": {"name": "Cube Phrase", "renderer": "canvas", "seconds": 0.7, "unit": "line", "stagger": 0, "phase": "loop", "ease": "smooth", "tracks": {}, "options": [{"key": "pause", "label": "Pause between turns (s)", "type": "number", "default": 0.65, "min": 0, "max": 3, "step": 0.05}], "speech": false},
-  "ta075": {"name": "Depth Layers", "renderer": "canvas", "seconds": 3, "unit": "block", "stagger": 0, "phase": "loop", "ease": "linear", "tracks": {}, "options": [{"key": "depth", "label": "Depth spread (px)", "type": "number", "default": 36, "min": 8, "max": 100, "step": 1}], "speech": false},
-  "ta076": {"name": "Chrome Shine", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "metal", "label": "Metal color", "type": "color", "default": "#bed3e3"}], "speech": false},
-  "ta077": {"name": "Float Drift", "renderer": "canvas", "seconds": 1.5, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "drift", "label": "Drift range (px)", "type": "number", "default": 80, "min": 0, "max": 360, "step": 1}], "speech": false},
-  "ta078": {"name": "Inflate", "renderer": "canvas", "seconds": 0.7, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "puff", "label": "Puffiness (%)", "type": "number", "default": 65, "min": 0, "max": 140, "step": 1}], "speech": false},
-  "ta079": {"name": "RGB Split", "seconds": 0.3, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {"rgb": [[0, 1], [0.17, 0.1], [0.32, 0.8], [0.55, 0.2], [0.7, 0.7], [1, 0]]}, "adjust": {"key": "rgb", "label": "Offset (px)", "default": 6, "min": 0, "max": 30, "step": 1}},
-  "ta080": {"name": "Slice Glitch", "renderer": "canvas", "seconds": 0.26666666666666666, "unit": "block", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "bands", "label": "Band count", "type": "number", "default": 8, "min": 2, "max": 24, "step": 1}], "speech": false},
-  "ta081": {"name": "3D Glitch", "renderer": "canvas", "seconds": 0.4, "unit": "block", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "bands", "label": "Slices", "type": "number", "default": 10, "min": 2, "max": 24, "step": 1}, {"key": "depth", "label": "Depth (px)", "type": "number", "default": 36, "min": 0, "max": 100, "step": 1}], "speech": false},
-  "ta082": {"name": "Binary Resolve", "renderer": "canvas", "seconds": 1, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "density", "label": "Column density", "type": "number", "default": 16, "min": 4, "max": 36, "step": 1}], "speech": false},
-  "ta083": {"name": "Terminal Print", "seconds": 0.28, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {}, "typing": "lines", "cursor": true, "shape": "scanlines", "color": "#97efb5"},
-  "ta084": {"name": "Corrupt Flicker", "renderer": "canvas", "seconds": 1.2, "unit": "letter", "stagger": 0, "phase": "loop", "ease": "linear", "tracks": {}, "options": [{"key": "corruption", "label": "Corruption rate (%)", "type": "number", "default": 18, "min": 2, "max": 70, "step": 1}], "speech": false},
-  "ta085": {"name": "Hologram Flicker", "seconds": 0.8, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {"alpha": [[0, 0.1], [0.14, 0.92], [0.2, 0.48], [0.31, 0.82], [0.5, 0.65], [0.7, 1], [1, 1]], "x": [[0, -7], [0.19, 9], [0.33, -4], [0.58, 4], [0.7, 0], [1, 0]]}, "shape": "scanlines", "color": "#75e8fa", "tint": true},
-  "ta086": {"name": "Matrix Rain Resolve", "renderer": "canvas", "seconds": 1.2, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "density", "label": "Column density", "type": "number", "default": 20, "min": 4, "max": 42, "step": 1}], "speech": false},
-  "ta087": {"name": "Neon Flicker-On", "seconds": 1, "unit": "block", "stagger": 0, "ease": "linear", "phase": "enter", "tracks": {"alpha": [[0, 0], [0.12, 0.78], [0.18, 0.22], [0.3, 0.91], [0.36, 0.32], [0.49, 0.96], [0.53, 0.71], [0.64, 1], [1, 1]]}, "style": "neon", "color": "#76e9cd", "tint": true},
-  "ta088": {"name": "Glow Pulse", "seconds": 1.5, "unit": "block", "stagger": 0, "ease": "smooth", "phase": "loop", "tracks": {"glow": [[0, 0.6], [0.5, 1], [1, 0.6]]}, "style": "neon", "color": "#ce95ff", "adjust": {"key": "glow", "label": "Glow size (%)", "default": 100, "min": 20, "max": 180, "step": 1}, "tint": true},
-  "ta089": {"name": "Light Sweep", "seconds": 0.8, "unit": "block", "stagger": 0, "ease": "smooth", "phase": "enter", "tracks": {}, "shape": "shine", "adjust": {"key": "angle", "label": "Angle (°)", "default": 22, "min": -70, "max": 70, "step": 1}},
-  "ta090": {"name": "Flare Reveal", "renderer": "canvas", "seconds": 0.9, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "accent", "label": "Flare color", "type": "color", "default": "#ffcf82"}], "speech": false},
-  "ta091": {"name": "Laser Trace", "renderer": "canvas", "seconds": 1.5, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "accent", "label": "Laser color", "type": "color", "default": "#8ffff5"}], "speech": false},
-  "ta092": {"name": "Spotlight Reveal", "seconds": 1.2, "unit": "block", "stagger": 0, "ease": "smooth", "phase": "enter", "tracks": {}, "shape": "spot", "adjust": {"key": "spot", "label": "Spot size (%)", "default": 100, "min": 35, "max": 200, "step": 1}},
-  "ta093": {"name": "Liquid Morph", "renderer": "canvas", "seconds": 0.9, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "viscosity", "label": "Viscosity (%)", "type": "number", "default": 60, "min": 0, "max": 100, "step": 1}], "speech": false},
-  "ta094": {"name": "Smoke Form", "renderer": "canvas", "seconds": 1.2, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "density", "label": "Smoke density (%)", "type": "number", "default": 65, "min": 0, "max": 100, "step": 1}, {"key": "direction", "label": "Playback", "type": "select", "default": "Form", "values": ["Form", "Disperse"]}], "speech": false},
-  "ta095": {"name": "Fire Burn", "renderer": "canvas", "seconds": 1.4, "unit": "block", "stagger": 0, "phase": "exit", "ease": "linear", "tracks": {}, "options": [{"key": "flame", "label": "Flame size (%)", "type": "number", "default": 70, "min": 0, "max": 165, "step": 1}], "speech": false},
-  "ta096": {"name": "Ink Write-On", "renderer": "canvas", "seconds": 1.5, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "brush", "label": "Brush width (px)", "type": "number", "default": 12, "min": 2, "max": 50, "step": 1}], "speech": false},
-  "ta097": {"name": "Chalk Write", "renderer": "canvas", "seconds": 1.5, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "linear", "tracks": {}, "options": [{"key": "roughness", "label": "Chalk roughness (%)", "type": "number", "default": 60, "min": 0, "max": 100, "step": 1}], "speech": false},
-  "ta098": {"name": "Sticker Peel", "renderer": "canvas", "seconds": 0.9, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "sticker", "label": "Sticker color", "type": "color", "default": "#ffd884"}], "speech": false},
-  "ta099": {"name": "Shatter Text", "renderer": "canvas", "seconds": 1, "unit": "block", "stagger": 0, "phase": "exit", "ease": "linear", "tracks": {}, "options": [{"key": "shards", "label": "Shard size (%)", "type": "number", "default": 45, "min": 10, "max": 100, "step": 1}], "speech": false},
-  "ta100": {"name": "Paper-Cut Stack", "renderer": "canvas", "seconds": 0.8, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "out", "tracks": {}, "options": [{"key": "layers", "label": "Layer count", "type": "number", "default": 5, "min": 2, "max": 10, "step": 1}], "speech": false},
-  "x012": {"name": "Callout", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "targetX", "label": "Target X (%)", "type": "number", "default": -21, "min": -45, "max": 45, "step": 1}, {"key": "targetY", "label": "Target Y (%)", "type": "number", "default": 22, "min": -42, "max": 42, "step": 1}]},
-  "x025": {"name": "Chart Label", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x026": {"name": "Map Label", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "targetX", "label": "Pin X (%)", "type": "number", "default": 0, "min": -42, "max": 42, "step": 1}, {"key": "targetY", "label": "Pin Y (%)", "type": "number", "default": 17, "min": -40, "max": 40, "step": 1}]},
-  "x027": {"name": "Signage", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "pitch", "label": "Surface tilt (°)", "type": "number", "default": -22, "min": -65, "max": 65, "step": 1}]},
-  "x029": {"name": "Speech Bubble", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "fill", "label": "Bubble color", "type": "color", "default": "#fff2d6"}]},
-  "x042": {"name": "Ribbon Lower Third", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "fill", "label": "Ribbon color", "type": "color", "default": "#6351b4"}]},
-  "x047": {"name": "Magazine Cover", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x069": {"name": "Focus Pull Reveal", "renderer": "canvas", "seconds": 0.75, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "blur", "label": "Blur (px)", "type": "number", "default": 16, "min": 2, "max": 60, "step": 1}]},
-  "x074": {"name": "Tracking Expand", "renderer": "canvas", "seconds": 0.8, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "spacing", "label": "Starting spread (%)", "type": "number", "default": 45, "min": 0, "max": 95, "step": 1}]},
-  "x079": {"name": "Write-On Path", "renderer": "canvas", "seconds": 1.65, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "bend", "label": "Path bend (%)", "type": "number", "default": 36, "min": -150, "max": 150, "step": 1}]},
-  "x093": {"name": "Push In", "renderer": "canvas", "seconds": 0.95, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x105": {"name": "Ripple", "renderer": "canvas", "seconds": 1.2, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "height", "label": "Pulse height (px)", "type": "number", "default": 42, "min": 5, "max": 150, "step": 1}]},
-  "x115": {"name": "Camera Track Text", "renderer": "canvas", "seconds": 1.42, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}},
-  "x116": {"name": "3D Extrude", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "depth", "label": "Depth (px)", "type": "number", "default": 30, "min": 2, "max": 120, "step": 1}]},
-  "x117": {"name": "3D Bevel", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "depth", "label": "Bevel width (px)", "type": "number", "default": 9, "min": 2, "max": 45, "step": 1}]},
-  "x118": {"name": "3D Chamfer", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "depth", "label": "Chamfer width (px)", "type": "number", "default": 12, "min": 2, "max": 50, "step": 1}]},
-  "x119": {"name": "3D Text on Path", "renderer": "canvas", "seconds": 1.2, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "bend", "label": "Path bend (%)", "type": "number", "default": 40, "min": -140, "max": 140, "step": 1}]},
-  "x120": {"name": "3D Rotate", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Rotation (°)", "type": "number", "default": 52, "min": 3, "max": 90, "step": 1}]},
-  "x121": {"name": "3D Flip", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Flip angle (°)", "type": "number", "default": 180, "min": 45, "max": 360, "step": 1}]},
-  "x122": {"name": "3D Cube Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Yaw (°)", "type": "number", "default": 32, "min": 0, "max": 90, "step": 1}]},
-  "x123": {"name": "3D Cylinder Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Wrap angle (°)", "type": "number", "default": 145, "min": 20, "max": 240, "step": 1}]},
-  "x124": {"name": "3D Sphere Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Wrap angle (°)", "type": "number", "default": 140, "min": 45, "max": 230, "step": 1}]},
-  "x125": {"name": "3D Torus Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Ring tilt (°)", "type": "number", "default": 25, "min": -65, "max": 65, "step": 1}]},
-  "x126": {"name": "3D Perspective", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Perspective (°)", "type": "number", "default": 42, "min": 1, "max": 75, "step": 1}]},
-  "x127": {"name": "3D Camera Orbit", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Orbit range (°)", "type": "number", "default": 49, "min": 5, "max": 110, "step": 1}]},
-  "x128": {"name": "3D Parallax Text", "renderer": "canvas", "seconds": 1.2, "unit": "word", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "depth", "label": "Depth offset (px)", "type": "number", "default": 75, "min": 2, "max": 160, "step": 1}]},
-  "x131": {"name": "3D Reflection", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "opacity", "label": "Reflection strength (%)", "type": "number", "default": 52, "min": 0, "max": 90, "step": 1}]},
-  "x132": {"name": "3D Floor Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Floor tilt (°)", "type": "number", "default": 59, "min": 5, "max": 83, "step": 1}]},
-  "x133": {"name": "3D Wall Projection", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "angle", "label": "Wall tilt (°)", "type": "number", "default": 37, "min": 5, "max": 73, "step": 1}]},
-  "x134": {"name": "3D Neon Tube", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x135": {"name": "3D Glass Text", "renderer": "canvas", "seconds": 1.3, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [], "backdrop": "prism"},
-  "x136": {"name": "3D Metal Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "depth", "label": "Bevel width (px)", "type": "number", "default": 11, "min": 2, "max": 48, "step": 1}]},
-  "x137": {"name": "3D Liquid Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x138": {"name": "3D Particle Text", "renderer": "canvas", "seconds": 1.65, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "density", "label": "Particle density", "type": "number", "default": 41, "min": 20, "max": 80, "step": 1}]},
-  "x139": {"name": "3D Voxel Text", "renderer": "canvas", "seconds": 1.45, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "density", "label": "Grid detail", "type": "number", "default": 36, "min": 12, "max": 72, "step": 1}]},
-  "x140": {"name": "3D Wireframe Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x141": {"name": "Gold Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x142": {"name": "Chrome Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x143": {"name": "Brushed Metal Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x144": {"name": "Glass Text", "renderer": "canvas", "seconds": 1.3, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [], "backdrop": "clear"},
-  "x145": {"name": "Frosted Glass Text", "renderer": "canvas", "seconds": 1.3, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [], "backdrop": "frost"},
-  "x147": {"name": "Holographic Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x148": {"name": "Foil Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x149": {"name": "Glitter Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x150": {"name": "Water Text", "renderer": "canvas", "seconds": 1.3, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [], "backdrop": "water"},
-  "x151": {"name": "Fire Text", "renderer": "canvas", "seconds": 1.5, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x152": {"name": "Smoke Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x153": {"name": "Sand Text", "renderer": "canvas", "seconds": 1.45, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x154": {"name": "Stone Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x155": {"name": "Wood Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x156": {"name": "Fabric Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x157": {"name": "Paper Cut Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x158": {"name": "Ink Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x159": {"name": "Watercolour Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x160": {"name": "Oil Paint Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x161": {"name": "Chalk Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x162": {"name": "Pencil Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x163": {"name": "Spray Paint Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x167": {"name": "Engrave Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x173": {"name": "VHS Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x174": {"name": "CRT Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x175": {"name": "Datamosh Text", "renderer": "canvas", "seconds": 1.1, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x176": {"name": "Pixel Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "density", "label": "Pixel detail", "type": "number", "default": 38, "min": 14, "max": 120, "step": 1}]},
-  "x177": {"name": "ASCII Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "density", "label": "Character detail", "type": "number", "default": 52, "min": 24, "max": 110, "step": 1}]},
-  "x178": {"name": "Binary Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "density", "label": "Character detail", "type": "number", "default": 48, "min": 24, "max": 110, "step": 1}]},
-  "x181": {"name": "LED Dot Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "density", "label": "Dot detail", "type": "number", "default": 50, "min": 24, "max": 110, "step": 1}]},
-  "x182": {"name": "Split-Flap Text", "renderer": "canvas", "seconds": 1.25, "unit": "letter", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x184": {"name": "Signal Loss Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x187": {"name": "Wireframe HUD Text", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []},
-  "x198": {"name": "Data Callout", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": [{"key": "targetX", "label": "Target X (%)", "type": "number", "default": -22, "min": -47, "max": 47, "step": 1}, {"key": "targetY", "label": "Target Y (%)", "type": "number", "default": 15, "min": -42, "max": 42, "step": 1}]},
-  "x200": {"name": "Live Stats", "renderer": "canvas", "seconds": 1.2, "unit": "block", "stagger": 0, "phase": "enter", "ease": "smooth", "tracks": {}, "options": []}
+  "vector-shape": {
+    "name": "Vector shape",
+    "renderer": "canvas",
+    "seconds": 0.65,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {},
+    "options": [
+      {
+        "key": "shape",
+        "label": "Shape",
+        "type": "select",
+        "default": "Rectangle",
+        "values": [
+          "Rectangle",
+          "Ellipse",
+          "Line",
+          "Arrow",
+          "Polygon",
+          "Highlight box",
+          "Underline",
+          "Progress bar",
+          "Pointer",
+          "Phone frame",
+          "Tablet frame",
+          "Monitor frame"
+        ]
+      },
+      {
+        "key": "width",
+        "label": "Width (%)",
+        "type": "number",
+        "default": 46,
+        "min": 1,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "height",
+        "label": "Height (%)",
+        "type": "number",
+        "default": 24,
+        "min": 1,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "stroke",
+        "label": "Outline width",
+        "type": "number",
+        "default": 4,
+        "min": 0,
+        "max": 40,
+        "step": 1
+      },
+      {
+        "key": "radius",
+        "label": "Corner rounding",
+        "type": "number",
+        "default": 12,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "sides",
+        "label": "Polygon sides",
+        "type": "number",
+        "default": 5,
+        "min": 3,
+        "max": 12,
+        "step": 1
+      },
+      {
+        "key": "fill",
+        "label": "Fill",
+        "type": "select",
+        "default": "Gradient",
+        "values": [
+          "Gradient",
+          "Solid",
+          "None"
+        ]
+      },
+      {
+        "key": "reveal",
+        "label": "Entrance",
+        "type": "select",
+        "default": "None",
+        "values": [
+          "None",
+          "Draw",
+          "Pop",
+          "Slide",
+          "Fade"
+        ]
+      },
+      {
+        "key": "accent",
+        "label": "Outline and gradient",
+        "type": "color",
+        "default": "#f2d296"
+      }
+    ]
+  },
+  "animated-background": {
+    "name": "Animated background",
+    "renderer": "canvas",
+    "seconds": 1,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "mode",
+        "label": "Background",
+        "type": "select",
+        "default": "Gradient",
+        "values": [
+          "Gradient",
+          "Film grain",
+          "Bokeh",
+          "Particles"
+        ]
+      },
+      {
+        "key": "period",
+        "label": "Loop duration (seconds)",
+        "type": "number",
+        "default": 4,
+        "min": 1,
+        "max": 30,
+        "step": 0.25
+      },
+      {
+        "key": "accent",
+        "label": "Color",
+        "type": "color",
+        "default": "#579FC5"
+      }
+    ]
+  },
+  "timeline-generator": {
+    "name": "Timeline generator",
+    "renderer": "canvas",
+    "seconds": 1,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "mode",
+        "label": "Generator",
+        "type": "select",
+        "default": "Counter",
+        "values": [
+          "Counter",
+          "Countdown",
+          "Progress ring"
+        ]
+      },
+      {
+        "key": "from",
+        "label": "Start value",
+        "type": "number",
+        "default": 0,
+        "min": -1000000,
+        "max": 1000000,
+        "step": 1
+      },
+      {
+        "key": "to",
+        "label": "End value",
+        "type": "number",
+        "default": 100,
+        "min": -1000000,
+        "max": 1000000,
+        "step": 1
+      },
+      {
+        "key": "accent",
+        "label": "Ring color",
+        "type": "color",
+        "default": "#71C8FF"
+      }
+    ]
+  },
+  "scanline-title": {
+    "name": "Scanline Text",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {},
+    "shape": "scanlines"
+  },
+  "ta001": {
+    "name": "Fade-In",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "alpha": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "ta002": {
+    "name": "Slide-Up",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "y": [
+        [
+          0,
+          30
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "y",
+      "label": "Distance (px)",
+      "default": 30,
+      "min": 0,
+      "max": 250,
+      "step": 1
+    }
+  },
+  "ta003": {
+    "name": "Slide-From-Side",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "travel": [
+        [
+          0,
+          -1.1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "blur": [
+        [
+          0,
+          8
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "direction": "horizontal"
+  },
+  "ta004": {
+    "name": "Pop",
+    "seconds": 0.4,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {
+      "scale": [
+        [
+          0,
+          0
+        ],
+        [
+          0.68,
+          1.1
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "scale",
+      "label": "Overshoot (%)",
+      "default": 10,
+      "min": 0,
+      "max": 60,
+      "step": 1
+    }
+  },
+  "ta005": {
+    "name": "Zoom-In",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "scale": [
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "scale",
+      "label": "Start scale (%)",
+      "default": 200,
+      "min": 100,
+      "max": 380,
+      "step": 1
+    }
+  },
+  "ta006": {
+    "name": "Drop-In",
+    "seconds": 0.6,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {
+      "y": [
+        [
+          0,
+          -80
+        ],
+        [
+          0.64,
+          0
+        ],
+        [
+          0.78,
+          -11
+        ],
+        [
+          0.9,
+          0
+        ],
+        [
+          0.95,
+          -3
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "y",
+      "label": "Drop distance (px)",
+      "default": 80,
+      "min": 0,
+      "max": 300,
+      "step": 1
+    }
+  },
+  "ta007": {
+    "name": "Blur-In",
+    "seconds": 0.6,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "blur": [
+        [
+          0,
+          20
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "blur",
+      "label": "Blur (px)",
+      "default": 20,
+      "min": 0,
+      "max": 80,
+      "step": 1
+    }
+  },
+  "ta008": {
+    "name": "Wipe-Right",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "smooth",
+    "phase": "enter",
+    "tracks": {},
+    "shape": "wipe",
+    "direction": "horizontal",
+    "adjust": {
+      "key": "soft",
+      "label": "Edge softness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 25,
+      "step": 1
+    }
+  },
+  "ta009": {
+    "name": "Rise-Reveal",
+    "seconds": 0.6,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "rise": [
+        [
+          0,
+          1.05
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "shape": "baseline",
+    "adjust": {
+      "key": "edge",
+      "label": "Mask edge (%)",
+      "default": 100,
+      "min": 40,
+      "max": 160,
+      "step": 1
+    }
+  },
+  "ta010": {
+    "name": "Spread-In",
+    "renderer": "canvas",
+    "seconds": 0.8,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "spacing",
+        "label": "Start spacing (%)",
+        "type": "number",
+        "default": 60,
+        "min": 0,
+        "max": 200,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta011": {
+    "name": "Flip-Up",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "tilt": [
+        [
+          0,
+          -90
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "direction": "hinge"
+  },
+  "ta012": {
+    "name": "Stamp",
+    "seconds": 0.3,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {
+      "scale": [
+        [
+          0,
+          2.5
+        ],
+        [
+          0.6,
+          2
+        ],
+        [
+          0.8,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "x": [
+        [
+          0,
+          0
+        ],
+        [
+          0.79,
+          0
+        ],
+        [
+          0.84,
+          5
+        ],
+        [
+          0.91,
+          -4
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "shadow": [
+        [
+          0,
+          0
+        ],
+        [
+          0.79,
+          0
+        ],
+        [
+          0.82,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "impact",
+      "label": "Impact strength (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "step": 1
+    }
+  },
+  "ta013": {
+    "name": "Fade-Out",
+    "seconds": 0.4,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "in",
+    "phase": "exit",
+    "tracks": {
+      "alpha": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    }
+  },
+  "ta014": {
+    "name": "Sink-Out",
+    "seconds": 0.4,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "in",
+    "phase": "exit",
+    "tracks": {
+      "y": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          30
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "direction": "vertical"
+  },
+  "ta015": {
+    "name": "Pop-Out",
+    "seconds": 0.35,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "exit",
+    "tracks": {
+      "scale": [
+        [
+          0,
+          1
+        ],
+        [
+          0.31,
+          1.08
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    }
+  },
+  "ta016": {
+    "name": "Zoom-Away",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "in",
+    "phase": "exit",
+    "tracks": {
+      "scale": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    }
+  },
+  "ta017": {
+    "name": "Blur-Out",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "in",
+    "phase": "exit",
+    "tracks": {
+      "blur": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          20
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "blur",
+      "label": "Blur (px)",
+      "default": 20,
+      "min": 0,
+      "max": 80,
+      "step": 1
+    }
+  },
+  "ta018": {
+    "name": "Wipe-Out",
+    "seconds": 0.4,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "smooth",
+    "phase": "exit",
+    "tracks": {},
+    "shape": "wipe",
+    "direction": "horizontal"
+  },
+  "ta019": {
+    "name": "Typewriter",
+    "seconds": 0.06666666666666667,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {},
+    "typing": "characters",
+    "cursor": true
+  },
+  "ta020": {
+    "name": "Letter Cascade",
+    "renderer": "canvas",
+    "seconds": 0.3,
+    "unit": "letter",
+    "stagger": 0.06666666666666667,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "height",
+        "label": "Drop height (px)",
+        "type": "number",
+        "default": 70,
+        "min": 0,
+        "max": 360,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta021": {
+    "name": "Letter Pop",
+    "renderer": "canvas",
+    "seconds": 0.15,
+    "unit": "letter",
+    "stagger": 0.13333333333333333,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "overshoot",
+        "label": "Overshoot (%)",
+        "type": "number",
+        "default": 15,
+        "min": 0,
+        "max": 60,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta022": {
+    "name": "Wave",
+    "renderer": "canvas",
+    "seconds": 1.5,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "height",
+        "label": "Wave height (px)",
+        "type": "number",
+        "default": 30,
+        "min": 0,
+        "max": 180,
+        "step": 1
+      },
+      {
+        "key": "wavelength",
+        "label": "Wavelength (letters)",
+        "type": "number",
+        "default": 8,
+        "min": 2,
+        "max": 30,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta023": {
+    "name": "Scramble Decode",
+    "renderer": "canvas",
+    "seconds": 0.2,
+    "unit": "letter",
+    "stagger": 0.06666666666666667,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "cycle",
+        "label": "Cycle length (frames)",
+        "type": "number",
+        "default": 6,
+        "min": 2,
+        "max": 30,
+        "step": 1
+      },
+      {
+        "key": "alphabet",
+        "label": "Character set",
+        "type": "select",
+        "default": "Letters and numbers",
+        "values": [
+          "Letters and numbers",
+          "Numbers",
+          "Symbols"
+        ]
+      }
+    ],
+    "speech": false
+  },
+  "ta024": {
+    "name": "Letter Spin",
+    "renderer": "canvas",
+    "seconds": 0.4,
+    "unit": "letter",
+    "stagger": 0.06666666666666667,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "axis",
+        "label": "Spin axis",
+        "type": "select",
+        "default": "Vertical",
+        "values": [
+          "Vertical",
+          "Horizontal"
+        ]
+      }
+    ],
+    "speech": false
+  },
+  "ta025": {
+    "name": "Random Fade",
+    "renderer": "canvas",
+    "seconds": 0.8,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [],
+    "speech": false
+  },
+  "ta026": {
+    "name": "Letter Slide-Mask",
+    "renderer": "canvas",
+    "seconds": 0.3,
+    "unit": "letter",
+    "stagger": 0.05,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "direction",
+        "label": "Slide direction",
+        "type": "select",
+        "default": "Up",
+        "values": [
+          "Up",
+          "Down",
+          "Left",
+          "Right"
+        ]
+      }
+    ],
+    "speech": false
+  },
+  "ta027": {
+    "name": "Bounce Letters",
+    "renderer": "canvas",
+    "seconds": 0.5,
+    "unit": "letter",
+    "stagger": 0.06666666666666667,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "bounce",
+        "label": "Bounciness (%)",
+        "type": "number",
+        "default": 55,
+        "min": 0,
+        "max": 180,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta028": {
+    "name": "Elastic Spread",
+    "renderer": "canvas",
+    "seconds": 0.8,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "spread",
+        "label": "Start spread (%)",
+        "type": "number",
+        "default": 8,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta029": {
+    "name": "Focus-Pull Letters",
+    "renderer": "canvas",
+    "seconds": 0.6,
+    "unit": "letter",
+    "stagger": 0.06666666666666667,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "blur",
+        "label": "Blur (px)",
+        "type": "number",
+        "default": 18,
+        "min": 0,
+        "max": 60,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta030": {
+    "name": "Rotate-Settle",
+    "renderer": "canvas",
+    "seconds": 0.5,
+    "unit": "letter",
+    "stagger": 0.03333333333333333,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Maximum angle (°)",
+        "type": "number",
+        "default": 45,
+        "min": 0,
+        "max": 160,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta031": {
+    "name": "Word Pop",
+    "renderer": "canvas",
+    "seconds": 0.3,
+    "unit": "word",
+    "stagger": 0.13333333333333333,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "sync",
+        "label": "Timing",
+        "type": "select",
+        "default": "Stagger",
+        "values": [
+          "Stagger",
+          "Speech"
+        ]
+      }
+    ],
+    "speech": false
+  },
+  "ta032": {
+    "name": "Word Slide-Up",
+    "renderer": "canvas",
+    "seconds": 0.4,
+    "unit": "word",
+    "stagger": 0.1,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [],
+    "speech": false
+  },
+  "ta033": {
+    "name": "Word Fall",
+    "renderer": "canvas",
+    "seconds": 0.5,
+    "unit": "word",
+    "stagger": 0.12,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "height",
+        "label": "Drop height (px)",
+        "type": "number",
+        "default": 90,
+        "min": 0,
+        "max": 450,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta034": {
+    "name": "Word Fade Chain",
+    "renderer": "canvas",
+    "seconds": 0.25,
+    "unit": "word",
+    "stagger": 0.25,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [],
+    "speech": false
+  },
+  "ta035": {
+    "name": "Highlighter Sweep",
+    "renderer": "canvas",
+    "seconds": 0.3,
+    "unit": "word",
+    "stagger": 0.3,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "accent",
+        "label": "Highlighter color",
+        "type": "color",
+        "default": "#f3c957"
+      },
+      {
+        "key": "padding",
+        "label": "Box padding (px)",
+        "type": "number",
+        "default": 12,
+        "min": 0,
+        "max": 48,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta036": {
+    "name": "Word Flip",
+    "renderer": "canvas",
+    "seconds": 0.4,
+    "unit": "word",
+    "stagger": 0.1,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [],
+    "speech": false
+  },
+  "ta037": {
+    "name": "Word Slam",
+    "renderer": "canvas",
+    "seconds": 0.25,
+    "unit": "word",
+    "stagger": 0.25,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "shake",
+        "label": "Shake (px)",
+        "type": "number",
+        "default": 8,
+        "min": 0,
+        "max": 24,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta038": {
+    "name": "Word Blur-Reveal",
+    "renderer": "canvas",
+    "seconds": 0.4,
+    "unit": "word",
+    "stagger": 0.11,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "blur",
+        "label": "Blur (px)",
+        "type": "number",
+        "default": 22,
+        "min": 0,
+        "max": 80,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta039": {
+    "name": "Word Roll",
+    "renderer": "canvas",
+    "seconds": 1,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "alternatives",
+        "label": "Alternatives (comma-separated)",
+        "type": "text",
+        "default": "Start, Explore, Create"
+      }
+    ],
+    "speech": false
+  },
+  "ta040": {
+    "name": "Stack Build",
+    "renderer": "canvas",
+    "seconds": 0.3,
+    "unit": "word",
+    "stagger": 0.3,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "spacing",
+        "label": "Line spacing (%)",
+        "type": "number",
+        "default": 115,
+        "min": 70,
+        "max": 240,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta041": {
+    "name": "Line Slide-Mask",
+    "renderer": "canvas",
+    "seconds": 0.5,
+    "unit": "line",
+    "stagger": 0.13333333333333333,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [],
+    "speech": false
+  },
+  "ta042": {
+    "name": "Line Fade-Rise",
+    "seconds": 0.5,
+    "unit": "line",
+    "stagger": 0.133333,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "y": [
+        [
+          0,
+          20
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "ta043": {
+    "name": "Line Hinge-In",
+    "renderer": "canvas",
+    "seconds": 0.5,
+    "unit": "line",
+    "stagger": 0.13333333333333333,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [],
+    "speech": false
+  },
+  "ta044": {
+    "name": "Line Typewriter",
+    "seconds": 0.03333333333333333,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {},
+    "typing": "characters"
+  },
+  "ta045": {
+    "name": "Line Squeeze",
+    "renderer": "canvas",
+    "seconds": 0.4,
+    "unit": "line",
+    "stagger": 0.13333333333333333,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [],
+    "speech": false
+  },
+  "ta046": {
+    "name": "Line Zoom-Cascade",
+    "seconds": 0.4,
+    "unit": "line",
+    "stagger": 0.133333,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "scale": [
+        [
+          0,
+          1.5
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "ta047": {
+    "name": "Karaoke Highlight",
+    "renderer": "canvas",
+    "seconds": 0.15,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "accent",
+        "label": "Accent color",
+        "type": "color",
+        "default": "#f9d56f"
+      }
+    ],
+    "speech": true
+  },
+  "ta048": {
+    "name": "Active-Word Pop",
+    "renderer": "canvas",
+    "seconds": 0.15,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "scale",
+        "label": "Active word scale (%)",
+        "type": "number",
+        "default": 120,
+        "min": 100,
+        "max": 175,
+        "step": 1
+      },
+      {
+        "key": "accent",
+        "label": "Accent color",
+        "type": "color",
+        "default": "#f9d56f"
+      }
+    ],
+    "speech": true
+  },
+  "ta049": {
+    "name": "Single-Word Slam",
+    "renderer": "canvas",
+    "seconds": 0.13,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "size",
+        "label": "Word size (%)",
+        "type": "number",
+        "default": 150,
+        "min": 80,
+        "max": 225,
+        "step": 1
+      }
+    ],
+    "speech": true
+  },
+  "ta050": {
+    "name": "Two-Word Burst",
+    "renderer": "canvas",
+    "seconds": 0.16,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "words",
+        "label": "Words per group",
+        "type": "number",
+        "default": 2,
+        "min": 1,
+        "max": 6,
+        "step": 1
+      }
+    ],
+    "speech": true
+  },
+  "ta051": {
+    "name": "Box Highlight",
+    "renderer": "canvas",
+    "seconds": 0.14,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "accent",
+        "label": "Box color",
+        "type": "color",
+        "default": "#eac145"
+      },
+      {
+        "key": "radius",
+        "label": "Corner radius (px)",
+        "type": "number",
+        "default": 16,
+        "min": 0,
+        "max": 72,
+        "step": 1
+      }
+    ],
+    "speech": true
+  },
+  "ta052": {
+    "name": "Underline Draw",
+    "renderer": "canvas",
+    "seconds": 0.15,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "thickness",
+        "label": "Underline thickness (px)",
+        "type": "number",
+        "default": 7,
+        "min": 1,
+        "max": 25,
+        "step": 1
+      },
+      {
+        "key": "accent",
+        "label": "Underline color",
+        "type": "color",
+        "default": "#f9d56f"
+      }
+    ],
+    "speech": true
+  },
+  "ta053": {
+    "name": "Hop-Along",
+    "renderer": "canvas",
+    "seconds": 0.22,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "height",
+        "label": "Hop height (px)",
+        "type": "number",
+        "default": 12,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "speech": true
+  },
+  "ta054": {
+    "name": "Emoji Punctuation",
+    "renderer": "canvas",
+    "seconds": 0.6,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "emoji",
+        "label": "Emoji set",
+        "type": "select",
+        "default": "Contextual",
+        "values": [
+          "Contextual",
+          "Reactions",
+          "Celebration"
+        ]
+      }
+    ],
+    "speech": true
+  },
+  "ta055": {
+    "name": "Keyword Colors",
+    "renderer": "canvas",
+    "seconds": 0.2,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "palette",
+        "label": "Keyword palette",
+        "type": "select",
+        "default": "Classic",
+        "values": [
+          "Classic",
+          "Pastel",
+          "Contrast"
+        ]
+      }
+    ],
+    "speech": true
+  },
+  "ta056": {
+    "name": "Neon Active Word",
+    "renderer": "canvas",
+    "seconds": 0.18,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "accent",
+        "label": "Glow color",
+        "type": "color",
+        "default": "#8defff"
+      }
+    ],
+    "speech": true
+  },
+  "ta057": {
+    "name": "Emphasis Shake",
+    "renderer": "canvas",
+    "seconds": 0.1,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "shake",
+        "label": "Shake (px)",
+        "type": "number",
+        "default": 4,
+        "min": 0,
+        "max": 24,
+        "step": 1
+      }
+    ],
+    "speech": true
+  },
+  "ta058": {
+    "name": "Line Swell",
+    "renderer": "canvas",
+    "seconds": 0.2,
+    "unit": "line",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [],
+    "speech": true
+  },
+  "ta059": {
+    "name": "Chat Bubbles",
+    "renderer": "canvas",
+    "seconds": 0.26,
+    "unit": "line",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "bubble",
+        "label": "Bubble style",
+        "type": "select",
+        "default": "Midnight",
+        "values": [
+          "Midnight",
+          "Violet",
+          "Paper"
+        ]
+      }
+    ],
+    "speech": true
+  },
+  "ta060": {
+    "name": "Dim-and-Roll Subtitles",
+    "renderer": "canvas",
+    "seconds": 0.26,
+    "unit": "line",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "dim",
+        "label": "Previous line opacity (%)",
+        "type": "number",
+        "default": 40,
+        "min": 0,
+        "max": 90,
+        "step": 1
+      }
+    ],
+    "speech": true
+  },
+  "ta061": {
+    "name": "Beat Scale",
+    "renderer": "canvas",
+    "seconds": 0.3,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "beat",
+        "label": "Beat source",
+        "type": "select",
+        "default": "Audio peaks",
+        "values": [
+          "Audio peaks",
+          "Manual BPM"
+        ]
+      },
+      {
+        "key": "bpm",
+        "label": "Tempo (BPM)",
+        "type": "number",
+        "default": 120,
+        "min": 40,
+        "max": 240,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta062": {
+    "name": "Collision",
+    "renderer": "canvas",
+    "seconds": 0.6,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "sparks",
+        "label": "Spark amount",
+        "type": "number",
+        "default": 16,
+        "min": 0,
+        "max": 48,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta063": {
+    "name": "Weight Swell",
+    "seconds": 0.4,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "smooth",
+    "phase": "enter",
+    "tracks": {
+      "scale": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          1.13
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "scale",
+      "label": "Scale pulse (%)",
+      "default": 13,
+      "min": 0,
+      "max": 45,
+      "step": 1
+    }
+  },
+  "ta064": {
+    "name": "Marquee Ticker",
+    "renderer": "canvas",
+    "seconds": 4,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "pixels",
+        "label": "Scroll speed (px/s)",
+        "type": "number",
+        "default": 120,
+        "min": 15,
+        "max": 800,
+        "step": 1
+      },
+      {
+        "key": "gap",
+        "label": "Gap (px)",
+        "type": "number",
+        "default": 90,
+        "min": 0,
+        "max": 600,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta065": {
+    "name": "Orbit Words",
+    "renderer": "canvas",
+    "seconds": 4,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "radius",
+        "label": "Orbit radius (px)",
+        "type": "number",
+        "default": 175,
+        "min": 40,
+        "max": 400,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta066": {
+    "name": "Stretch-and-Snap",
+    "seconds": 0.6,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "smooth",
+    "phase": "enter",
+    "tracks": {
+      "width": [
+        [
+          0,
+          1
+        ],
+        [
+          0.27,
+          1.62
+        ],
+        [
+          0.6,
+          0.9
+        ],
+        [
+          0.79,
+          1.04
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "width",
+      "label": "Stretch (%)",
+      "default": 62,
+      "min": 0,
+      "max": 160,
+      "step": 1
+    }
+  },
+  "ta067": {
+    "name": "Width Squeeze",
+    "seconds": 0.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "smooth",
+    "phase": "enter",
+    "tracks": {
+      "width": [
+        [
+          0,
+          1
+        ],
+        [
+          0.32,
+          0.6
+        ],
+        [
+          0.73,
+          1.06
+        ],
+        [
+          0.88,
+          0.98
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "width",
+      "label": "Width reduction (%)",
+      "default": 40,
+      "min": 0,
+      "max": 85,
+      "step": 1
+    }
+  },
+  "ta068": {
+    "name": "Poster Slam",
+    "renderer": "canvas",
+    "seconds": 0.35,
+    "unit": "word",
+    "stagger": 0.1,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "layout",
+        "label": "Poster layout",
+        "type": "select",
+        "default": "Centered",
+        "values": [
+          "Centered",
+          "Staggered",
+          "Columns"
+        ]
+      }
+    ],
+    "speech": false
+  },
+  "ta069": {
+    "name": "Extrude Rise",
+    "renderer": "canvas",
+    "seconds": 0.8,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "depth",
+        "label": "Depth (px)",
+        "type": "number",
+        "default": 40,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "light",
+        "label": "Light angle (°)",
+        "type": "number",
+        "default": 35,
+        "min": -180,
+        "max": 180,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta070": {
+    "name": "Cylinder Carousel",
+    "renderer": "canvas",
+    "seconds": 4,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "radius",
+        "label": "Cylinder radius (px)",
+        "type": "number",
+        "default": 210,
+        "min": 60,
+        "max": 500,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta071": {
+    "name": "Fly-Through",
+    "renderer": "canvas",
+    "seconds": 1.5,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "path",
+        "label": "Camera path",
+        "type": "select",
+        "default": "Straight",
+        "values": [
+          "Straight",
+          "Arc",
+          "Diagonal"
+        ]
+      }
+    ],
+    "speech": false
+  },
+  "ta072": {
+    "name": "Tilt-and-Settle",
+    "seconds": 0.6,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "out",
+    "phase": "enter",
+    "tracks": {
+      "tilt": [
+        [
+          0,
+          -40
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "alpha": [
+        [
+          0,
+          0.4
+        ],
+        [
+          0.75,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "tilt",
+      "label": "Tilt (°)",
+      "default": 40,
+      "min": 0,
+      "max": 85,
+      "step": 1
+    }
+  },
+  "ta073": {
+    "name": "Letter Tumble",
+    "renderer": "canvas",
+    "seconds": 0.5,
+    "unit": "letter",
+    "stagger": 0.06666666666666667,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "spin",
+        "label": "Spin (°)",
+        "type": "number",
+        "default": 360,
+        "min": 90,
+        "max": 720,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta074": {
+    "name": "Cube Phrase",
+    "renderer": "canvas",
+    "seconds": 0.7,
+    "unit": "line",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "pause",
+        "label": "Pause between turns (s)",
+        "type": "number",
+        "default": 0.65,
+        "min": 0,
+        "max": 3,
+        "step": 0.05
+      }
+    ],
+    "speech": false
+  },
+  "ta075": {
+    "name": "Depth Layers",
+    "renderer": "canvas",
+    "seconds": 3,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "depth",
+        "label": "Depth spread (px)",
+        "type": "number",
+        "default": 36,
+        "min": 8,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta076": {
+    "name": "Chrome Shine",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "metal",
+        "label": "Metal color",
+        "type": "color",
+        "default": "#bed3e3"
+      }
+    ],
+    "speech": false
+  },
+  "ta077": {
+    "name": "Float Drift",
+    "renderer": "canvas",
+    "seconds": 1.5,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "drift",
+        "label": "Drift range (px)",
+        "type": "number",
+        "default": 80,
+        "min": 0,
+        "max": 360,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta078": {
+    "name": "Inflate",
+    "renderer": "canvas",
+    "seconds": 0.7,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "puff",
+        "label": "Puffiness (%)",
+        "type": "number",
+        "default": 65,
+        "min": 0,
+        "max": 140,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta079": {
+    "name": "RGB Split",
+    "seconds": 0.3,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {
+      "rgb": [
+        [
+          0,
+          1
+        ],
+        [
+          0.17,
+          0.1
+        ],
+        [
+          0.32,
+          0.8
+        ],
+        [
+          0.55,
+          0.2
+        ],
+        [
+          0.7,
+          0.7
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "adjust": {
+      "key": "rgb",
+      "label": "Offset (px)",
+      "default": 6,
+      "min": 0,
+      "max": 30,
+      "step": 1
+    }
+  },
+  "ta080": {
+    "name": "Slice Glitch",
+    "renderer": "canvas",
+    "seconds": 0.26666666666666666,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "bands",
+        "label": "Band count",
+        "type": "number",
+        "default": 8,
+        "min": 2,
+        "max": 24,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta081": {
+    "name": "3D Glitch",
+    "renderer": "canvas",
+    "seconds": 0.4,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "bands",
+        "label": "Slices",
+        "type": "number",
+        "default": 10,
+        "min": 2,
+        "max": 24,
+        "step": 1
+      },
+      {
+        "key": "depth",
+        "label": "Depth (px)",
+        "type": "number",
+        "default": 36,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta082": {
+    "name": "Binary Resolve",
+    "renderer": "canvas",
+    "seconds": 1,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Column density",
+        "type": "number",
+        "default": 16,
+        "min": 4,
+        "max": 36,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta083": {
+    "name": "Terminal Print",
+    "seconds": 0.28,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {},
+    "typing": "lines",
+    "cursor": true,
+    "shape": "scanlines",
+    "color": "#97efb5"
+  },
+  "ta084": {
+    "name": "Corrupt Flicker",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "corruption",
+        "label": "Corruption rate (%)",
+        "type": "number",
+        "default": 18,
+        "min": 2,
+        "max": 70,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta085": {
+    "name": "Hologram Flicker",
+    "seconds": 0.8,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {
+      "alpha": [
+        [
+          0,
+          0.1
+        ],
+        [
+          0.14,
+          0.92
+        ],
+        [
+          0.2,
+          0.48
+        ],
+        [
+          0.31,
+          0.82
+        ],
+        [
+          0.5,
+          0.65
+        ],
+        [
+          0.7,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "x": [
+        [
+          0,
+          -7
+        ],
+        [
+          0.19,
+          9
+        ],
+        [
+          0.33,
+          -4
+        ],
+        [
+          0.58,
+          4
+        ],
+        [
+          0.7,
+          0
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "shape": "scanlines",
+    "color": "#75e8fa",
+    "tint": true
+  },
+  "ta086": {
+    "name": "Matrix Rain Resolve",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Column density",
+        "type": "number",
+        "default": 20,
+        "min": 4,
+        "max": 42,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta087": {
+    "name": "Neon Flicker-On",
+    "seconds": 1,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "linear",
+    "phase": "enter",
+    "tracks": {
+      "alpha": [
+        [
+          0,
+          0
+        ],
+        [
+          0.12,
+          0.78
+        ],
+        [
+          0.18,
+          0.22
+        ],
+        [
+          0.3,
+          0.91
+        ],
+        [
+          0.36,
+          0.32
+        ],
+        [
+          0.49,
+          0.96
+        ],
+        [
+          0.53,
+          0.71
+        ],
+        [
+          0.64,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "style": "neon",
+    "color": "#76e9cd",
+    "tint": true
+  },
+  "ta088": {
+    "name": "Glow Pulse",
+    "seconds": 1.5,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "smooth",
+    "phase": "loop",
+    "tracks": {
+      "glow": [
+        [
+          0,
+          0.6
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          0.6
+        ]
+      ]
+    },
+    "style": "neon",
+    "color": "#ce95ff",
+    "adjust": {
+      "key": "glow",
+      "label": "Glow size (%)",
+      "default": 100,
+      "min": 20,
+      "max": 180,
+      "step": 1
+    },
+    "tint": true
+  },
+  "ta089": {
+    "name": "Light Sweep",
+    "seconds": 0.8,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "smooth",
+    "phase": "enter",
+    "tracks": {},
+    "shape": "shine",
+    "adjust": {
+      "key": "angle",
+      "label": "Angle (°)",
+      "default": 22,
+      "min": -70,
+      "max": 70,
+      "step": 1
+    }
+  },
+  "ta090": {
+    "name": "Flare Reveal",
+    "renderer": "canvas",
+    "seconds": 0.9,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "accent",
+        "label": "Flare color",
+        "type": "color",
+        "default": "#ffcf82"
+      }
+    ],
+    "speech": false
+  },
+  "ta091": {
+    "name": "Laser Trace",
+    "renderer": "canvas",
+    "seconds": 1.5,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "accent",
+        "label": "Laser color",
+        "type": "color",
+        "default": "#8ffff5"
+      }
+    ],
+    "speech": false
+  },
+  "ta092": {
+    "name": "Spotlight Reveal",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "ease": "smooth",
+    "phase": "enter",
+    "tracks": {},
+    "shape": "spot",
+    "adjust": {
+      "key": "spot",
+      "label": "Spot size (%)",
+      "default": 100,
+      "min": 35,
+      "max": 200,
+      "step": 1
+    }
+  },
+  "ta093": {
+    "name": "Liquid Morph",
+    "renderer": "canvas",
+    "seconds": 0.9,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "viscosity",
+        "label": "Viscosity (%)",
+        "type": "number",
+        "default": 60,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta094": {
+    "name": "Smoke Form",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Smoke density (%)",
+        "type": "number",
+        "default": 65,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "direction",
+        "label": "Playback",
+        "type": "select",
+        "default": "Form",
+        "values": [
+          "Form",
+          "Disperse"
+        ]
+      }
+    ],
+    "speech": false
+  },
+  "ta095": {
+    "name": "Fire Burn",
+    "renderer": "canvas",
+    "seconds": 1.4,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "exit",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "flame",
+        "label": "Flame size (%)",
+        "type": "number",
+        "default": 70,
+        "min": 0,
+        "max": 165,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta096": {
+    "name": "Ink Write-On",
+    "renderer": "canvas",
+    "seconds": 1.5,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "brush",
+        "label": "Brush width (px)",
+        "type": "number",
+        "default": 12,
+        "min": 2,
+        "max": 50,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta097": {
+    "name": "Chalk Write",
+    "renderer": "canvas",
+    "seconds": 1.5,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "roughness",
+        "label": "Chalk roughness (%)",
+        "type": "number",
+        "default": 60,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta098": {
+    "name": "Sticker Peel",
+    "renderer": "canvas",
+    "seconds": 0.9,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "sticker",
+        "label": "Sticker color",
+        "type": "color",
+        "default": "#ffd884"
+      }
+    ],
+    "speech": false
+  },
+  "ta099": {
+    "name": "Shatter Text",
+    "renderer": "canvas",
+    "seconds": 1,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "exit",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "shards",
+        "label": "Shard size (%)",
+        "type": "number",
+        "default": 45,
+        "min": 10,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "ta100": {
+    "name": "Paper-Cut Stack",
+    "renderer": "canvas",
+    "seconds": 0.8,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "layers",
+        "label": "Layer count",
+        "type": "number",
+        "default": 5,
+        "min": 2,
+        "max": 10,
+        "step": 1
+      }
+    ],
+    "speech": false
+  },
+  "x012": {
+    "name": "Callout",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "targetX",
+        "label": "Target X (%)",
+        "type": "number",
+        "default": -21,
+        "min": -45,
+        "max": 45,
+        "step": 1
+      },
+      {
+        "key": "targetY",
+        "label": "Target Y (%)",
+        "type": "number",
+        "default": 22,
+        "min": -42,
+        "max": 42,
+        "step": 1
+      }
+    ]
+  },
+  "x025": {
+    "name": "Chart Label",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x026": {
+    "name": "Map Label",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "targetX",
+        "label": "Pin X (%)",
+        "type": "number",
+        "default": 0,
+        "min": -42,
+        "max": 42,
+        "step": 1
+      },
+      {
+        "key": "targetY",
+        "label": "Pin Y (%)",
+        "type": "number",
+        "default": 17,
+        "min": -40,
+        "max": 40,
+        "step": 1
+      }
+    ]
+  },
+  "x027": {
+    "name": "Signage",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "pitch",
+        "label": "Surface tilt (°)",
+        "type": "number",
+        "default": -22,
+        "min": -65,
+        "max": 65,
+        "step": 1
+      }
+    ]
+  },
+  "x029": {
+    "name": "Speech Bubble",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "fill",
+        "label": "Bubble color",
+        "type": "color",
+        "default": "#fff2d6"
+      }
+    ]
+  },
+  "x042": {
+    "name": "Ribbon Lower Third",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "fill",
+        "label": "Ribbon color",
+        "type": "color",
+        "default": "#6351b4"
+      }
+    ]
+  },
+  "x047": {
+    "name": "Magazine Cover",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x069": {
+    "name": "Focus Pull Reveal",
+    "renderer": "canvas",
+    "seconds": 0.75,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "blur",
+        "label": "Blur (px)",
+        "type": "number",
+        "default": 16,
+        "min": 2,
+        "max": 60,
+        "step": 1
+      }
+    ]
+  },
+  "x074": {
+    "name": "Tracking Expand",
+    "renderer": "canvas",
+    "seconds": 0.8,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "spacing",
+        "label": "Starting spread (%)",
+        "type": "number",
+        "default": 45,
+        "min": 0,
+        "max": 95,
+        "step": 1
+      }
+    ]
+  },
+  "x079": {
+    "name": "Write-On Path",
+    "renderer": "canvas",
+    "seconds": 1.65,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "bend",
+        "label": "Path bend (%)",
+        "type": "number",
+        "default": 36,
+        "min": -150,
+        "max": 150,
+        "step": 1
+      }
+    ]
+  },
+  "x093": {
+    "name": "Push In",
+    "renderer": "canvas",
+    "seconds": 0.95,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x105": {
+    "name": "Ripple",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "height",
+        "label": "Pulse height (px)",
+        "type": "number",
+        "default": 42,
+        "min": 5,
+        "max": 150,
+        "step": 1
+      }
+    ]
+  },
+  "x115": {
+    "name": "Camera Track Text",
+    "renderer": "canvas",
+    "seconds": 1.42,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {}
+  },
+  "x116": {
+    "name": "3D Extrude",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "depth",
+        "label": "Depth (px)",
+        "type": "number",
+        "default": 30,
+        "min": 2,
+        "max": 120,
+        "step": 1
+      }
+    ]
+  },
+  "x117": {
+    "name": "3D Bevel",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "depth",
+        "label": "Bevel width (px)",
+        "type": "number",
+        "default": 9,
+        "min": 2,
+        "max": 45,
+        "step": 1
+      }
+    ]
+  },
+  "x118": {
+    "name": "3D Chamfer",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "depth",
+        "label": "Chamfer width (px)",
+        "type": "number",
+        "default": 12,
+        "min": 2,
+        "max": 50,
+        "step": 1
+      }
+    ]
+  },
+  "x119": {
+    "name": "3D Text on Path",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "bend",
+        "label": "Path bend (%)",
+        "type": "number",
+        "default": 40,
+        "min": -140,
+        "max": 140,
+        "step": 1
+      }
+    ]
+  },
+  "x120": {
+    "name": "3D Rotate",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Rotation (°)",
+        "type": "number",
+        "default": 52,
+        "min": 3,
+        "max": 90,
+        "step": 1
+      }
+    ]
+  },
+  "x121": {
+    "name": "3D Flip",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Flip angle (°)",
+        "type": "number",
+        "default": 180,
+        "min": 45,
+        "max": 360,
+        "step": 1
+      }
+    ]
+  },
+  "x122": {
+    "name": "3D Cube Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Yaw (°)",
+        "type": "number",
+        "default": 32,
+        "min": 0,
+        "max": 90,
+        "step": 1
+      }
+    ]
+  },
+  "x123": {
+    "name": "3D Cylinder Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Wrap angle (°)",
+        "type": "number",
+        "default": 145,
+        "min": 20,
+        "max": 240,
+        "step": 1
+      }
+    ]
+  },
+  "x124": {
+    "name": "3D Sphere Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Wrap angle (°)",
+        "type": "number",
+        "default": 140,
+        "min": 45,
+        "max": 230,
+        "step": 1
+      }
+    ]
+  },
+  "x125": {
+    "name": "3D Torus Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Ring tilt (°)",
+        "type": "number",
+        "default": 25,
+        "min": -65,
+        "max": 65,
+        "step": 1
+      }
+    ]
+  },
+  "x126": {
+    "name": "3D Perspective",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Perspective (°)",
+        "type": "number",
+        "default": 42,
+        "min": 1,
+        "max": 75,
+        "step": 1
+      }
+    ]
+  },
+  "x127": {
+    "name": "3D Camera Orbit",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Orbit range (°)",
+        "type": "number",
+        "default": 49,
+        "min": 5,
+        "max": 110,
+        "step": 1
+      }
+    ]
+  },
+  "x128": {
+    "name": "3D Parallax Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "word",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "depth",
+        "label": "Depth offset (px)",
+        "type": "number",
+        "default": 75,
+        "min": 2,
+        "max": 160,
+        "step": 1
+      }
+    ]
+  },
+  "x131": {
+    "name": "3D Reflection",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "opacity",
+        "label": "Reflection strength (%)",
+        "type": "number",
+        "default": 52,
+        "min": 0,
+        "max": 90,
+        "step": 1
+      }
+    ]
+  },
+  "x132": {
+    "name": "3D Floor Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Floor tilt (°)",
+        "type": "number",
+        "default": 59,
+        "min": 5,
+        "max": 83,
+        "step": 1
+      }
+    ]
+  },
+  "x133": {
+    "name": "3D Wall Projection",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "angle",
+        "label": "Wall tilt (°)",
+        "type": "number",
+        "default": 37,
+        "min": 5,
+        "max": 73,
+        "step": 1
+      }
+    ]
+  },
+  "x134": {
+    "name": "3D Neon Tube",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x135": {
+    "name": "3D Glass Text",
+    "renderer": "canvas",
+    "seconds": 1.3,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [],
+    "backdrop": "prism"
+  },
+  "x136": {
+    "name": "3D Metal Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "depth",
+        "label": "Bevel width (px)",
+        "type": "number",
+        "default": 11,
+        "min": 2,
+        "max": 48,
+        "step": 1
+      }
+    ]
+  },
+  "x137": {
+    "name": "3D Liquid Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x138": {
+    "name": "3D Particle Text",
+    "renderer": "canvas",
+    "seconds": 1.65,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Particle density",
+        "type": "number",
+        "default": 41,
+        "min": 20,
+        "max": 80,
+        "step": 1
+      }
+    ]
+  },
+  "x139": {
+    "name": "3D Voxel Text",
+    "renderer": "canvas",
+    "seconds": 1.45,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Grid detail",
+        "type": "number",
+        "default": 36,
+        "min": 12,
+        "max": 72,
+        "step": 1
+      }
+    ]
+  },
+  "x140": {
+    "name": "3D Wireframe Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x141": {
+    "name": "Gold Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x142": {
+    "name": "Chrome Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x143": {
+    "name": "Brushed Metal Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x144": {
+    "name": "Glass Text",
+    "renderer": "canvas",
+    "seconds": 1.3,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [],
+    "backdrop": "clear"
+  },
+  "x145": {
+    "name": "Frosted Glass Text",
+    "renderer": "canvas",
+    "seconds": 1.3,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [],
+    "backdrop": "frost"
+  },
+  "x147": {
+    "name": "Holographic Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x148": {
+    "name": "Foil Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x149": {
+    "name": "Glitter Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x150": {
+    "name": "Water Text",
+    "renderer": "canvas",
+    "seconds": 1.3,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [],
+    "backdrop": "water"
+  },
+  "x151": {
+    "name": "Fire Text",
+    "renderer": "canvas",
+    "seconds": 1.5,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x152": {
+    "name": "Smoke Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x153": {
+    "name": "Sand Text",
+    "renderer": "canvas",
+    "seconds": 1.45,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x154": {
+    "name": "Stone Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x155": {
+    "name": "Wood Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x156": {
+    "name": "Fabric Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x157": {
+    "name": "Paper Cut Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x158": {
+    "name": "Ink Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x159": {
+    "name": "Watercolour Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x160": {
+    "name": "Oil Paint Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x161": {
+    "name": "Chalk Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x162": {
+    "name": "Pencil Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x163": {
+    "name": "Spray Paint Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x167": {
+    "name": "Engrave Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x173": {
+    "name": "VHS Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x174": {
+    "name": "CRT Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x175": {
+    "name": "Datamosh Text",
+    "renderer": "canvas",
+    "seconds": 1.1,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x176": {
+    "name": "Pixel Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Pixel detail",
+        "type": "number",
+        "default": 38,
+        "min": 14,
+        "max": 120,
+        "step": 1
+      }
+    ]
+  },
+  "x177": {
+    "name": "ASCII Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Character detail",
+        "type": "number",
+        "default": 52,
+        "min": 24,
+        "max": 110,
+        "step": 1
+      }
+    ]
+  },
+  "x178": {
+    "name": "Binary Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Character detail",
+        "type": "number",
+        "default": 48,
+        "min": 24,
+        "max": 110,
+        "step": 1
+      }
+    ]
+  },
+  "x181": {
+    "name": "LED Dot Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "density",
+        "label": "Dot detail",
+        "type": "number",
+        "default": 50,
+        "min": 24,
+        "max": 110,
+        "step": 1
+      }
+    ]
+  },
+  "x182": {
+    "name": "Split-Flap Text",
+    "renderer": "canvas",
+    "seconds": 1.25,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x184": {
+    "name": "Signal Loss Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x187": {
+    "name": "Wireframe HUD Text",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "x198": {
+    "name": "Data Callout",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": [
+      {
+        "key": "targetX",
+        "label": "Target X (%)",
+        "type": "number",
+        "default": -22,
+        "min": -47,
+        "max": 47,
+        "step": 1
+      },
+      {
+        "key": "targetY",
+        "label": "Target Y (%)",
+        "type": "number",
+        "default": 15,
+        "min": -42,
+        "max": 42,
+        "step": 1
+      }
+    ]
+  },
+  "x200": {
+    "name": "Live Stats",
+    "renderer": "canvas",
+    "seconds": 1.2,
+    "unit": "block",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "smooth",
+    "tracks": {},
+    "options": []
+  },
+  "ta101": {
+    "name": "Color Shift Glow",
+    "renderer": "canvas",
+    "seconds": 1.6,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "loop",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "shift",
+        "label": "Color cycle speed (%)",
+        "default": 75,
+        "min": 15,
+        "max": 160,
+        "step": 5,
+        "type": "number"
+      }
+    ],
+    "speech": false
+  },
+  "ta102": {
+    "name": "Gravity Multi-Bounce",
+    "renderer": "canvas",
+    "seconds": 1.1,
+    "unit": "letter",
+    "stagger": 0.04,
+    "phase": "enter",
+    "ease": "linear",
+    "tracks": {},
+    "options": [
+      {
+        "key": "bounces",
+        "label": "Bounces",
+        "default": 4,
+        "min": 2,
+        "max": 6,
+        "step": 1,
+        "type": "number"
+      }
+    ],
+    "speech": false
+  },
+  "ta103": {
+    "name": "Manga Glitch Impact",
+    "renderer": "canvas",
+    "seconds": 0.75,
+    "unit": "letter",
+    "stagger": 0,
+    "phase": "enter",
+    "ease": "out",
+    "tracks": {},
+    "options": [
+      {
+        "key": "glitch",
+        "label": "Glitch strength (%)",
+        "default": 80,
+        "min": 15,
+        "max": 100,
+        "step": 5,
+        "type": "number"
+      }
+    ],
+    "speech": false
+  }
 }

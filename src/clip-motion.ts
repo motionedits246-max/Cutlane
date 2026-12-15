@@ -162,6 +162,42 @@ export function createClipMotionPainter() {
         case 68: break;
         case 69: case 70: case 71: case 72: case 73: case 74: case 75: special="reveal";break;
         case 76: special="split";break;
+        case 101: {
+          const swing=Math.sin(tau*raw);
+          angle=n("angle")*swing;
+          scale(n("scale")/100);
+          break;
+        }
+        case 102: {
+          if(s("dir")==="Horizontal") sx=Math.max(.02,p);
+          else sy=Math.max(.02,p);
+          alpha=clamp(p*2.6);
+          blur=n("soft")/100*12*px*rest;
+          break;
+        }
+        case 103: {
+          const bounces=Math.max(2,Math.round(n("count")));
+          const phase=raw*bounces;
+          const idx=Math.min(bounces-1,Math.floor(phase));
+          const u=phase-idx;
+          const amp=(.48**idx)*(n("dist")/100);
+          const height=idx===0 ? (1-u*u)*amp : 4*u*(1-u)*amp;
+          y=-h*height;
+          const impact=Math.exp(-(((u-.02)*18)**2))*(.18*(.6**idx));
+          sx=1+impact; sy=1-impact*.85;
+          alpha=clamp(raw*10);
+          break;
+        }
+        case 104: {
+          const flow=1-(1-raw)**4;
+          scale(mix(n("size")/100,1,flow));
+          break;
+        }
+        case 105: {
+          const flow=raw**3.5;
+          scale(mix(1,n("size")/100,flow));
+          break;
+        }
         case 901: alpha=p;break;
         case 902: alpha=rest;break;
         case 903: scale(1+.2*rest);break;

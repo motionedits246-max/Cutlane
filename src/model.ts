@@ -1,4 +1,4 @@
-import { cropCurve, curveProgress, type CurveHandles } from "./transform-curves";
+import { cropCurve, curveProgress, type TransformCurve } from "./transform-curves";
 import type { Letterbox } from "./letterbox";
 import type { SharedTextStyle } from "./shared-text-styles";
 import type { TextVisual } from "./preset-text";
@@ -107,7 +107,7 @@ export type Key = {
   scale?: number;
   rotation?: number;
   opacity?: number;
-  curves?: Partial<Record<KeyChannel, CurveHandles>>;
+  curves?: Partial<Record<KeyChannel, TransformCurve>>;
 };
 export type CutTransition = {
   from: string;

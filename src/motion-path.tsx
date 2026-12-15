@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { clamp, poseAt, type Clip, type Key } from "./model";
-import type { CurveHandles } from "./transform-curves";
+import { bezierHandles } from "./transform-curves";
 
 type Point = { x: number; y: number };
 type Control = Point & { name: string; edit: (point: Point) => Key[]; handle?: boolean };
@@ -33,10 +33,9 @@ export function MotionPath({ clip, time, fps, setKeys }: {
     edit: ({ x, y }) => keys.map((entry) => entry.at === key.at ? { ...entry, x, y } : entry),
   }));
   if (endKey !== firstKey && (end.x !== begin.x || end.y !== begin.y)) {
-    const handles = (axis: "x" | "y"): CurveHandles => endKey.curves?.[axis] ??
-      (clip.interpolation === "smooth" ? [0, 1] : [1 / 3, 2 / 3]);
+    const handles = (axis: "x" | "y") => bezierHandles(endKey.curves?.[axis], clip.interpolation === "smooth");
     const centers = [0, 1].map((i) => ({
-      x: begin.x + (end.x - begin.x) * handles("x")[i], y: begin.y + (end.y - begin.y) * handles("y")[i],
+      x: begin.x + (end.x - begin.x) * handles("x")[2 * i + 1], y: begin.y + (end.y - begin.y) * handles("y")[2 * i + 1],
     }));
     centers.forEach((center, i) => controls.push({
       ...center, name: i ? "Drag incoming curve handle" : "Drag outgoing curve handle", handle: true,
@@ -44,8 +43,8 @@ export function MotionPath({ clip, time, fps, setKeys }: {
         const curves = { ...endKey.curves };
         for (const axis of ["x", "y"] as const) {
           if (Math.abs(end[axis] - begin[axis]) < 0.001) continue;
-          const values: CurveHandles = [...handles(axis)];
-          values[i] = clamp((point[axis] - begin[axis]) / (end[axis] - begin[axis]), 0, 1);
+          const values = [...handles(axis)] as ReturnType<typeof handles>;
+          values[2 * i + 1] = clamp((point[axis] - begin[axis]) / (end[axis] - begin[axis]), 0, 1);
           curves[axis] = values;
         }
         return keys.map((entry) => entry.at === endKey.at ? { ...entry, x: end.x, y: end.y, curves } : entry);

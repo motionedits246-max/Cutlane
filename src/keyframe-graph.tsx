@@ -1,248 +1,308 @@
-import { useRef, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { useRef, useState, type PointerEvent } from "react";
 import { clamp, keyChannels, poseAt, roundTime, type Clip, type Key, type KeyChannel } from "./model";
 import { Select } from "./select";
-import { resolveUnoccupiedKeyTime, type CurveHandles } from "./transform-curves";
+import { bezierHandles, curvePresets, resolveUnoccupiedKeyTime, type BezierHandles, type TransformCurve } from "./transform-curves";
 
-const channels: Record<KeyChannel, { name: string; min: number; max: number }> = {
-  x: { name: "Position X", min: -150, max: 150 },
-  y: { name: "Position Y", min: -150, max: 150 },
-  scale: { name: "Scale", min: 5, max: 400 },
-  rotation: { name: "Rotation", min: -720, max: 720 },
-  opacity: { name: "Opacity", min: 0, max: 100 },
+const channels: Record<KeyChannel, { name: string; min: number; max: number; unit: string }> = {
+  x: { name: "Position X", min: -150, max: 150, unit: "%" },
+  y: { name: "Position Y", min: -150, max: 150, unit: "%" },
+  scale: { name: "Scale", min: 5, max: 400, unit: "%" },
+  rotation: { name: "Rotation", min: -720, max: 720, unit: "°" },
+  opacity: { name: "Opacity", min: 0, max: 100, unit: "%" },
 };
+const fmt = (time: number) => time.toFixed(2);
+const near = (a: number, b: number) => Math.abs(a - b) < .000001;
+type UserCurve = { name: string; curve: BezierHandles };
+const customStore = "cutlane.transform-curve-presets.v1";
+function readCustomCurves(): UserCurve[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(customStore) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((p): p is UserCurve =>
+      typeof p?.name === "string" && p.name.length > 0 && p.name.length <= 26 &&
+      Array.isArray(p.curve) && p.curve.length === 4 && p.curve.every((v: unknown) => typeof v === "number" && Number.isFinite(v)) &&
+      p.curve[0] >= 0 && p.curve[2] <= 1 && p.curve[0] <= p.curve[2] &&
+      p.curve[1] >= -2 && p.curve[1] <= 3 && p.curve[3] >= -2 && p.curve[3] <= 3).slice(0, 16) : [];
+  } catch { return []; }
+}
+function SavedCurves({ current, commit }: { current: BezierHandles; commit: (curve: BezierHandles) => void }) {
+  const [saved, setSaved] = useState(readCustomCurves);
+  const [name, setName] = useState("");
+  const [status, setStatus] = useState("");
+  function write(next: UserCurve[]) {
+    try {
+      localStorage.setItem(customStore, JSON.stringify(next));
+      setSaved(next);
+      return true;
+    } catch { setStatus("Could not save on this device."); return false; }
+  }
+  const trimmed = name.trim();
+  const conflict = saved.some((p) => p.name.toLowerCase() === trimmed.toLowerCase());
+  return <div className="curve-custom">
+    <div className="curve-custom-toolbar">
+      <input aria-label="Custom graph name" placeholder="Name your curve" maxLength={26} value={name}
+        onChange={(event) => { setName(event.currentTarget.value); setStatus(""); }} />
+      <button type="button" disabled={!trimmed || (!conflict && saved.length >= 16)} onClick={() => {
+        const next = [{ name: trimmed, curve: current }, ...saved.filter((p) => p.name.toLowerCase() !== trimmed.toLowerCase())];
+        if (write(next)) { setName(""); setStatus(`Saved ${trimmed}`); }
+      }}>{conflict ? "Replace preset" : "Save custom preset"}</button>
+      <span role="status">{status}</span>
+    </div>
+    {!!saved.length && <div className="curve-custom-list" aria-label="Saved custom presets">{saved.map(({ name: label, curve }) =>
+      <div key={label} className="curve-custom-chip">
+        <button type="button" aria-pressed={sameCurve(current, curve)} onClick={() => commit(curve)}>{label}</button>
+        <button type="button" aria-label={`Remove preset ${label}`} onClick={() => {
+          if (write(saved.filter((p) => p.name !== label))) setStatus(`Removed ${label}`);
+        }}><Trash2 size={12} /></button>
+      </div>)}</div>}
+  </div>;
+}
+const sameCurve = (a: BezierHandles, b: BezierHandles) => a.every((v, i) => near(v, b[i]));
+const graphSize = { left: 48, right: 460, top: 14, bottom: 120, width: 478, height: 145 };
+const curveSize = { left: 11, right: 251, top: 9, bottom: 91, width: 262, height: 100 };
+const ratio = (v: number) => clamp(v, 0, 1);
+function xy(event: PointerEvent<SVGSVGElement>, width: number, height: number) {
+  const box = event.currentTarget.getBoundingClientRect();
+  return [(event.clientX - box.left) / Math.max(1, box.width) * width, (event.clientY - box.top) / Math.max(1, box.height) * height];
+}
+
+function withoutChannel(keys: Key[], channel: KeyChannel, at: number) {
+  return keys.flatMap((key) => {
+    if (!near(key.at, at)) return [key];
+    const curves = { ...key.curves };
+    delete curves[channel];
+    const next = { ...key, [channel]: undefined, curves: Object.keys(curves).length ? curves : undefined };
+    return keyChannels.some((name) => typeof next[name] === "number") ? [next] : [];
+  });
+}
+
+function withChannel(keys: Key[], channel: KeyChannel, at: number, value: number, curve?: TransformCurve, from = at) {
+  const base = withoutChannel(keys, channel, from);
+  const slot = base.find((key) => near(key.at, at));
+  return [...base.filter((key) => !near(key.at, at)), {
+    ...slot, at, [channel]: value, curves: curve ? { ...slot?.curves, [channel]: curve } : slot?.curves,
+  }].sort((a, b) => a.at - b.at);
+}
+
+function CurveCards({ current, onChange }: { current?: TransformCurve; onChange: (curve?: TransformCurve) => void }) {
+  return <div className="curve-preset-grid" aria-label="Easing presets">
+    {curvePresets.map(({ id, label, curve }) => {
+      const chosen = curve ? !!current && sameCurve(bezierHandles(current), curve) : !current;
+      return <button key={id} type="button" aria-pressed={chosen} title={id === "none" ? "Use the clip’s default interpolation" : label}
+        onClick={() => onChange(curve)}>
+        <svg className="curve-preset-icon" viewBox="0 0 32 20" aria-hidden="true">
+          {curve ? <>
+            <path className="curve-guide" d="M2,18H30V2 M2,10H30" />
+            <path d={`M2,18 C${2 + 28*curve[0]},${18 - 16*curve[1]} ${2 + 28*curve[2]},${18 - 16*curve[3]} 30,2`} />
+          </> : <path d="M21.5,10a5.5,5.5 0 1 1-11,0a5.5,5.5 0 1 1 11,0M12,6l8,8" />}
+        </svg>
+        <span>{label}</span>
+      </button>;
+    })}
+  </div>;
+}
+
+function HandleEditor({ points, draft, commit, disabled }: {
+  points: BezierHandles; draft: (curve?: BezierHandles) => void; commit: (curve: BezierHandles) => void; disabled: boolean;
+}) {
+  const active = useRef<{ pointer: number; slot: 0 | 2; initial: BezierHandles; latest?: BezierHandles } | undefined>(undefined);
+  const { left, right, top, bottom, width, height } = curveSize;
+  const x = (v: number) => left + v * (right - left);
+  const low = Math.min(0, points[1], points[3]);
+  const high = Math.max(1, points[1], points[3]);
+  const y = (v: number) => bottom - (v - low) / (high - low) * (bottom - top);
+  const numeric = (values: BezierHandles, slot: number, value: number) => {
+    const copy = [...values] as BezierHandles;
+    const bounded = ratio(Math.round(value * 1000) / 1000);
+    copy[slot] = slot === 0 ? Math.min(bounded, copy[2]) : slot === 2 ? Math.max(bounded, copy[0]) : bounded;
+    return copy;
+  };
+  return <fieldset className="curve-handle-editor" disabled={disabled}>
+    <legend>Free curve</legend>
+    <svg className="curve-handle-plot" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="group"
+      aria-label="Bézier control handles"
+      onPointerMove={(event) => {
+        const move = active.current;
+        if (!move || move.pointer !== event.pointerId) return;
+        const [sx, sy] = xy(event, width, height);
+        move.latest = numeric(numeric(move.initial, move.slot, (sx-left)/(right-left)), move.slot+1, low + (bottom-sy)/(bottom-top) * (high-low));
+        draft(move.latest);
+      }}
+      onPointerUp={(event) => {
+        const move = active.current;
+        if (!move || move.pointer !== event.pointerId) return;
+        active.current = undefined;
+        if (move.latest && !sameCurve(move.latest, move.initial)) commit(move.latest);
+        draft(undefined);
+      }}
+      onLostPointerCapture={() => { if (active.current) { active.current = undefined; draft(undefined); } }}>
+      <path className="curve-guide" d={`M${left} ${y(1)}V${y(0)}H${right} M${left} ${y(.5)}H${right} M${x(.5)} ${top}V${bottom}`} />
+      <path className="graph-curve" d={`M${left} ${y(0)} C${x(points[0])} ${y(points[1])} ${x(points[2])} ${y(points[3])} ${right} ${y(1)}`} />
+      {([0, 2] as const).map((slot) => <g key={slot}>
+        <line className="curve-arm" x1={slot ? right : left} y1={y(slot ? 1 : 0)} x2={x(points[slot])} y2={y(points[slot+1])} />
+        <circle className="curve-handle" aria-label={slot === 0 ? "Outgoing handle" : "Incoming handle"}
+          cx={x(points[slot])} cy={y(points[slot+1])} r="6" role="button" tabIndex={disabled ? -1 : 0}
+          onPointerDown={(event) => {
+            if (disabled || event.button !== 0) return;
+            event.stopPropagation();
+            active.current = { pointer: event.pointerId, slot, initial: points };
+            event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
+          }}
+          onKeyDown={(event) => {
+            if (disabled || !["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+            event.stopPropagation();
+            event.preventDefault();
+            const axis = event.key === "ArrowUp" || event.key === "ArrowDown" ? slot + 1 : slot;
+            const direction = event.key === "ArrowUp" || event.key === "ArrowRight" ? 1 : -1;
+            commit(numeric(points, axis, points[axis] + direction * (event.shiftKey ? .05 : .01)));
+          }} />
+      </g>)}
+    </svg>
+    <div className="curve-handle-labels"><span>Start</span><span>Time →</span><span>End</span></div>
+  </fieldset>;
+}
 
 export function KeyframeGraph({ clip, fps, playhead, seek, change }: {
   clip: Clip; fps: number; playhead: number; seek: (time: number) => void; change: (keys: Key[]) => void;
 }) {
-  const [channel, setChannel] = useState<KeyChannel>("x");
+  const [channel, setChannel] = useState<KeyChannel>(() => keyChannels.find((k) => clip.keys.some((key) => typeof key[k] === "number")) ?? "scale");
   const [requested, setRequested] = useState<number>();
-  const [error, setError] = useState("");
-  const [dragState, setDragState] = useState<{
-    kind: "key";
-    baseKeys: Key[];
-    originAt: number;
-    originCurves?: Key["curves"];
-    occupiedAts: number[];
-  } | { kind: "handle"; handle: 0 | 1 } | null>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
+  const [keyDraft, setKeyDraft] = useState<Key[]>();
+  const [curveDraft, setCurveDraft] = useState<BezierHandles>();
+  const drag = useRef<{ pointer: number; original: number; curve?: TransformCurve; latest?: Key[]; low: number; span: number } | undefined>(undefined);
   const config = channels[channel];
-  const points = clip.keys.filter((key) => typeof key[channel] === "number");
-  const selected = points.find(({ at }) => at === requested) ?? points[0];
-  const index = points.indexOf(selected);
-  const previous = index > 0 ? points[index - 1] : undefined;
-  const values = [clip[channel], ...points.map((point) => point[channel]!)];
-  const rawLow = Math.min(...values);
-  const rawHigh = Math.max(...values);
-  const span = Math.max(8, rawHigh - rawLow);
-  const low = Math.max(config.min, rawLow - span * 0.15);
-  const high = Math.min(config.max, rawHigh + span * 0.15);
-  const safeSpan = Math.max(1, high - low);
-  const x = (at: number) => 42 + 342 * at / Math.max(1 / fps, clip.length);
-  const y = (value: number) => 150 - 130 * (value - low) / safeSpan;
-  const atFromSvgX = (svgX: number) => clamp(roundTime(((svgX - 42) / 342) * clip.length, fps), 0, clip.length);
-  const valueFromSvgY = (svgY: number) => Number(clamp(low + ((150 - svgY) / 130) * safeSpan, config.min, config.max).toFixed(1));
-  const times = [...new Set([0, clip.length, ...Array.from({ length: 95 }, (_, i) => clip.length * (i + 1) / 96),
-    ...points.flatMap(({ at }) => [Math.max(0, at - 1e-6), at])])].sort((a, b) => a - b);
-  const line = times.map((at) => `${x(at)},${y(poseAt(clip, at)[channel])}`).join(" ");
-  const handles = selected?.curves?.[channel];
-  const begin = previous?.at ?? 0;
-  const startValue = previous?.[channel] ?? clip[channel];
-  const endValue = selected?.[channel] ?? startValue;
-  const duration = (selected?.at ?? begin) - begin;
-
-  function update(at: number, value: number, original?: number, curve?: CurveHandles) {
-    const keys = clip.keys.map((key): Key => {
-      if (key.at !== original) return key;
-      const curves = { ...key.curves };
-      delete curves[channel];
-      return { ...key, [channel]: undefined, curves: Object.keys(curves).length ? curves : undefined };
-    }).filter((key) => keyChannels.some((name) => typeof key[name] === "number"));
-    const isMoving = original !== undefined && Math.abs(at - original) > 0.000001;
-    const occupied = keys.filter((key) => typeof key[channel] === "number").map((key) => key.at);
-    const targetAt = isMoving
-      ? resolveUnoccupiedKeyTime(occupied, at, fps, clip.length, (t) => roundTime(t, fps))
-      : at;
-    if (targetAt === undefined) return;
-    const target = keys.find((key) => Math.abs(key.at - targetAt) <= 0.000001);
-    const updated = { ...target, at: targetAt, [channel]: clamp(value, config.min, config.max),
-      curves: curve ? { ...target?.curves, [channel]: curve } : target?.curves };
-    change([...keys.filter((key) => Math.abs(key.at - targetAt) > 0.000001), updated].sort((a, b) => a.at - b.at));
-    setRequested(targetAt);
-  }
-
-  function remove() {
-    if (!selected) return;
-    change(clip.keys.flatMap((key) => {
-      if (key.at !== selected.at) return [key];
-      const curves = { ...key.curves };
-      delete curves[channel];
-      const remainder = { ...key, [channel]: undefined, curves: Object.keys(curves).length ? curves : undefined };
-      return keyChannels.some((name) => typeof remainder[name] === "number") ? [remainder] : [];
-    }));
-    setRequested(undefined);
-  }
-
-  const pointerToSvg = (clientX: number, clientY: number) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-    return {
-      sx: ((clientX - rect.left) / rect.width) * 400,
-      sy: ((clientY - rect.top) / rect.height) * 180,
-    };
+  const current = clamp(playhead - clip.start, 0, clip.length);
+  const keys = keyDraft ?? clip.keys;
+  const points = keys.filter((key) => typeof key[channel] === "number");
+  const selected = points.find(({ at }) => requested !== undefined && near(at, requested)) ??
+    points.find(({ at }) => at >= current && at > 0) ?? points.at(-1);
+  const index = selected ? points.indexOf(selected) : -1;
+  const begin = points[index - 1]?.at ?? 0;
+  const end = selected?.at ?? begin;
+  const duration = end - begin;
+  const stored = selected?.curves?.[channel];
+  const curveClip = curveDraft && selected ? { ...clip, keys: withChannel(keys, channel, end, selected[channel]!, curveDraft) } : { ...clip, keys };
+  const currentCurve = curveDraft ?? stored;
+  const handles = bezierHandles(currentCurve, clip.interpolation === "smooth");
+  const base = clip[channel];
+  const lowKey = Math.min(base, ...points.map((key) => key[channel]!));
+  const highKey = Math.max(base, ...points.map((key) => key[channel]!));
+  const margin = Math.max((highKey - lowKey) * .12, 2);
+  const low = drag.current?.low ?? Math.max(config.min, lowKey - margin);
+  const span = drag.current?.span ?? Math.max(1, Math.min(config.max, highKey + margin) - low);
+  const { left, right, top, bottom, width, height } = graphSize;
+  const x = (at: number) => left + (right-left) * at / Math.max(1/fps, clip.length);
+  const y = (v: number) => bottom - (bottom-top) * ratio((v-low)/span);
+  const fromX = (pos: number) => clamp(roundTime((pos-left)/(right-left) * clip.length, fps), 0, clip.length);
+  const evaluated = (at: number) => poseAt(curveClip, at)[channel];
+  const draw = (a: number, b: number, n: number, addKeys = false) => {
+    const samples = Array.from({ length: n + 1 }, (_, i) => a + (b-a) * i/n);
+    if (addKeys) samples.push(...points.flatMap(({ at }) => [Math.max(a, at-1e-7), at]));
+    return samples.sort((a, b) => a-b).map((at) => `${x(at)},${y(evaluated(at))}`).join(" ");
   };
-
-  return <div className="editor-form keyframe-graph">
-    <label className="field">Parameter
-      <Select aria-label="Graph parameter" value={channel} onChange={(value) => setChannel(value as KeyChannel)}>
+  function curveEdit(next?: TransformCurve) {
+    if (selected && duration > 0) change(withChannel(clip.keys, channel, end, selected[channel]!, next));
+  }
+  function place(at: number, value: number, from?: number, curve?: TransformCurve) {
+    const occupied = points.filter((key) => from === undefined || !near(key.at, from)).map((key) => key.at);
+    const to = from === undefined || near(at, from)
+      ? at : resolveUnoccupiedKeyTime(occupied, at, fps, clip.length, (t) => roundTime(t, fps));
+    if (to !== undefined) {
+      setRequested(to);
+      change(withChannel(clip.keys, channel, to, clamp(value, config.min, config.max), curve, from));
+      seek(clip.start + to);
+    }
+  }
+  return <div className="editor-form keyframe-graph transform-keyframe-graph">
+    <div className="graph-toolbar">
+      <Select aria-label="Graph parameter" value={channel} onChange={(value) => { setChannel(value as KeyChannel); setRequested(undefined); }}>
         {keyChannels.map((name) => <option key={name} value={name}>{channels[name].name}</option>)}
       </Select>
-    </label>
-    <svg
-      ref={svgRef}
-      className="interactive-curve-svg"
-      viewBox="0 0 400 180"
-      role="img"
-      aria-label={`${config.name} by time — drag points or handles with your cursor`}
+      <button type="button" onClick={() => {
+        const at = clamp(roundTime(current, fps), 0, clip.length);
+        if (points.some((point) => near(point.at, at))) setRequested(at);
+        else place(at, evaluated(at));
+      }}><Plus size={14} /> Add keyframe</button>
+    </div>
+    <svg className="interactive-curve-svg transform-value-plot" viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none" role="group" aria-label={`${config.name} by time`}
+      onPointerDown={(event) => { if (event.button === 0) seek(clip.start + fromX(xy(event, width, height)[0])); }}
       onPointerMove={(event) => {
-        if (!dragState || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        const pos = pointerToSvg(event.clientX, event.clientY);
-        if (!pos) return;
-        if (dragState.kind === "key") {
-          const desiredAt = atFromSvgX(pos.sx);
-          const safeAt = resolveUnoccupiedKeyTime(
-            dragState.occupiedAts,
-            desiredAt,
-            fps,
-            clip.length,
-            (t) => roundTime(t, fps),
-          );
-          if (safeAt === undefined) return;
-          const nextVal = clamp(valueFromSvgY(pos.sy), config.min, config.max);
-          const host = dragState.baseKeys.find((entry) => Math.abs(entry.at - safeAt) <= 0.000001);
-          const curveHandle = dragState.originCurves?.[channel];
-          const updated: Key = {
-            ...host,
-            at: safeAt,
-            [channel]: nextVal,
-            curves: curveHandle ? { ...host?.curves, [channel]: curveHandle } : host?.curves,
-          };
-          change([
-            ...dragState.baseKeys.filter((entry) => Math.abs(entry.at - safeAt) > 0.000001),
-            updated,
-          ].sort((a, b) => a.at - b.at));
-          setRequested(safeAt);
-          seek(clip.start + safeAt);
-        } else if (selected && Math.abs(endValue - startValue) > 0.0001) {
-          const valAtPos = low + ((150 - pos.sy) / 130) * safeSpan;
-          const norm = clamp((valAtPos - startValue) / (endValue - startValue), 0, 1);
-          const cur: CurveHandles = handles ? [...handles] : [0, 1];
-          cur[dragState.handle] = dragState.handle === 0 ? Math.min(norm, cur[1]) : Math.max(norm, cur[0]);
-          update(selected.at, endValue, selected.at, cur);
-        }
+        const move = drag.current;
+        if (!move || move.pointer !== event.pointerId) return;
+        const [sx, sy] = xy(event, width, height);
+        const at = resolveUnoccupiedKeyTime(clip.keys.filter((key) => typeof key[channel] === "number" && !near(key.at, move.original))
+          .map((key) => key.at), fromX(sx), fps, clip.length, (t) => roundTime(t, fps));
+        if (at === undefined) return;
+        const value = Number(clamp(move.low + (bottom-sy)/(bottom-top)*move.span, config.min, config.max).toFixed(2));
+        move.latest = withChannel(clip.keys, channel, at, value, move.curve, move.original);
+        setKeyDraft(move.latest); setRequested(at); seek(clip.start + at);
       }}
-      onPointerUp={() => setDragState(null)}
-      onPointerCancel={() => setDragState(null)}
-    >
-      <line x1="42" x2="384" y1="150" y2="150" className="graph-axis" />
-      <line x1="42" x2="42" y1="20" y2="150" className="graph-axis" />
-      <text x="36" y="24" textAnchor="end">{Number(high.toFixed(1))}</text>
-      <text x="36" y="150" textAnchor="end">{Number(low.toFixed(1))}</text>
-      <text x="42" y="170">0 s</text>
-      <text x="384" y="170" textAnchor="end">{Number(clip.length.toFixed(2))} s</text>
-      <polyline className="graph-curve" points={line} />
-      {handles && selected && duration > 0 && handles.map((position, handle) => {
-        const t = x(begin + duration * (handle + 1) / 3);
-        const v = y(startValue + (endValue - startValue) * position);
-        return <g key={handle}>
-          <line className="graph-axis" x1={x(handle ? selected.at : begin)} x2={t} y1={y(handle ? endValue : startValue)} y2={v} />
-          <rect
-            className="graph-point is-draggable"
-            x={t - 5}
-            y={v - 5}
-            width="10"
-            height="10"
-            rx="2"
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              svgRef.current?.setPointerCapture(event.pointerId);
-              setDragState({ kind: "handle", handle: handle as 0 | 1 });
-            }}
-          />
-        </g>;
-      })}
-      {points.map((point) => (
-        <circle
-          key={point.at}
-          cx={x(point.at)}
-          cy={y(point[channel]!)}
-          className={`${selected === point ? "graph-point selected" : "graph-point"} is-draggable`}
-          r="6"
-          onPointerDown={(event) => {
-            event.stopPropagation();
-            setRequested(point.at);
-            seek(clip.start + point.at);
-            const baseKeys = clip.keys
-              .map((item): Key => {
-                if (Math.abs(item.at - point.at) > 0.000001) return item;
-                const curves = { ...item.curves };
-                delete curves[channel];
-                return { ...item, [channel]: undefined, curves: Object.keys(curves).length ? curves : undefined };
-              })
-              .filter((item) => keyChannels.some((name) => typeof item[name] === "number"));
-            svgRef.current?.setPointerCapture(event.pointerId);
-            setDragState({
-              kind: "key",
-              baseKeys,
-              originAt: point.at,
-              originCurves: point.curves,
-              occupiedAts: points.filter((p) => Math.abs(p.at - point.at) > 0.000001).map((p) => p.at),
-            });
-          }}
-        />
-      ))}
+      onPointerUp={(event) => {
+        const move = drag.current;
+        if (!move || move.pointer !== event.pointerId) return;
+        drag.current = undefined;
+        setKeyDraft(undefined);
+        if (move.latest) change(move.latest);
+      }}
+      onLostPointerCapture={() => {
+        const move = drag.current;
+        if (!move) return;
+        drag.current = undefined; setKeyDraft(undefined); setRequested(move.original);
+      }}>
+      {duration > 0 && <rect className="graph-interval" x={x(begin)} y={top} width={x(end)-x(begin)} height={bottom-top} />}
+      {[0, .25, .5, .75, 1].map((tick) => <g key={tick}>
+        <line className="curve-guide" x1={left} x2={right} y1={y(low+span*tick)} y2={y(low+span*tick)} />
+        <text x={left-5} y={y(low+span*tick)+3} textAnchor="end">{Math.round(low+span*tick)}{config.unit}</text>
+      </g>)}
+      <polyline className="graph-curve graph-overview" points={draw(0, clip.length, 112, true)} />
+      {duration > 0 && <polyline className="graph-curve graph-highlight" points={draw(begin, end, 72)} />}
+      <line className="graph-playhead" x1={x(current)} x2={x(current)} y1={top} y2={bottom} />
+      <text x={left} y={height-7}>0 s</text>
+      <text x={right} y={height-7} textAnchor="end">{fmt(clip.length)} s</text>
+      {points.map((point) => <rect key={point.at} role="button" tabIndex={0} aria-label={`Select ${config.name} key at ${fmt(point.at)} seconds`}
+        x={x(point.at)-4.5} y={y(point[channel]!)-4.5} width="9" height="9" rx="1"
+        transform={`rotate(45 ${x(point.at)} ${y(point[channel]!)})`}
+        className={`graph-point is-draggable ${selected === point ? "selected" : ""}`}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.stopPropagation();
+          setRequested(point.at); seek(clip.start + point.at);
+          drag.current = { pointer: event.pointerId, original: point.at, curve: point.curves?.[channel], low, span };
+          event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault(); setRequested(point.at); seek(clip.start + point.at);
+          }
+        }} />)}
     </svg>
-    <button type="button" onClick={() => {
-      const at = clamp(roundTime(playhead - clip.start, fps), 0, clip.length);
-      const key = points.find((point) => point.at === at);
-      if (key) setRequested(at);
-      else update(at, poseAt(clip, at)[channel]);
-    }}>Add parameter key at playhead</button>
-    {selected && <form key={`${channel}:${selected.at}:${endValue}:${handles}`} className="editor-form" onSubmit={(event) => {
+    <div className="graph-scrub"><label htmlFor="graph-preview-time">Preview</label><input id="graph-preview-time" type="range" min={0}
+      max={clip.length} step={1/fps} value={current} onChange={(event) => seek(clip.start + event.currentTarget.valueAsNumber)} />
+      <output>{fmt(current)} s</output></div>
+    {selected ? <form key={`${channel}:${end}:${selected[channel]}`} className="graph-key-form" onSubmit={(event) => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      const at = Number(data.get("at"));
-      const value = Number(data.get("value"));
-      if (!Number.isFinite(at) || !Number.isFinite(value)) return;
-      const curve: CurveHandles | undefined = data.has("curve") ? [
-        clamp(Number(data.get("outgoing")) / 100, 0, 1),
-        clamp(Number(data.get("incoming")) / 100, 0, 1),
-      ] : undefined;
-      if (curve && curve[0] > curve[1]) {
-        setError("The outgoing handle must be at or below the incoming handle.");
-        return;
-      }
-      setError("");
-      update(clamp(roundTime(at, fps), 0, clip.length), value, selected.at, curve);
+      place(clamp(roundTime(Number(data.get("at")), fps), 0, clip.length), Number(data.get("value")), end, stored);
     }}>
-      <label className="field">Keyframe
-        <Select aria-label="Graph keyframe" value={String(selected.at)} onChange={(value) => {
-          setRequested(Number(value)); seek(clip.start + Number(value));
-        }}>{points.map(({ at }) => <option key={at} value={String(at)}>{at.toFixed(3)} s</option>)}</Select>
-      </label>
-      <label className="field">Time (seconds)<input name="at" type="number" step="any" min={0} max={clip.length}
-        defaultValue={selected.at} required /></label>
-      <label className="field">Value<input name="value" type="number" step="any" min={config.min} max={config.max}
-        defaultValue={endValue} required /></label>
-      <label className="field-check"><input name="curve" type="checkbox" defaultChecked={!!handles} /> Bézier easing into this key</label>
-      <label className="field">Outgoing handle (%)<input name="outgoing" type="number" min={0} max={100} step="any"
-        defaultValue={100 * (handles?.[0] ?? 0)} required /></label>
-      <label className="field">Incoming handle (%)<input name="incoming" type="number" min={0} max={100} step="any"
-        defaultValue={100 * (handles?.[1] ?? 1)} required /></label>
-      {error && <p role="alert">{error}</p>}
-      <div className="job-actions">
-        <button type="submit" className="primary">Apply keyframe</button>
-        <button type="button" onClick={remove}>Remove parameter key</button>
+      <Select aria-label="Graph keyframe" value={String(end)} onChange={(value) => { setRequested(Number(value)); seek(clip.start + Number(value)); }}>
+        {points.map(({ at }) => <option key={at} value={String(at)}>{fmt(at)} s</option>)}
+      </Select>
+      <label>Time (s)<input name="at" type="number" min={0} max={clip.length} step="any" defaultValue={end} required /></label>
+      <label>Value ({config.unit})<input name="value" type="number" min={config.min} max={config.max} step="any" defaultValue={selected[channel]} required /></label>
+      <button type="submit">Apply</button>
+      <button type="button" title="Remove parameter key" aria-label="Remove parameter key" onClick={() => {
+        change(withoutChannel(clip.keys, channel, end)); setRequested(undefined);
+      }}><Trash2 size={15} /></button>
+    </form> : <p className="curve-help">Add a keyframe at the start, scrub ahead, then add another and change its value.</p>}
+    {duration > 0 ? <section className="curve-easing" aria-label="Interval easing">
+      <header><strong>Interval easing</strong><span>{fmt(begin)} → {fmt(end)} s</span></header>
+      <div className="curve-easing-layout">
+        <CurveCards current={currentCurve} onChange={curveEdit} />
+        <HandleEditor points={handles} draft={setCurveDraft} commit={curveEdit} disabled={false} />
       </div>
-    </form>}
+      <SavedCurves current={handles} commit={curveEdit} />
+      <p className="curve-help">Drag both handles to change the timing without moving either keyframe. Arrow keys fine-tune a focused handle.</p>
+    </section> : selected && <p className="curve-help">Select the keyframe at the end of the interval to edit its easing.</p>}
   </div>;
 }

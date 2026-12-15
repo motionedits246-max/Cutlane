@@ -1,6 +1,6 @@
-import { envelopeBounds, type AudioPoint } from "./audio-mix";
+import { envelopeBounds } from "./audio-mix";
 import { keyChannels, roundTime, type Clip, type Key, type KeyChannel, type Project } from "./model";
-import type { CurveHandles } from "./transform-curves";
+import type { CurveHandles, TransformCurve } from "./transform-curves";
 
 const bounds = {
   x: { min: -150, max: 150 },
@@ -12,6 +12,7 @@ const bounds = {
   pan: envelopeBounds.pan,
 } as const;
 type Channel = keyof typeof bounds;
+type KeyPoint = { at: number; value: number; curve?: TransformCurve };
 const channels = [...keyChannels, "gain", "pan"] as const;
 const easing = {
   linear: [1 / 3, 2 / 3],
@@ -21,7 +22,7 @@ const easing = {
 } satisfies Record<string, CurveHandles>;
 
 export const aiChannelSchema = "'x'|'y'|'scale'|'size'|'rotation'|'opacity'|'gain'|'volume'|'pan'";
-export const aiKeyPointSchema = `{ channel: ${aiChannelSchema}, at?: number, timelineAt?: number, value: number, curve?: 'linear'|'smooth'|'ease-in'|'ease-out'|[number, number]|null }`;
+export const aiKeyPointSchema = `{ channel: ${aiChannelSchema}, at?: number, timelineAt?: number, value: number, curve?: 'linear'|'smooth'|'ease-in'|'ease-out'|[number, number]|[number, number, number, number]|null }`;
 const near = (a: number, b: number) => Math.abs(a - b) < 0.0001;
 const byTime = (a: { at: number }, b: { at: number }) => a.at - b.at;
 const audioChannel = (channel: Channel): channel is "gain" | "pan" => channel === "gain" || channel === "pan";
@@ -37,31 +38,37 @@ function parseChannel(raw: unknown): Channel {
   throw new Error("Choose x, y, scale (size), rotation, opacity, gain (volume), or pan for the keyframe.");
 }
 
-function parseCurve(raw: unknown): CurveHandles | undefined {
+function parseCurve(raw: unknown, channel: Channel): TransformCurve | undefined {
   if (raw === null) return undefined;
   if (typeof raw === "string" && Object.hasOwn(easing, raw)) return [...easing[raw as keyof typeof easing]];
-  if (Array.isArray(raw) && raw.length === 2 && raw.every((item) => typeof item === "number" && item >= 0 && item <= 1)) {
-    return [raw[0], raw[1]];
+  if (Array.isArray(raw) && raw.every((item) => typeof item === "number" && item >= 0 && item <= 1)) {
+    if (raw.length === 2) return [raw[0], raw[1]];
+    if (raw.length === 4 && !audioChannel(channel) && raw[0] <= raw[2]) {
+      return [raw[0], raw[1], raw[2], raw[3]];
+    }
   }
-  throw new Error("Choose linear, smooth, ease-in, ease-out, two handles from 0 to 1, or null for default easing.");
+  throw new Error("Choose linear, smooth, ease-in, ease-out, two handles from 0 to 1, four ordered transform controls [x1,y1,x2,y2] (x1 ≤ x2), or null for default easing.");
 }
 
-function pointsFor(clip: Clip, channel: Channel): AudioPoint[] {
+function pointsFor(clip: Clip, channel: Channel): KeyPoint[] {
   if (audioChannel(channel)) return clip.audioAutomation?.[channel] ?? [];
   return clip.keys.flatMap((key) => typeof key[channel] === "number"
     ? [{ at: key.at, value: key[channel], curve: key.curves?.[channel] }]
     : []);
 }
 
-function setPoint(clip: Clip, channel: Channel, at: number, point?: AudioPoint): Clip {
+function setPoint(clip: Clip, channel: Channel, at: number, point?: KeyPoint): Clip {
   if (audioChannel(channel)) {
-    const points = pointsFor(clip, channel).filter((existing) => !near(existing.at, at));
-    if (point) points.push(point);
+    const points = (clip.audioAutomation?.[channel] ?? []).filter((existing) => !near(existing.at, at));
+    if (point) {
+      if (point.curve?.length === 4) throw new Error("Audio automation uses two vertical handles.");
+      points.push({ ...point, curve: point.curve });
+    }
     return { ...clip, audioAutomation: { ...clip.audioAutomation, [channel]: points.sort(byTime) } };
   }
   const slot = clip.keys.find((key) => near(key.at, at));
   const changed: Key = { ...slot, at: slot?.at ?? at };
-  const curves: Partial<Record<KeyChannel, CurveHandles>> = { ...slot?.curves };
+  const curves: Partial<Record<KeyChannel, TransformCurve>> = { ...slot?.curves };
   if (point) changed[channel] = point.value;
   else delete changed[channel];
   if (point?.curve) curves[channel] = point.curve;
@@ -135,7 +142,7 @@ export function editAiKeyframes(
       const { min, max } = bounds[channel];
       if (value < min || value > max) throw new Error(`${channel} must be between ${min} and ${max}.`);
       const old = pointsFor(clip, channel).find((point) => near(point.at, at));
-      const curve = entry.curve === undefined ? old?.curve : parseCurve(entry.curve);
+      const curve = entry.curve === undefined ? old?.curve : parseCurve(entry.curve, channel);
       clip = setPoint(clip, channel, at, { at, value, curve });
       labels.push(`${channel}=${value} at ${Number(at.toFixed(6))}s`);
     }

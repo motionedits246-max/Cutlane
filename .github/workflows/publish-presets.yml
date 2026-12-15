@@ -28,7 +28,7 @@ jobs:
           sudo apt-get install --no-install-recommends -y ffmpeg python3-pil fonts-dejavu-core
           npm ci --no-audit --no-fund
       - name: Build the complete preset catalog
-        run: /usr/bin/python3 scripts/build-presets.py preset-release --require-complete
+        run: /usr/bin/python3 scripts/build-presets.py preset-release --require-complete --legacy-v5
       - name: Validate downloads with the Cutlane client
         run: node scripts/check-preset-recipes.mjs preset-release
       - name: Publish recipes, preview sheets, and catalog

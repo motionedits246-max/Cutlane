@@ -170,7 +170,7 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   {
     name: "timeline.add_keyframe",
     category: "Keyframes",
-    description: "Set one clip keyframe. Scale/size is 5–400%, x/y are canvas percent (−150–150), rotation is degrees (−360–360), opacity is 0–100%, gain/volume is an audio envelope multiplier (0–200%, 100 = unchanged), and pan is −100 (left) to 100 (right). at is clip-local; timelineAt is global timeline seconds. With neither, uses playhead.",
+    description: "Set one clip keyframe. Scale/size is 5–400%, x/y are canvas percent (−150–150), rotation is degrees (−360–360), opacity is 0–100%, gain/volume is an audio envelope multiplier (0–200%, 100 = unchanged), and pan is −100 (left) to 100 (right). at is clip-local; timelineAt is global timeline seconds. With neither, uses playhead. Transform curves can use [x1,y1,x2,y2] in 0–1 with x1 ≤ x2; audio retains the two-value form.",
     parameters: `{ clipId?: string } & ${aiKeyPointSchema}`,
     exampleArgs: { channel: "scale", at: 1.5, value: 118 },
   },

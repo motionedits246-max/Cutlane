@@ -193,6 +193,33 @@ function getFallbackCatalog(): Catalog {
   return cachedFallbackCatalog;
 }
 
+// Creator Pack renderers are bundled here, not advertised to older v5 clients.
+const creatorIds = (prefix: string, start: number, count: number) =>
+  new Set(Array.from({ length: count }, (_, i) => prefix + (start + i)));
+const creatorSections = {
+  transition: { ids: creatorIds("t", 501, 19), name: "Transitions" },
+  animation: { ids: creatorIds("a", 101, 5), name: "Animations" },
+  effect: { ids: creatorIds("fx", 101, 4), name: "Effects" },
+  text: { ids: creatorIds("ta", 101, 3), name: "Text" },
+  filter: undefined,
+};
+export function withBundledCreatorPack(catalog: Catalog = getFallbackCatalog()): Catalog {
+  const creator = getFallbackCatalog().entries.filter(({ kind, id }) =>
+    creatorSections[kind]?.ids.has(id) && bundledRecipe(kind, id));
+  const add = new Map(creator.map((entry) => [
+    `${entry.kind}/${entry.id}`,
+    { ...entry, category: `Creator Pack · ${creatorSections[entry.kind]?.name}` },
+  ]));
+  const entries = catalog.entries.map((entry) => {
+    const key = `${entry.kind}/${entry.id}`;
+    const local = add.get(key);
+    if (!local) return entry;
+    add.delete(key);
+    return { ...entry, category: local.category };
+  });
+  return { ...catalog, entries: [...entries, ...add.values()] };
+}
+
 const catalogKey = "cutlane.catalog.v5";
 const recipesKey = "cutlane.recipes.v2";
 const safeFile = /^(?:catalog\.json|recipes-[0-9a-f]{64}\.bin|atlas-[0-9a-f]{64}\.webp)$/;
@@ -345,7 +372,7 @@ export function usePresetDownloads(localOnly: boolean) {
   const [status, setStatus] = useState<"loading" | "live" | "offline">("loading");
   const [previewErrors, setPreviewErrors] = useState<PresetKind[]>([]);
   const catalogRequest = useRef(0);
-  const effectiveCatalog = catalog ?? getFallbackCatalog();
+  const effectiveCatalog = useMemo(() => withBundledCreatorPack(catalog), [catalog]);
   const entryIndex = useMemo(() => new Map(effectiveCatalog.entries.map((entry) =>
     [`${entry.kind}/${entry.id}`, entry])), [effectiveCatalog]);
 
