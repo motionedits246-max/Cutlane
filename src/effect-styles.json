@@ -1440,5 +1440,97 @@
     ],
     "track": true,
     "cost": "M"
+  },
+  "fx101": {
+    "name": "Halo Blur Bloom",
+    "behavior": "animated",
+    "options": [
+      {
+        "key": "a",
+        "label": "Intensity (%)",
+        "default": 85,
+        "min": 10,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "b",
+        "label": "Pulse speed (%)",
+        "default": 75,
+        "min": 10,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "cost": "M"
+  },
+  "fx102": {
+    "name": "Keyframed Color Shift",
+    "behavior": "animated",
+    "options": [
+      {
+        "key": "a",
+        "label": "Hue shift (°)",
+        "default": 90,
+        "min": -180,
+        "max": 180,
+        "step": 5
+      },
+      {
+        "key": "b",
+        "label": "Saturation boost (%)",
+        "default": 35,
+        "min": -60,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "cost": "L"
+  },
+  "fx103": {
+    "name": "Manga Bad-TV & Negative",
+    "behavior": "audio",
+    "options": [
+      {
+        "key": "a",
+        "label": "Glitch intensity (%)",
+        "default": 75,
+        "min": 10,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "b",
+        "label": "Negative flash (%)",
+        "default": 55,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "cost": "M"
+  },
+  "fx104": {
+    "name": "Smooth Dual Ripple Glow",
+    "behavior": "animated",
+    "options": [
+      {
+        "key": "a",
+        "label": "Ripple twist (%)",
+        "default": 65,
+        "min": 10,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "b",
+        "label": "Wave speed (%)",
+        "default": 55,
+        "min": 10,
+        "max": 100,
+        "step": 1
+      }
+    ],
+    "cost": "M"
   }
 }
