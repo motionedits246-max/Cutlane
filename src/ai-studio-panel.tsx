@@ -18,11 +18,14 @@ import { useState } from "react";
 import {
   buildAgentCliSnippet,
   buildAgentMcpJson,
+  hasConfiguredApiKey,
+  persistProviderApiKey,
   type AiControlConfig,
   type ByokProviderId,
   type CodingAgentId,
 } from "./ai-providers";
 import { CUTLANE_AI_TOOLS, type AiToolExecutionLog } from "./ai-agent-tools";
+import { desktop } from "./desktop";
 import "./ai-studio.css";
 
 type AiTab = "edit" | "byok" | "agents" | "tools";
@@ -133,12 +136,13 @@ export function AiStudioModal({
 }) {
   const [tab, setTab] = useState<AiTab>("edit");
   const [prompt, setPrompt] = useState("");
-  const [selectedAgent, setSelectedAgent] = useState<CodingAgentId>("claude-code");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   if (!open) return null;
 
   const activeProvider = config.providers[config.activeProvider];
+  const providerHasKey = hasConfiguredApiKey(activeProvider);
+  const selectedAgent: CodingAgentId = config.activeAgent in config.agents ? config.activeAgent : "claude-code";
   const agent = config.agents[selectedAgent];
 
   function copyText(id: string, text: string) {
@@ -148,6 +152,9 @@ export function AiStudioModal({
   }
 
   function updateProvider(id: ByokProviderId, patch: Partial<AiControlConfig["providers"][ByokProviderId]>) {
+    if (patch.apiKey !== undefined) {
+      void persistProviderApiKey(id, patch.apiKey);
+    }
     onChangeConfig({
       ...config,
       providers: {
@@ -175,7 +182,11 @@ export function AiStudioModal({
             <Bot size={18} />
             <div>
               <h2>Cutlane AI Studio &amp; Control</h2>
-              <small>Active BYOK: {activeProvider.name} ({activeProvider.model})</small>
+              <small>
+                {providerHasKey
+                  ? `Active BYOK: ${activeProvider.name} (${activeProvider.model})`
+                  : `No key — ${activeProvider.name} (Offline Local Planner)`}
+              </small>
             </div>
           </div>
           <div className="ai-studio-tabs" role="tablist">
@@ -299,24 +310,37 @@ export function AiStudioModal({
               {(Object.keys(config.providers) as ByokProviderId[]).map((id) => {
                 const p = config.providers[id];
                 const isActive = config.activeProvider === id;
+                const configured = hasConfiguredApiKey(p);
                 return (
                   <div key={id} className={`ai-provider-card${isActive ? " is-active" : ""}`}>
                     <div className="ai-provider-head">
-                      <strong>{p.name}</strong>
+                      <div>
+                        <strong>{p.name}</strong>
+                        <small style={{ display: "block", opacity: 0.72 }}>
+                          {id === "ollama" ? "Local server" : configured ? "Key configured" : "No key"}
+                        </small>
+                      </div>
                       <button
                         type="button"
                         className={isActive ? "primary" : "subtle"}
                         onClick={() => onChangeConfig({ ...config, activeProvider: id })}
                       >
-                        {isActive ? "Active" : "Use Provider"}
+                        {isActive ? (configured ? "Active" : "Active (No key)") : "Use Provider"}
                       </button>
                     </div>
                     <label className="ai-field">
-                      <span>API Key {id === "ollama" ? "(not required for local)" : "(stored locally only)"}</span>
+                      <span>
+                        API Key{" "}
+                        {id === "ollama"
+                          ? "(not required for local)"
+                          : desktop
+                            ? "(stored in Windows Credential Manager)"
+                            : "(session-only, never in localStorage)"}
+                      </span>
                       <input
                         type="password"
                         value={p.apiKey}
-                        placeholder={id === "ollama" ? "ollama" : "Paste API key…"}
+                        placeholder={id === "ollama" ? "Not required" : "Paste API key…"}
                         onChange={(e) => updateProvider(id, { apiKey: e.currentTarget.value })}
                       />
                     </label>
@@ -356,7 +380,7 @@ export function AiStudioModal({
                       key={id}
                       type="button"
                       className={`ai-agent-item${selectedAgent === id ? " is-active" : ""}`}
-                      onClick={() => setSelectedAgent(id)}
+                      onClick={() => onChangeConfig({ ...config, activeAgent: id })}
                     >
                       <strong>{item.name}</strong>
                       <small><code>{item.command}</code> • {item.enabled ? "Enabled" : "Disabled"}</small>

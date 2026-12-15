@@ -3018,6 +3018,198 @@ pub fn get_system_stats() -> SystemStats {
 }
 
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiHttpResponse {
+    pub status: u16,
+    pub body: String,
+}
+
+#[tauri::command]
+pub async fn ai_http_post(
+    url: String,
+    headers: HashMap<String, String>,
+    body: String,
+) -> Result<AiHttpResponse> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("AI provider URL must start with http:// or https://".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(45))
+            .build()
+            .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
+        let mut req = client.post(&url).body(body);
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let resp = req.send().map_err(|e| format!("Network request failed: {e}"))?;
+        let status = resp.status().as_u16();
+        let text = resp
+            .text()
+            .map_err(|e| format!("Failed reading response body: {e}"))?;
+        Ok(AiHttpResponse { status, body: text })
+    })
+    .await
+    .map_err(|e| format!("AI HTTP task failed: {e}"))?
+}
+
+fn sanitize_provider_id(provider: &str) -> Result<String> {
+    let cleaned: String = provider
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if cleaned.is_empty() || cleaned.len() > 48 {
+        return Err("Invalid AI provider identifier.".into());
+    }
+    Ok(cleaned)
+}
+
+#[cfg(windows)]
+mod win_cred {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    const CRED_TYPE_GENERIC: u32 = 1;
+    const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
+
+    #[repr(C)]
+    struct CredentialW {
+        flags: u32,
+        type_: u32,
+        target_name: *mut u16,
+        comment: *mut u16,
+        last_written: [u32; 2],
+        credential_blob_size: u32,
+        credential_blob: *mut u8,
+        persist: u32,
+        attribute_count: u32,
+        attributes: *mut std::ffi::c_void,
+        target_alias: *mut u16,
+        user_name: *mut u16,
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn CredWriteW(credential: *const CredentialW, flags: u32) -> i32;
+        fn CredReadW(
+            target_name: *const u16,
+            type_: u32,
+            flags: u32,
+            credential: *mut *mut CredentialW,
+        ) -> i32;
+        fn CredDeleteW(target_name: *const u16, type_: u32, flags: u32) -> i32;
+        fn CredFree(buffer: *mut std::ffi::c_void);
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn write_secret(target: &str, secret: &str) -> std::result::Result<(), String> {
+        let mut target_w = to_wide(target);
+        let mut user_w = to_wide("Cutlane");
+        let mut blob = secret.as_bytes().to_vec();
+        let cred = CredentialW {
+            flags: 0,
+            type_: CRED_TYPE_GENERIC,
+            target_name: target_w.as_mut_ptr(),
+            comment: ptr::null_mut(),
+            last_written: [0, 0],
+            credential_blob_size: blob.len() as u32,
+            credential_blob: blob.as_mut_ptr(),
+            persist: CRED_PERSIST_LOCAL_MACHINE,
+            attribute_count: 0,
+            attributes: ptr::null_mut(),
+            target_alias: ptr::null_mut(),
+            user_name: user_w.as_mut_ptr(),
+        };
+        let ok = unsafe { CredWriteW(&cred, 0) };
+        if ok == 0 {
+            Err("Could not save API key to Windows Credential Manager.".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn read_secret(target: &str) -> std::result::Result<Option<String>, String> {
+        let target_w = to_wide(target);
+        let mut ptr_cred: *mut CredentialW = ptr::null_mut();
+        let ok = unsafe { CredReadW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0, &mut ptr_cred) };
+        if ok == 0 || ptr_cred.is_null() {
+            return Ok(None);
+        }
+        let result = unsafe {
+            let cred = &*ptr_cred;
+            if cred.credential_blob.is_null() || cred.credential_blob_size == 0 {
+                None
+            } else {
+                let slice = std::slice::from_raw_parts(
+                    cred.credential_blob,
+                    cred.credential_blob_size as usize,
+                );
+                String::from_utf8(slice.to_vec()).ok()
+            }
+        };
+        unsafe { CredFree(ptr_cred as *mut std::ffi::c_void) };
+        Ok(result)
+    }
+
+    pub fn delete_secret(target: &str) -> std::result::Result<(), String> {
+        let target_w = to_wide(target);
+        unsafe {
+            let _ = CredDeleteW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+static FALLBACK_AI_KEYS: std::sync::OnceLock<Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+
+#[tauri::command]
+pub fn set_ai_api_key(provider: String, api_key: String) -> Result<()> {
+    let clean = sanitize_provider_id(&provider)?;
+    let target = format!("Cutlane:ai:{clean}");
+    #[cfg(windows)]
+    {
+        if api_key.trim().is_empty() {
+            win_cred::delete_secret(&target)
+        } else {
+            win_cred::write_secret(&target, api_key.trim())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let map = FALLBACK_AI_KEYS.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut guard) = map.lock() {
+            if api_key.trim().is_empty() {
+                guard.remove(&target);
+            } else {
+                guard.insert(target, api_key.trim().to_string());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn get_ai_api_key(provider: String) -> Result<Option<String>> {
+    let clean = sanitize_provider_id(&provider)?;
+    let target = format!("Cutlane:ai:{clean}");
+    #[cfg(windows)]
+    {
+        win_cred::read_secret(&target)
+    }
+    #[cfg(not(windows))]
+    {
+        let map = FALLBACK_AI_KEYS.get_or_init(|| Mutex::new(HashMap::new()));
+        Ok(map.lock().ok().and_then(|g| g.get(&target).cloned()))
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

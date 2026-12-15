@@ -339,3 +339,20 @@ export type SystemStats = {
 };
 
 export const getSystemStats = () => invoke<SystemStats>("get_system_stats");
+
+export type AiHttpResponse = {
+  status: number;
+  ok: boolean;
+  body: string;
+};
+
+export const aiHttpPost = async (url: string, headers: Record<string, string>, body: string): Promise<AiHttpResponse> => {
+  const res = await invoke<{ status: number; body: string }>("ai_http_post", { url, headers, body });
+  return { status: res.status, ok: res.status >= 200 && res.status < 300, body: res.body };
+};
+
+export const setAiApiKey = (provider: string, apiKey: string) =>
+  invoke<void>("set_ai_api_key", { provider, apiKey });
+
+export const getAiApiKey = (provider: string) =>
+  invoke<string | null>("get_ai_api_key", { provider });

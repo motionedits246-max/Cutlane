@@ -369,6 +369,8 @@ import { callToAction, callToActionTitles, emphasizeCaptions, readTitleCsv, tuto
 import { WindowCaptionControls } from "./window-chrome";
 import { SystemMonitorPill } from "./system-monitor";
 import {
+  hasConfiguredApiKey,
+  hydrateProviderApiKeys,
   loadAiControlConfig,
   planAiEdits,
   saveAiControlConfig,
@@ -2074,6 +2076,13 @@ function App() {
   const [aiProviderLabel, setAiProviderLabel] = useState("");
   const aiAbortRef = useRef<AbortController | null>(null);
   useEffect(() => { saveAiControlConfig(aiConfig); }, [aiConfig]);
+  useEffect(() => {
+    let active = true;
+    void hydrateProviderApiKeys(loadAiControlConfig()).then((hydrated) => {
+      if (active) setAiConfig((curr) => ({ ...curr, providers: hydrated.providers }));
+    });
+    return () => { active = false; };
+  }, []);
   const [highContrast, setHighContrast] = useState(() => localStorage.getItem("cutlane.high-contrast") === "true");
   useEffect(() => {
     document.documentElement.dataset.contrast = highContrast ? "high" : "standard";
@@ -3582,6 +3591,7 @@ function App() {
       },
       importGeneratedFile: importAiGeneratedFile,
       getAiConfig: () => aiConfig,
+      getActivePermissions: () => aiConfig.agents[aiConfig.activeAgent]?.permissions,
     };
   }
 
@@ -3615,7 +3625,11 @@ function App() {
     setAiBusy(true);
     setAiSummary(`Planning edits for "${promptText.slice(0, 72)}"…`);
     const activeProv = aiConfig.providers[aiConfig.activeProvider];
-    setAiProviderLabel(`${activeProv.name} (${activeProv.model})`);
+    setAiProviderLabel(
+      hasConfiguredApiKey(activeProv)
+        ? `${activeProv.name} (${activeProv.model})`
+        : "No key — Local Offline Planner",
+    );
     try {
       const stateJson = summarizeProjectForAi(project, selected ?? undefined, position.current);
       const plan = await planAiEdits(
@@ -3627,14 +3641,48 @@ function App() {
       );
       setAiProviderLabel(plan.source);
       setAiSummary(plan.summary);
-      for (const call of plan.calls) {
-        if (ctrl.signal.aborted) break;
-        await runAiSingleTool(call.tool, call.args, call.reason);
-        await new Promise((r) => window.setTimeout(r, 120));
+      if (plan.calls.length === 0) {
+        const now = Date.now();
+        setAiLogs((prev) => [
+          ...prev,
+          {
+            id: uid(),
+            tool: "ai.response",
+            args: { prompt: promptText },
+            reason: plan.source,
+            status: "done",
+            output: plan.summary,
+            startedAt: now,
+            finishedAt: now,
+          },
+        ]);
+      } else {
+        for (const call of plan.calls) {
+          if (ctrl.signal.aborted) break;
+          await runAiSingleTool(call.tool, call.args, call.reason);
+          await new Promise((r) => window.setTimeout(r, 120));
+        }
       }
-      setNotice(ctrl.signal.aborted ? "AI editing stopped by user." : `AI finished: ${plan.summary}`);
+      setNotice(ctrl.signal.aborted ? "AI editing stopped by user." : plan.calls.length === 0 ? plan.summary : `AI finished: ${plan.summary}`);
     } catch (err) {
-      if (!ctrl.signal.aborted) setNotice(`AI error: ${errorMessage(err)}`);
+      if (!ctrl.signal.aborted) {
+        const msg = errorMessage(err);
+        const now = Date.now();
+        setAiLogs((prev) => [
+          ...prev,
+          {
+            id: uid(),
+            tool: "ai.provider",
+            args: { provider: activeProv.id, model: activeProv.model },
+            reason: "BYOK provider request failed",
+            status: "error",
+            output: msg,
+            startedAt: now,
+            finishedAt: now,
+          },
+        ]);
+        setNotice(`AI error: ${msg}`);
+      }
     } finally {
       aiAbortRef.current = null;
       setAiBusy(false);

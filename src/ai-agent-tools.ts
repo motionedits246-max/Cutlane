@@ -1,7 +1,8 @@
+import { aiHttpPost, desktop } from "./desktop";
 import { freshGrade, type Grade } from "./grade";
 import type { Clip, KeyChannel, Project } from "./model";
 import { createResolveNodeTree, RESOLVE_CST_PRESETS, type FilmStockId } from "./resolve-color";
-import type { AiControlConfig } from "./ai-providers";
+import type { AgentPermissions, AiControlConfig } from "./ai-providers";
 
 export interface AiToolSchema {
   name: string;
@@ -20,6 +21,31 @@ export interface AiToolExecutionLog {
   output?: string;
   startedAt: number;
   finishedAt?: number;
+}
+
+export type ToolPermissionScope = "inspect" | keyof AgentPermissions;
+
+export function getToolPermissionScope(tool: string): ToolPermissionScope {
+  if (tool === "project.get_state") return "inspect";
+  if (tool.startsWith("color.")) return "colorGrade";
+  if (tool.startsWith("assets.")) return "generateAssets";
+  if (tool.startsWith("export.")) return "exportProject";
+  return "editTimeline";
+}
+
+export function assertToolPermission(tool: string, permissions?: AgentPermissions): void {
+  if (!permissions) return;
+  const scope = getToolPermissionScope(tool);
+  if (scope === "inspect") return;
+  if (!permissions[scope]) {
+    const labels: Record<keyof AgentPermissions, string> = {
+      editTimeline: "Edit Timeline & Keyframes",
+      colorGrade: "DaVinci Resolve Color Grading",
+      generateAssets: "Generate Image & Video Assets",
+      exportProject: "Allow Headless Export",
+    };
+    throw new Error(`Permission denied: "${labels[scope]}" is disabled in AI Studio agent permissions.`);
+  }
 }
 
 export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
@@ -68,9 +94,9 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   {
     name: "timeline.set_transform",
     category: "Timeline",
-    description: "Updates clip position (x, y), scale, rotation, and opacity.",
+    description: "Updates clip position (x, y), scale (100 = 100%), rotation, and opacity (0-100).",
     parameters: "{ clipId?: string, x?: number, y?: number, scale?: number, rotation?: number, opacity?: number }",
-    exampleArgs: { scale: 1.15, opacity: 1 },
+    exampleArgs: { scale: 115, opacity: 100 },
   },
   {
     name: "timeline.set_speed",
@@ -83,15 +109,15 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
     name: "timeline.add_text_title",
     category: "Timeline",
     description: "Creates a styled text title overlay clip at playhead or start time.",
-    parameters: "{ text: string, start?: number, duration?: number, color?: string, size?: number }",
-    exampleArgs: { text: "CUTLANE STUDIO", duration: 3.5, color: "#eef2f6", size: 68 },
+    parameters: "{ text: string, start?: number, duration?: number, color?: string, fontSize?: number }",
+    exampleArgs: { text: "CUTLANE STUDIO", duration: 3.5, color: "#FFFFFF", fontSize: 7 },
   },
   {
     name: "timeline.add_keyframe",
     category: "Keyframes",
-    description: "Adds or updates a keyframe on scale, x, y, rotation, opacity, or volume.",
-    parameters: "{ clipId?: string, channel: 'x'|'y'|'scale'|'rotation'|'opacity'|'volume', at: number, value: number }",
-    exampleArgs: { channel: "scale", at: 1.5, value: 1.18 },
+    description: "Adds or updates a keyframe on scale (100 = 100%), x, y, rotation, or opacity (0-100).",
+    parameters: "{ clipId?: string, channel: 'x'|'y'|'scale'|'rotation'|'opacity', at: number, value: number }",
+    exampleArgs: { channel: "scale", at: 1.5, value: 118 },
   },
   {
     name: "color.apply_grade",
@@ -117,9 +143,9 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   {
     name: "audio.set_volume",
     category: "Audio",
-    description: "Sets clip audio volume (0 = mute, 1 = 100%, up to 2).",
+    description: "Sets clip audio volume (0 = mute, 100 = 100%, up to 200).",
     parameters: "{ clipId?: string, volume: number }",
-    exampleArgs: { volume: 0.8 },
+    exampleArgs: { volume: 80 },
   },
   {
     name: "assets.generate_image_code",
@@ -131,7 +157,7 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   {
     name: "assets.generate_image_ai",
     category: "Generate Assets",
-    description: "Generates an image using the configured BYOK image model (Gemini Imagen / OpenAI gpt-image-1) with automatic code-canvas fallback.",
+    description: "Generates an image using the configured BYOK image model (OpenAI gpt-image-1) or procedural code-canvas when no key is set.",
     parameters: "{ prompt: string, width?: number, height?: number }",
     exampleArgs: { prompt: "Moody neon cyberpunk street at night", width: 1280, height: 720 },
   },
@@ -145,7 +171,7 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   {
     name: "assets.generate_video_ai",
     category: "Generate Assets",
-    description: "Generates a video clip using configured BYOK video endpoint with procedural animated WebM fallback.",
+    description: "Generates a video clip using procedural animated WebM engine.",
     parameters: "{ prompt: string, duration?: number }",
     exampleArgs: { prompt: "Cinematic light rays over dark studio", duration: 4 },
   },
@@ -376,6 +402,7 @@ export interface AiToolRuntime {
   duplicateSelected: (clipId?: string) => void;
   importGeneratedFile: (file: File) => Promise<string>;
   getAiConfig: () => AiControlConfig;
+  getActivePermissions?: () => AgentPermissions | undefined;
 }
 
 function findTargetClip(project: Project, clipId?: string, selectedClipId?: string): Clip | undefined {
@@ -390,11 +417,33 @@ function findTargetClip(project: Project, clipId?: string, selectedClipId?: stri
   return project.clips[0];
 }
 
+function normalizeFontSize(args: Record<string, unknown>): number {
+  if (args.fontSize !== undefined) {
+    return Math.max(2, Math.min(24, Number(args.fontSize) || 7));
+  }
+  if (args.size !== undefined) {
+    const raw = Number(args.size);
+    if (!Number.isFinite(raw)) return 7;
+    if (raw > 24) return Math.max(2, Math.min(24, Math.round((raw / 1080) * 100)));
+    return Math.max(2, Math.min(24, raw));
+  }
+  return 7;
+}
+
+function normalizeVolumePercent(raw: unknown): number {
+  const num = Number(raw ?? 100);
+  if (!Number.isFinite(num)) return 100;
+  if (num > 0 && num <= 2) return Math.round(num * 100);
+  return Math.max(0, Math.min(200, Math.round(num)));
+}
+
 export async function executeAiTool(
   tool: string,
   args: Record<string, unknown>,
   runtime: AiToolRuntime,
 ): Promise<string> {
+  assertToolPermission(tool, runtime.getActivePermissions?.());
+
   const project = runtime.getProject();
   const selectedId = runtime.getSelectedClipId();
   const playhead = runtime.getPlayhead();
@@ -484,7 +533,8 @@ export async function executeAiTool(
         ? rawCh
         : "scale";
     const at = Math.max(0, Number(args.at ?? Math.max(0, playhead - target.start)));
-    const value = Number(args.value ?? 1);
+    const defaultVal = channel === "scale" || channel === "opacity" ? 100 : 0;
+    const value = Number(args.value ?? defaultVal);
     runtime.commitProject((p) => ({
       ...p,
       clips: p.clips.map((c) => {
@@ -505,10 +555,10 @@ export async function executeAiTool(
 
   if (tool === "timeline.add_text_title") {
     const text = String(args.text ?? "CUTLANE STUDIO");
-    const duration = Math.max(0.5, Number(args.duration ?? 3.5));
+    const duration = Math.max(0.5, Number(args.duration ?? args.length ?? 3.5));
     const start = args.start !== undefined ? Math.max(0, Number(args.start)) : playhead;
-    const color = String(args.color ?? "#eef2f6");
-    const size = Math.max(18, Math.min(180, Number(args.size ?? 68)));
+    const color = String(args.color ?? "#FFFFFF");
+    const fontSize = normalizeFontSize(args);
     const textTrack = project.tracks.find((t) => t.kind === "text") ?? project.tracks.find((t) => t.kind === "video");
     if (!textTrack) return "No track available for text title.";
     const newClip: Clip = {
@@ -519,12 +569,12 @@ export async function executeAiTool(
       source: 0,
       length: duration,
       rate: 1,
-      x: 0,
-      y: 0,
-      scale: 1,
+      x: Number(args.x ?? 0),
+      y: Number(args.y ?? (textTrack.kind === "text" ? 29 : 0)),
+      scale: 100,
       rotation: 0,
-      opacity: 1,
-      volume: 1,
+      opacity: 100,
+      volume: 100,
       fit: "contain",
       look: "none",
       effects: [],
@@ -533,7 +583,7 @@ export async function executeAiTool(
       keys: [],
       text,
       color,
-      fontSize: size,
+      fontSize,
     };
     runtime.commitProject((p) => ({ ...p, clips: [...p.clips, newClip] }));
     return `Added text title "${text}" (${duration}s at ${start.toFixed(2)}s).`;
@@ -589,12 +639,12 @@ export async function executeAiTool(
   if (tool === "audio.set_volume") {
     const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
     if (!target) return "No clip found for audio volume.";
-    const volume = Math.max(0, Math.min(2, Number(args.volume ?? 1)));
+    const volume = normalizeVolumePercent(args.volume);
     runtime.commitProject((p) => ({
       ...p,
       clips: p.clips.map((c) => (c.id === target.id ? { ...c, volume } : c)),
     }));
-    return `Set audio volume on "${target.label}" to ${Math.round(volume * 100)}%.`;
+    return `Set audio volume on "${target.label}" to ${volume}%.`;
   }
 
   if (tool === "assets.generate_image_code") {
@@ -613,32 +663,35 @@ export async function executeAiTool(
     const cfg = runtime.getAiConfig();
     const openai = cfg.providers.openai;
     if (openai?.apiKey?.trim()) {
-      try {
-        const res = await fetch(`${openai.baseUrl.replace(/\/$/, "")}/images/generations`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${openai.apiKey.trim()}`,
-          },
-          body: JSON.stringify({ model: openai.imageModel || "gpt-image-1", prompt, size: "1024x1024" }),
-        });
-        if (res.ok) {
-          const json = (await res.json()) as { data?: { b64_json?: string; url?: string }[] };
-          const b64 = json.data?.[0]?.b64_json;
-          if (b64) {
-            const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-            const file = new File([bytes], "ai-generated-image.png", { type: "image/png" });
-            const msg = await runtime.importGeneratedFile(file);
-            return `Generated AI image via OpenAI -> ${msg}`;
-          }
-        }
-      } catch {
-        // Fall through to procedural generator
+      const url = `${openai.baseUrl.replace(/\/$/, "")}/images/generations`;
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${openai.apiKey.trim()}`,
+      };
+      const bodyStr = JSON.stringify({ model: openai.imageModel || "gpt-image-1", prompt, size: "1024x1024" });
+      const res = desktop
+        ? await aiHttpPost(url, headers, bodyStr)
+        : await fetch(url, { method: "POST", headers, body: bodyStr }).then(async (r) => ({
+            status: r.status,
+            ok: r.ok,
+            body: await r.text(),
+          }));
+      if (!res.ok) {
+        throw new Error(`OpenAI Image HTTP ${res.status}: ${res.body.slice(0, 160)}`);
       }
+      const json = JSON.parse(res.body) as { data?: { b64_json?: string; url?: string }[] };
+      const b64 = json.data?.[0]?.b64_json;
+      if (!b64) {
+        throw new Error("OpenAI Image API did not return base64 image data.");
+      }
+      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      const file = new File([bytes], "ai-generated-image.png", { type: "image/png" });
+      const msg = await runtime.importGeneratedFile(file);
+      return `Generated AI image via OpenAI -> ${msg}`;
     }
     const fallback = await generateProceduralImageFile(prompt, "neon", Number(args.width ?? 1280), Number(args.height ?? 720));
     const msg = await runtime.importGeneratedFile(fallback);
-    return `Generated procedural fallback image "${fallback.name}" (configure OpenAI/Gemini key for cloud image gen) -> ${msg}`;
+    return `Generated procedural image "${fallback.name}" (no OpenAI key configured) -> ${msg}`;
   }
 
   if (tool === "assets.generate_video_code" || tool === "assets.generate_video_ai") {
