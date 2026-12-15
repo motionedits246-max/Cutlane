@@ -3195,11 +3195,12 @@ pub async fn ai_http_post(
     url: String,
     headers: HashMap<String, String>,
     body: String,
+    timeout_seconds: Option<u64>,
 ) -> Result<AiHttpResponse> {
     validate_ai_url(&url)?;
     tauri::async_runtime::spawn_blocking(move || {
         let client = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(45))
+            .timeout(std::time::Duration::from_secs(timeout_seconds.unwrap_or(45).clamp(1, 120)))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
@@ -3209,10 +3210,18 @@ pub async fn ai_http_post(
         }
         let resp = req.send().map_err(|e| format!("Network request failed: {}", e.without_url()))?;
         let status = resp.status().as_u16();
-        let text = resp
-            .text()
-            .map_err(|e| format!("Failed reading response body: {}", e.without_url()))?;
-        Ok(AiHttpResponse { status, body: text })
+        use std::io::Read;
+        // Keep enough room for one base64 image plus metadata, without buffering unbounded bodies.
+        const MAX_AI_RESPONSE_BYTES: usize = 25 * 1024 * 1024;
+        let mut bytes = Vec::new();
+        resp.take(MAX_AI_RESPONSE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Failed reading the AI provider response.".to_string())?;
+        if bytes.len() > MAX_AI_RESPONSE_BYTES {
+            return Err("The AI provider response was too large.".into());
+        }
+        let body = String::from_utf8(bytes).map_err(|_| "The AI provider did not return UTF-8 JSON.".to_string())?;
+        Ok(AiHttpResponse { status, body })
     })
     .await
     .map_err(|e| format!("AI HTTP task failed: {e}"))?

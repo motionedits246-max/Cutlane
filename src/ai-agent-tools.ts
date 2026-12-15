@@ -1,8 +1,11 @@
 import { parseAiSound, renderAiSound } from "./ai-audio";
+import { AI_FRAME_TOOL, AI_FRAME_TOOL_SCHEMA } from "./ai-vision";
 import { parseVideoMarkup, renderVideoMarkup } from "./ai-video";
-import { aiHttpPost, desktop } from "./desktop";
+import { generateAiImage } from "./ai-images";
 import { freshGrade, type Grade } from "./grade";
-import type { Clip, KeyChannel, Project } from "./model";
+import { createTrack, newClip, roundTime, type Clip, type Project } from "./model";
+import { aiChannelSchema, aiKeyPointSchema, editAiKeyframes, listAiKeyframes, resolveAiKeyframeClip } from "./ai-keyframes";
+import { editAiGeometryKeyframe, listAiGeometryKeyframes } from "./ai-geometry-keyframes";
 import { createResolveNodeTree, RESOLVE_CST_PRESETS, type FilmStockId } from "./resolve-color";
 import type { AgentPermissions, AiControlConfig } from "./ai-providers";
 
@@ -28,7 +31,8 @@ export interface AiToolExecutionLog {
 export type ToolPermissionScope = "inspect" | keyof AgentPermissions;
 
 export function getToolPermissionScope(tool: string): ToolPermissionScope {
-  if (tool === "project.get_state" || tool === "settings.offer_cli_profile") return "inspect";
+  if (tool === "project.get_state" || tool === "timeline.list_keyframes" || tool === "settings.offer_cli_profile") return "inspect";
+  if (tool === "timeline.list_geometry_keyframes") return "inspect";
   if (tool.startsWith("color.")) return "colorGrade";
   if (tool.startsWith("assets.")) return "generateAssets";
   if (tool.startsWith("export.")) return "exportProject";
@@ -64,6 +68,34 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
     description: "Returns structured JSON of tracks, clips, assets, keyframes, Resolve grade nodes, and playhead.",
     parameters: "{}",
     exampleArgs: {},
+  },
+  {
+    name: "timeline.list_geometry_keyframes",
+    category: "Inspect",
+    description: "Inspect existing mask or perspective corner-pin keyframes. For multiple masks omit maskId first to discover IDs, then query one mask. Follow nextOffset for more snapshots.",
+    parameters: "{ clipId?: string, kind: 'mask'|'cornerPin', maskId?: string, offset?: number }",
+    exampleArgs: { kind: "mask" },
+  },
+  {
+    name: "timeline.edit_mask_keyframe",
+    category: "Keyframes",
+    description: "Set, move, or remove a geometry keyframe on an existing mask. Set updates the supplied fields and preserves the others. For move/remove provide source time; move also needs destination time.",
+    parameters: "{ clipId?: string, maskId?: string, operation: 'set'|'move'|'remove', at?: number (clip seconds), timelineAt?: number, to?: number (clip seconds), toTimelineAt?: number, geometry?: { x?: number, y?: number, width?: number, height?: number, rotation?: number, feather?: number, expansion?: number, rounding?: number, opacity?: number } }",
+    exampleArgs: { operation: "set", at: 1, geometry: { width: 80, opacity: 95 } },
+  },
+  {
+    name: "timeline.edit_corner_pin_keyframe",
+    category: "Keyframes",
+    description: "Set, move, or remove an animated perspective corner pin on a visual media clip. For set provide four normalized x/y pairs in order top-left, top-right, bottom-left, bottom-right. Move takes a destination time and preserves coordinates.",
+    parameters: "{ clipId?: string, operation: 'set'|'move'|'remove', at?: number (clip seconds), timelineAt?: number, to?: number (clip seconds), toTimelineAt?: number, corners?: [[number,number],[number,number],[number,number],[number,number]] }",
+    exampleArgs: { operation: "set", at: 0, corners: [[.05,.05],[.95,.05],[.10,.95],[.90,.95]] },
+  },
+  {
+    name: AI_FRAME_TOOL,
+    category: "Inspect",
+    description: AI_FRAME_TOOL_SCHEMA,
+    parameters: "{ at?: number (timeline seconds; defaults to playhead) }",
+    exampleArgs: { at: 2.5 },
   },
   {
     name: "timeline.split_clip",
@@ -115,6 +147,13 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
     exampleArgs: { speed: 1.5 },
   },
   {
+    name: "timeline.add_image_clip",
+    category: "Timeline",
+    description: "Places an existing image from Media on an editable video track. Use the image asset ID from project state or image generation; returns the new clip ID for keyframe animation. Only add when the user requests a timeline edit or a video using the image.",
+    parameters: "{ assetId: string, start?: number (timeline seconds), duration?: number (default 4 seconds), trackId?: string (unlocked, visible video track; defaults to a new overlay track) }",
+    exampleArgs: { assetId: "IMAGE_ASSET_ID", start: 0, duration: 5 },
+  },
+  {
     name: "timeline.add_text_title",
     category: "Timeline",
     description: "Creates a styled text title overlay clip at playhead or start time.",
@@ -122,11 +161,39 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
     exampleArgs: { text: "CUTLANE STUDIO", duration: 3.5, color: "#FFFFFF", fontSize: 7 },
   },
   {
+    name: "timeline.list_keyframes",
+    category: "Inspect",
+    description: "Read exact transform and audio keyframes, including easing. Times are relative to the clip start; page using nextOffset.",
+    parameters: `{ clipId?: string, channel?: ${aiChannelSchema}, offset?: number, limit?: number (1–6) }`,
+    exampleArgs: { channel: "scale" },
+  },
+  {
     name: "timeline.add_keyframe",
     category: "Keyframes",
-    description: "Adds or updates a keyframe on scale (100 = 100%), x, y, rotation, or opacity (0-100).",
-    parameters: "{ clipId?: string, channel: 'x'|'y'|'scale'|'rotation'|'opacity', at: number, value: number }",
+    description: "Set one clip keyframe. Scale/size is 5–400%, x/y are canvas percent (−150–150), rotation is degrees (−360–360), opacity is 0–100%, gain/volume is an audio envelope multiplier (0–200%, 100 = unchanged), and pan is −100 (left) to 100 (right). at is clip-local; timelineAt is global timeline seconds. With neither, uses playhead.",
+    parameters: `{ clipId?: string } & ${aiKeyPointSchema}`,
     exampleArgs: { channel: "scale", at: 1.5, value: 118 },
+  },
+  {
+    name: "timeline.set_keyframes",
+    category: "Keyframes",
+    description: "Set 1–64 scale/size, x/y, rotation, opacity, gain, or pan points on one clip as one undoable edit. All values and times are validated before applying any. See timeline.add_keyframe for units.",
+    parameters: `{ clipId?: string, points: ${aiKeyPointSchema}[] }`,
+    exampleArgs: { points: [{ channel: "scale", at: 0, value: 100 }, { channel: "scale", at: 2, value: 130, curve: "smooth" }] },
+  },
+  {
+    name: "timeline.move_keyframe",
+    category: "Keyframes",
+    description: "Move one channel's existing point, retaining its value and easing and leaving other channels alone. Refuses to overwrite another point.",
+    parameters: `{ clipId?: string, channel: ${aiChannelSchema}, at?: number (clip seconds), timelineAt?: number, to?: number (clip seconds), toTimelineAt?: number }`,
+    exampleArgs: { channel: "scale", at: 1, to: 1.5 },
+  },
+  {
+    name: "timeline.remove_keyframe",
+    category: "Keyframes",
+    description: "Remove only the named channel's existing point and leave other channels at that time untouched.",
+    parameters: `{ clipId?: string, channel: ${aiChannelSchema}, at?: number (clip seconds), timelineAt?: number }`,
+    exampleArgs: { channel: "scale", at: 1.5 },
   },
   {
     name: "color.apply_grade",
@@ -166,9 +233,9 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   {
     name: "assets.generate_image_ai",
     category: "Generate Assets",
-    description: "Generates an image using a provider image model if available, otherwise uses the built-in code generator.",
-    parameters: "{ prompt: string, width?: number, height?: number }",
-    exampleArgs: { prompt: "Moody neon cyberpunk street at night", width: 1280, height: 720 },
+    description: "Generates one new image with the separately selected image model and imports it into Media. Returns the asset ID. It never edits the timeline by itself. Call only for an explicitly requested image or an explicitly requested new image for a video.",
+    parameters: "{ prompt: string }",
+    exampleArgs: { prompt: "Moody neon cyberpunk street at night" },
   },
   {
     name: "assets.generate_audio",
@@ -186,8 +253,8 @@ export const CUTLANE_AI_TOOLS: AiToolSchema[] = [
   },
 ];
 
-export function formatToolSchemasForPrompt(): string {
-  return CUTLANE_AI_TOOLS.map((t) => `- ${t.name}: ${t.description} Args: ${t.parameters}`).join("\n");
+export function formatToolSchemasForPrompt(includeVisual = false): string {
+  return CUTLANE_AI_TOOLS.filter(({ name }) => name !== AI_FRAME_TOOL || includeVisual).map((t) => `- ${t.name}: ${t.description} Args: ${t.parameters}`).join("\n");
 }
 
 export function summarizeProjectForAi(project: Project, selectedClipId: string | undefined, playhead: number): string {
@@ -300,7 +367,7 @@ export async function generateProceduralImageFile(
   return new File([blob], `${slug}.png`, { type: "image/png" });
 }
 
-export type GeneratedImportOptions = { durationSeconds?: number; atSeconds?: number; addToTimeline?: boolean };
+export type GeneratedImportOptions = { durationSeconds?: number; atSeconds?: number; addToTimeline?: boolean; reportAssetId?: boolean };
 
 export interface AiToolRuntime {
   signal?: AbortSignal;
@@ -358,6 +425,39 @@ export async function executeAiTool(
 
   if (tool === "project.get_state") {
     return `Inspected project "${project.name}" (${project.clips.length} clips, ${project.assets.length} assets, playhead ${playhead.toFixed(2)}s).`;
+  }
+
+  if (tool === "timeline.list_geometry_keyframes") {
+    return listAiGeometryKeyframes(resolveAiKeyframeClip(project, selectedId, args.clipId, false), args);
+  }
+
+  if (tool === "timeline.edit_mask_keyframe" || tool === "timeline.edit_corner_pin_keyframe") {
+    const target = resolveAiKeyframeClip(project, selectedId, args.clipId, true);
+    const result = editAiGeometryKeyframe(tool, project, target, args, playhead);
+    runtime.commitProject((p) => ({ ...p, clips: p.clips.map((clip) => clip.id === target.id ? result.clip : clip) }));
+    return result.output;
+  }
+
+  if (tool === "timeline.add_image_clip") {
+    const asset = project.assets.find((item) => item.id === args.assetId && item.kind === "image");
+    if (!asset) throw new Error("Choose an image asset from the current Media Library.");
+    const start = args.start ?? playhead;
+    const duration = args.duration ?? 4;
+    if (typeof start !== "number" || !Number.isFinite(start) || start < 0 || start > 86400 ||
+      typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0 || duration > 3600) {
+      throw new Error("Image placement needs a valid nonnegative start and a duration between one frame and one hour.");
+    }
+    const at = roundTime(start, project.fps);
+    const length = Math.max(1 / project.fps, roundTime(duration, project.fps));
+    const track = project.tracks.find((item) => item.id === args.trackId && item.kind === "video" && !item.locked && !item.hidden);
+    if (args.trackId !== undefined && !track) throw new Error("Choose an unlocked, visible video track.");
+    if (track && project.clips.some((c) => c.trackId === track.id && c.start < at + length - 1e-6 && c.start + c.length > at + 1e-6)) {
+      throw new Error("The requested video track already has a clip here. Use a free gap or omit the track for a new overlay.");
+    }
+    const videoTrack = track ?? createTrack("video", project.tracks.filter((item) => item.kind === "video").length + 1);
+    const clip = { ...newClip(videoTrack, at, asset), length };
+    runtime.commitProject((p) => ({ ...p, tracks: track ? p.tracks : [videoTrack, ...p.tracks], clips: [...p.clips, clip] }));
+    return `Placed "${asset.name}" on the timeline at ${at.toFixed(2)}s for ${length.toFixed(2)}s (clip ID: ${clip.id}).`;
   }
 
   if (tool === "timeline.split_clip") {
@@ -432,33 +532,19 @@ export async function executeAiTool(
     return `Set speed of "${target.label}" to ${rate}x.`;
   }
 
-  if (tool === "timeline.add_keyframe") {
-    const target = findTargetClip(project, typeof args.clipId === "string" ? args.clipId : undefined, selectedId);
-    if (!target) throw new Error("No clip found to keyframe.");
-    const rawCh = String(args.channel ?? "scale");
-    const channel: KeyChannel =
-      rawCh === "x" || rawCh === "y" || rawCh === "scale" || rawCh === "rotation" || rawCh === "opacity"
-        ? rawCh
-        : "scale";
-    const at = Math.max(0, Number(args.at ?? Math.max(0, playhead - target.start)));
-    const defaultVal = channel === "scale" || channel === "opacity" ? 100 : 0;
-    const value = Number(args.value ?? defaultVal);
+  if (tool === "timeline.list_keyframes") {
+    return listAiKeyframes(resolveAiKeyframeClip(project, selectedId, args.clipId, false), args);
+  }
+
+  if (tool === "timeline.add_keyframe" || tool === "timeline.set_keyframes"
+    || tool === "timeline.move_keyframe" || tool === "timeline.remove_keyframe") {
+    const target = resolveAiKeyframeClip(project, selectedId, args.clipId, true);
+    const result = editAiKeyframes(tool, target, args, project.fps, playhead);
     runtime.commitProject((p) => ({
       ...p,
-      clips: p.clips.map((c) => {
-        if (c.id !== target.id) return c;
-        const existing = [...(c.keys ?? [])];
-        const idx = existing.findIndex((k) => Math.abs(k.at - at) < 0.05);
-        if (idx >= 0) {
-          existing[idx] = { ...existing[idx], [channel]: value };
-        } else {
-          existing.push({ at, [channel]: value });
-        }
-        existing.sort((a, b) => a.at - b.at);
-        return { ...c, keys: existing };
-      }),
+      clips: p.clips.map((clip) => clip.id === target.id ? result.clip : clip),
     }));
-    return `Added ${channel}=${value} keyframe at ${at.toFixed(2)}s on "${target.label}".`;
+    return result.output;
   }
 
   if (tool === "timeline.add_text_title") {
@@ -567,39 +653,14 @@ export async function executeAiTool(
   }
 
   if (tool === "assets.generate_image_ai") {
-    const prompt = String(args.prompt ?? "Cinematic studio scene");
     const cfg = runtime.getAiConfig();
-    const active = cfg.providers[cfg.activeProvider];
-    if (active?.id === "openai" && active.apiKey?.trim() && active.imageModel?.trim()) {
-      const url = `${active.baseUrl.replace(/\/$/, "")}/images/generations`;
-      const headers = {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${active.apiKey.trim()}`,
-      };
-      const bodyStr = JSON.stringify({ model: active.imageModel.trim(), prompt, size: "1024x1024" });
-      const res = desktop
-        ? await aiHttpPost(url, headers, bodyStr)
-        : await fetch(url, { method: "POST", headers, body: bodyStr }).then(async (r) => ({
-            status: r.status,
-            ok: r.ok,
-            body: await r.text(),
-          }));
-      if (!res.ok) {
-        throw new Error(`OpenAI Image HTTP ${res.status}: ${res.body.slice(0, 160)}`);
-      }
-      const json = JSON.parse(res.body) as { data?: { b64_json?: string; url?: string }[] };
-      const b64 = json.data?.[0]?.b64_json;
-      if (!b64) {
-        throw new Error("OpenAI Image API did not return base64 image data.");
-      }
-      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-      const file = new File([bytes], "ai-generated-image.png", { type: "image/png" });
-      const msg = await runtime.importGeneratedFile(file);
-      return `Generated AI image via OpenAI -> ${msg}`;
+    const provider = cfg.providers[cfg.activeImageProvider ?? "gemini"] ?? cfg.providers.gemini;
+    if (!provider.imageModel?.trim()) {
+      throw new Error("Open AI Studio → Image, choose an image provider and image model, then retry.");
     }
-    const fallback = await generateProceduralImageFile(prompt, "neon", Number(args.width ?? 1280), Number(args.height ?? 720));
-    const msg = await runtime.importGeneratedFile(fallback);
-    return `Generated image "${fallback.name}" using the built-in code generator (no provider image model selected) -> ${msg}`;
+    if (typeof args.prompt !== "string" || !args.prompt.trim()) throw new Error("Provide a prompt for the image generator.");
+    const file = await generateAiImage(provider, args.prompt, runtime.signal);
+    return runtime.importGeneratedFile(file, { addToTimeline: false, reportAssetId: true });
   }
 
   if (tool === "assets.generate_audio") {

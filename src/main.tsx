@@ -385,7 +385,8 @@ import {
   type AiToolExecutionLog,
 } from "./ai-agent-tools";
 import { describeTimelineClipCount, isTimelineClipCountQuestion, runAiSession, type AiToolOutcome } from "./ai-session";
-import { requestsGeneratedVideo } from "./ai-plan-response";
+import { AI_FRAME_LIMIT, AI_FRAME_TOOL, requestsTimelineVision } from "./ai-vision";
+import { imageGenerationRequested, requestsGeneratedVideo } from "./ai-plan-response";
 import { readAiChat, writeAiChat } from "./ai-chat-history";
 import type { GeneratedImportOptions } from "./ai-agent-tools";
 import { AiSidebar, AiWorkingBlocker, type AiChatTurn } from "./ai-studio-panel";
@@ -3745,9 +3746,20 @@ function App() {
     });
     setMediaSelected(asset.id);
     setTab("Media");
-    return place
+    const message = place
       ? `Imported "${file.name}" to Media Library and placed it on the timeline.`
       : `Imported "${file.name}" to Media Library.`;
+    return options?.reportAssetId ? `${message} (asset ID: ${asset.id})` : message;
+  }
+
+  async function importDirectAiImage(makeFile: () => Promise<File>, signal: AbortSignal): Promise<string> {
+    const epoch = projectEpoch.current;
+    const scope = latestAiScope.current;
+    const isCurrent = () => !signal.aborted && scope.key !== null && latestAiScope.current === scope && projectEpoch.current === epoch;
+    if (!isCurrent() || aiAbortRef.current) throw new Error("Finish the current AI task before generating an image.");
+    const file = await makeFile();
+    if (!isCurrent()) throw new Error("The project or timeline changed. No image was added.");
+    return importAiGeneratedFile(file, commitRoot, isCurrent, { addToTimeline: false });
   }
 
   function makeAiRuntime(owner?: string, signal?: AbortSignal) {
@@ -3847,7 +3859,11 @@ function App() {
       : "Offline Planner";
     const priorTurns = aiTurns.filter((turn) => turn.reply && !turn.error && !turn.undone).slice(-16);
     const countQuestion = isTimelineClipCountQuestion(promptText);
+    const canInspectPicture = hasConfiguredApiKey(activeProv) && requestsTimelineVision(promptText);
+    let capturedFrames = 0;
     const generateVideo = requestsGeneratedVideo(promptText);
+    const generateImage = imageGenerationRequested(promptText);
+    let imageGenerationAttempted = false;
     const explicitAgentRegistration = (message: string) =>
       /\b(?:add|register|save|set up|connect|configure)\b[\s\S]{0,100}\b(?:cli|coding agent|agent profile|mcp)\b/i.test(message)
       && !/\b(?:do not|don’t|don't|never)\b/i.test(message);
@@ -3876,7 +3892,7 @@ function App() {
             ? { calls: [], source: "Cutlane", summary: describeTimelineClipCount(runtime.getProject().clips.length) }
             : { calls: [{ tool: "project.get_state", args: {} }], source: "Cutlane", summary: "Checking the timeline" };
           setAiCurrentStep(outcomes.length ? "Reviewing tool results…" : "Planning edits…");
-          return planAiEdits(promptText, stateJson(), formatToolSchemasForPrompt(), aiConfig, ctrl.signal, priorTurns, outcomes);
+          return planAiEdits(promptText, stateJson(), formatToolSchemasForPrompt(canInspectPicture), aiConfig, ctrl.signal, priorTurns, outcomes);
         },
         onRound: (source) => {
           setAiProviderLabel(source);
@@ -3885,22 +3901,41 @@ function App() {
         execute: async (call): Promise<AiToolOutcome> => {
           const stepId = uid();
           const startedAt = Date.now();
-          const title = call.tool === "assets.generate_video_code" ? "Rendering your video…" : "Running editor tools…";
+          const title = call.tool === AI_FRAME_TOOL ? "Preparing a timeline still for visual analysis…"
+            : call.tool === "assets.generate_video_code" ? "Rendering your video…" : "Running editor tools…";
           setAiCurrentStep(title);
           setAiSummary(title);
           const record: AiToolExecutionLog = { id: stepId, tool: call.tool, args: call.args, status: "running", startedAt };
           setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? { ...turn, steps: [...turn.steps, record] } : turn));
           let outcome: AiToolOutcome;
           try {
+            if (call.tool === "assets.generate_image_ai") {
+              if (!generateImage) throw new Error("Ask for a new image before using the image generation model.");
+              if (imageGenerationAttempted) throw new Error("Only one image can be generated per chat request.");
+              imageGenerationAttempted = true;
+            }
             if (generateVideo && call.tool === "timeline.delete_clip") throw new Error("Original clips were kept while generating the video.");
             if (call.tool === "settings.offer_cli_profile" && !canProposeAgent) {
               throw new Error("Ask explicitly to add a CLI coding agent before suggesting a profile.");
             }
-            const output = call.tool === "settings.offer_cli_profile"
-              ? offerAiCliProfile(call.args)
-              : await executeAiTool(call.tool, call.args, runtime);
-            outcome = { tool: call.tool, ok: true, output, detail: call.tool === "project.get_state" ? stateJson() : undefined };
-            completedSteps++;
+            if (call.tool === AI_FRAME_TOOL) {
+              if (!canInspectPicture) throw new Error("Ask explicitly for a visual review of the timeline before sending a still to the selected AI provider.");
+              if (capturedFrames >= AI_FRAME_LIMIT) throw new Error("Up to four frames can be inspected in one request.");
+              const { captureAiTimelineFrame } = await import("./ai-timeline-frame");
+              runtime.assertCurrent();
+              const frame = await captureAiTimelineFrame(runtime.getProject(), call.args.at === undefined ? runtime.getPlayhead() : call.args.at, ctrl.signal);
+              runtime.assertCurrent();
+              capturedFrames++;
+              outcome = { tool: call.tool, ok: true, output: `Prepared timeline preview still at ${frame.at.toFixed(3)}s for ${activeProv.name}.`, visionFrame: frame };
+            } else {
+              const output = call.tool === "settings.offer_cli_profile"
+                ? offerAiCliProfile(call.args)
+                : await executeAiTool(call.tool, call.args, runtime);
+              const detail = call.tool === "project.get_state" ? stateJson()
+                : ["timeline.list_keyframes", "timeline.list_geometry_keyframes"].includes(call.tool) ? output : undefined;
+              outcome = { tool: call.tool, ok: true, output, detail };
+              completedSteps++;
+            }
           } catch (error) {
             outcome = { tool: call.tool, ok: false, output: errorMessage(error) };
           }
@@ -3920,7 +3955,7 @@ function App() {
       if (!ctrl.signal.aborted) {
         const msg = errorMessage(error);
         // Retry is only safe before a successful tool has possibly edited the timeline.
-        if (!completedSteps) setAiLastError(msg);
+        if (!completedSteps && !imageGenerationAttempted) setAiLastError(msg);
         setAiTurns((turns) => turns.map((turn) => turn.id === turnId ? { ...turn, error: msg } : turn));
       }
     } finally {
@@ -10589,6 +10624,7 @@ function App() {
             lastError={aiLastError}
             projectPath={projectPath}
             onRunPrompt={(p) => void runAiPromptSession(p)}
+            onImportImage={importDirectAiImage}
             onStop={() => {
               aiAbortRef.current?.abort();
               setAiCurrentStep("Stopping…");

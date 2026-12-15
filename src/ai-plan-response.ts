@@ -6,7 +6,7 @@ export class IncompleteAiPlan extends Error {}
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-export function decodeAiPlan(text: string, finish: string | undefined, videoRequested = false): AiPlanResponse {
+export function decodeAiPlan(text: string, finish: string | undefined, videoRequested = false, needImageClip = false, needNewImage = false): AiPlanResponse {
   if (["MAX_TOKENS", "MAX_OUTPUT_TOKENS", "length", "max_tokens", "model_context_window_exceeded"].includes(finish ?? "")) {
     throw new IncompleteAiPlan("The provider stopped before completing its edit plan.");
   }
@@ -36,6 +36,12 @@ export function decodeAiPlan(text: string, finish: string | undefined, videoRequ
   if (videoRequested && !calls.some((call) => call.tool === "assets.generate_video_code")) {
     throw new IncompleteAiPlan("The plan did not include a generated video scene.");
   }
+  if (needNewImage && (calls.length !== 1 || calls[0].tool !== "assets.generate_image_ai")) {
+    throw new IncompleteAiPlan("Generate the requested image first with assets.generate_image_ai as the only call in this batch.");
+  }
+  if (needImageClip && !needNewImage && !calls.some((call) => call.tool === "timeline.add_image_clip")) {
+    throw new IncompleteAiPlan("Place the requested image on the timeline using its real Media Library asset ID before finishing.");
+  }
   // Never run a destructive replacement before the new generated asset exists.
   // The original stays available even when video rendering or import fails.
   if (calls.some((call) => call.tool === "assets.generate_video_code") && calls.some((call) => call.tool !== "assets.generate_video_code")) {
@@ -49,7 +55,28 @@ export function requestsGeneratedVideo(prompt: string): boolean {
   if (/^(?:how (?:do|can|would|to)|what|why|explain|show me how)\b/.test(q)
       || /\b(?:do not|don't|never) (?:generate|make|create|render|build)\b/.test(q)
       || /\b(?:cut|trim|export|resize|compress|convert|color grade|speed up) (?:my|the|this|that|an existing)\b/.test(q)) return false;
-  return /\b(?:make|create|generate|build|design|produce|render)\b[\s\S]{0,120}\b(?:video|intro|outro|motion graphic(?:s)?|moving logo|animated title sequence)\b/.test(q)
+  const video = /\b(?:make|create|generate|build|design|produce|render)\b(?:(?![.!?;\n]|\b(?:image|picture|photo|still|poster|illustration|thumbnail)s?\b)[\s\S]){0,105}\b(?:video(?![- ](?:game|editor|player|camera))|intro|outro|motion graphic(?:s)?|moving logo|animated title sequence)\b/;
+  return video.test(q)
     || /\b(?:make|create|generate|build|design|produce)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:3d\s+)?animation\b/.test(q)
     || /\b(?:animate)\b[\s\S]{0,70}\b(?:logo|intro|outro)\b/.test(q);
+}
+
+export function imageGenerationRequested(prompt: string): boolean {
+  if (/^(?:how (?:do|can|would|to)|what|why|explain|show me how)\b/i.test(prompt.trim()) ||
+    /\b(?:do not|don’t|don't|never) (?:generate|make|create|render|draw)\b/i.test(prompt)) return false;
+  const image = /\b(?:generate|create|make|draw|design|render|produce|synthesi[sz]e)\b[^.!?;\n]{0,110}\b(?:image|images|picture|pictures|illustration|illustrations|poster|thumbnail|photo|still|artwork)s?\b/i;
+  // "Generate a video from my existing image" is not an instruction to buy a new image.
+  const instruction = prompt.replace(/"[^"\n]*"|“[^”\n]*”|`[^`\n]*`|(^|\s)'[^'\n]*'(?=\s|[.!?,;]|$)/g, " ");
+  return instruction.split(/(?:\bthen\b|;|\n)/i).some((phrase) => {
+    const match = phrase.match(image);
+    if (!match || /\b(?:don't|do not|never|no need to)\s+(?:generate|create|make|draw|design|render|produce)\b/i.test(phrase)) return false;
+    return !/\b(?:from|using|with)\s+(?:my|the existing|an existing|the attached|this)\s+[^.!?]{0,40}\b(?:image|picture|photo|still)s?\b/i.test(match[0]);
+  });
+}
+
+export function requestsImageDrivenVideo(prompt: string): boolean {
+  return requestsGeneratedVideo(prompt) && (
+    imageGenerationRequested(prompt) ||
+    /\b(?:from|using|with|based on|out of|animate)\b[^.!?;\n]{0,75}\b(?:image|picture|photo|still|illustration|artwork)s?\b/i.test(prompt)
+  );
 }

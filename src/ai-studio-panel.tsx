@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   AudioLines,
   ListChecks,
+  ImagePlus,
   WandSparkles,
   ChevronDown,
   ChevronRight,
@@ -42,7 +43,9 @@ import {
 } from "./ai-providers";
 import { CUTLANE_AI_TOOLS, type AiToolExecutionLog } from "./ai-agent-tools";
 import { desktop, saveAiBridgeScript } from "./desktop";
+import { AiImagePanel } from "./ai-image-panel";
 import { LoadingBar } from "./loading-bar";
+import { AiReplyMarkdown } from "./ai-reply-markdown";
 import { Select } from "./select";
 import {
   customAgentId, customProviderId, isCustomAgentId, isCustomProviderId, validateCliProfileDraft, validateProviderProfileDraft,
@@ -145,6 +148,7 @@ export function AiSidebar({
   lastError,
   projectPath,
   onRunPrompt,
+  onImportImage,
   onStop,
   onNewChat,
   onUndoTurn,
@@ -164,6 +168,7 @@ export function AiSidebar({
   lastError: string | null;
   projectPath?: string | null;
   onRunPrompt: (prompt: string) => void;
+  onImportImage: (makeFile: () => Promise<File>, signal: AbortSignal) => Promise<string>;
   onStop: () => void;
   onNewChat: () => void;
   onUndoTurn: (turnId: string) => void;
@@ -171,7 +176,7 @@ export function AiSidebar({
   cliProfileDraft?: CliProfileDraft | null;
   onDismissCliProfile?: () => void;
 }) {
-  const [view, setView] = useState<"chat" | "settings">("chat");
+  const [view, setView] = useState<"chat" | "settings" | "image">("chat");
   const [slideDir, setSlideDir] = useState<"none" | "to-settings" | "to-chat">("none");
   const [prompt, setPrompt] = useState("");
   const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({});
@@ -206,7 +211,10 @@ export function AiSidebar({
   const agent = config.agents[selectedAgent];
   const usingCli = config.route === "cli";
   const agentName = agent.name;
-  const activeRouteLabel = usingCli ? `CLI bridge · ${agentName}` : providerHasKey
+  const imageProvider = config.providers[config.activeImageProvider ?? "gemini"] ?? config.providers.gemini;
+  const activeRouteLabel = view === "image"
+    ? `Image · ${imageProvider.name}${imageProvider.imageModel ? ` · ${imageProvider.imageModel}` : ""}`
+    : usingCli ? `CLI bridge · ${agentName}` : providerHasKey
     ? `API · ${activeProvider.name}${activeProvider.model ? ` · ${activeProvider.model}` : ""}`
     : "API · Offline planner";
 
@@ -378,6 +386,7 @@ export function AiSidebar({
   function selectRoute(route: "api" | "cli") {
     if (busy) return;
     onChangeConfig({ ...config, route });
+    if (view === "image") backToChat();
     setSettingsSection(route);
   }
 
@@ -426,7 +435,8 @@ export function AiSidebar({
         ...current, activeProvider: id, route: "api",
         providers: {
           ...current.providers,
-          [id]: { ...draft, id, enabled: true, apiKey: changesConnection ? "" : existing?.apiKey ?? "" },
+          [id]: { ...draft, id, enabled: true, apiKey: changesConnection ? "" : existing?.apiKey ?? "",
+            imageModel: changesConnection ? "" : existing?.imageModel },
         },
       });
       setProviderEditor(null);
@@ -448,7 +458,8 @@ export function AiSidebar({
       const current = activeConfigRef.current;
       const providers = { ...current.providers };
       delete providers[id];
-      onChangeConfig({ ...current, providers, activeProvider: "gemini" });
+      onChangeConfig({ ...current, providers, activeProvider: "gemini",
+        activeImageProvider: current.activeImageProvider === id ? "gemini" : current.activeImageProvider });
       setProviderEditor(null);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : String(err));
@@ -586,12 +597,12 @@ export function AiSidebar({
 
       <div className="ai-sidebar-inner">
         <header className="ai-sidebar-head ai-stagger-1">
-          {view === "settings" ? (
+          {view !== "chat" ? (
             <>
               <button type="button" className="ai-ico-btn" aria-label="Back to chat" onClick={backToChat}>
                 <ArrowLeft size={14} />
               </button>
-              <strong className="ai-sidebar-title">AI settings</strong>
+              <strong className="ai-sidebar-title">{view === "image" ? "Image generation" : "AI settings"}</strong>
               <span className="ai-spacer" />
               <button type="button" className="ai-ico-btn" aria-label="Close AI sidebar" onClick={onClose}>
                 <X size={14} />
@@ -618,8 +629,9 @@ export function AiSidebar({
 
         <div className="ai-connection-toolbar">
           <div className="ai-connection-toggle" role="group" aria-label="Assistant connection">
-            <button type="button" aria-pressed={!usingCli} disabled={busy} onClick={() => selectRoute("api")}><Cable size={13} /> API</button>
-            <button type="button" aria-pressed={usingCli} disabled={busy} onClick={() => selectRoute("cli")}><Terminal size={13} /> CLI bridge</button>
+            <button type="button" aria-pressed={view !== "image" && !usingCli} disabled={busy} onClick={() => selectRoute("api")}><Cable size={13} /> API</button>
+            <button type="button" aria-pressed={view !== "image" && usingCli} disabled={busy} onClick={() => selectRoute("cli")}><Terminal size={13} /> CLI bridge</button>
+            <button type="button" aria-pressed={view === "image"} onClick={() => setView("image")}><ImagePlus size={13} /> Image</button>
           </div>
           <span className="ai-connection-active" title={activeRouteLabel}>{activeRouteLabel}</span>
         </div>
@@ -631,7 +643,9 @@ export function AiSidebar({
           </div>
         )}
 
-        {view === "chat" ? (
+        {view === "image" ? (
+          open && <AiImagePanel config={config} onChangeConfig={onChangeConfig} importImage={onImportImage} chatBusy={busy} />
+        ) : view === "chat" ? (
           <div className={`ai-view-pane${slideDir === "to-chat" ? " slide-in-left" : ""}`}>
             {usingCli ? (
               <div className="ai-cli-landing">
@@ -705,7 +719,11 @@ export function AiSidebar({
                         <span>{turn.error ? "Couldn’t finish" : "Final answer"}</span>
                         <small title={turn.source}>{turn.source}</small>
                       </div>
-                      <div className="ai-reply-text" role={turn.error ? "alert" : "status"}>{turn.error ? turn.error : turn.reply}</div>
+                      {turn.error
+                        ? <div className="ai-reply-text" role="alert">{turn.error}</div>
+                        : <div className="ai-reply-text ai-markdown" role="status">
+                            <AiReplyMarkdown text={turn.reply} allowExternalLinks={!desktop} />
+                          </div>}
                       {turn.undoCount > 0 && (
                         <div className="ai-reply-actions">
                           <button

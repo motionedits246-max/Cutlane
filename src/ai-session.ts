@@ -1,6 +1,7 @@
 import type { PlannedToolCall } from "./ai-plan-response";
+import type { AiVisionFrame } from "./ai-vision";
 
-export type AiToolOutcome = { tool: string; ok: boolean; output: string; detail?: string };
+export type AiToolOutcome = { tool: string; ok: boolean; output: string; detail?: string; visionFrame?: AiVisionFrame };
 type Round = { calls: PlannedToolCall[]; summary: string; source: string };
 
 export function isTimelineClipCountQuestion(prompt: string): boolean {
@@ -15,11 +16,44 @@ function identity(call: PlannedToolCall) {
   return `${call.tool}:${JSON.stringify(Object.fromEntries(Object.entries(call.args).sort(([a], [b]) => a.localeCompare(b))))}`;
 }
 
+function markdownToolText(value: string): string {
+  // Never interpret filenames, labels, or error messages as formatting.
+  return value.replace(/\s+/g, " ").trim().replace(/[\\`*_[\]<>~&|]/g, "\\$&");
+}
+
+function summarizeSuccessfulTool(item: AiToolOutcome): string {
+  if (item.tool === "assets.generate_video_code" || item.tool === "assets.generate_audio") {
+    const match = / → Imported "(.+)" to Media Library( and placed it on the timeline)?\.$/.exec(item.output);
+    if (match) {
+      const kind = item.tool === "assets.generate_video_code" ? "video" : "audio";
+      return `Created ${kind} “${match[1]}” and added it to ${match[2] ? "Media and the timeline" : "Media"}.`;
+    }
+  }
+  if (item.tool === "timeline.list_keyframes") {
+    try {
+      const list = JSON.parse(item.output) as { count?: number };
+      if (typeof list.count === "number") return `Found ${list.count} keyframe${list.count === 1 ? "" : "s"} on the clip.`;
+    } catch {
+      // Keep the original tool message if the data is unavailable.
+    }
+  }
+  if (item.tool === "assets.generate_image_ai" || item.tool === "timeline.add_image_clip") {
+    return item.output.replace(/ \((?:asset|clip) ID: [a-z0-9_-]+\)\.?$/i, "");
+  }
+  return item.output;
+}
+
 export function summarizeOutcomes(outcomes: readonly AiToolOutcome[], fallback: string): string {
-  const results = outcomes.filter((item) => item.ok).map((item) => item.output);
-  const errors = outcomes.filter((item) => !item.ok).map((item) => item.output);
+  const results = outcomes.filter((item) => item.ok && item.tool !== "project.inspect_frame").map((item) => markdownToolText(summarizeSuccessfulTool(item)));
+  const errors = outcomes.filter((item) => !item.ok).map((item) => markdownToolText(item.output));
   if (!results.length && !errors.length) return fallback;
-  return [...results, ...(errors.length ? [`Couldn’t complete: ${errors.join(" ")}`] : [])].join("\n");
+  if (results.length === 1 && !errors.length) return results[0];
+  if (!results.length && errors.length === 1) return `**Couldn’t complete:** ${errors[0]}`;
+  const section = (title: string, items: string[]) => `**${title}**\n\n${items.map((item) => `- ${item}`).join("\n")}`;
+  return [
+    results.length && section("Completed", results),
+    errors.length && section("Couldn’t complete", errors),
+  ].filter(Boolean).join("\n\n");
 }
 
 /** Refresh project state between rounds; edits within a batch stay ordered. */
@@ -44,10 +78,14 @@ export async function runAiSession(options: {
       plan = await options.plan(outcomes);
     } catch (error) {
       check();
-      if (outcomes.length) return {
-        reply: summarizeOutcomes(outcomes, "") + "\nThe provider didn’t return a final answer.",
-        source, outcomes,
-      };
+      if (outcomes.length) {
+        const reply = summarizeOutcomes(outcomes, "");
+        const framePrepared = outcomes.some((item) => item.ok && item.tool === "project.inspect_frame");
+        const note = framePrepared
+          ? "A timeline frame was prepared, but the model didn’t return a visual analysis."
+          : "The model stopped before sending its final reply. The results above are verified.";
+        return { reply: [reply, `*${note}*`].filter(Boolean).join("\n\n"), source, outcomes };
+      }
       throw error;
     }
     check();
@@ -61,7 +99,7 @@ export async function runAiSession(options: {
       }
       const proposal = [...outcomes].reverse().find((item) => item.tool === "settings.offer_cli_profile" && item.ok);
       const media = outcomes.filter((item) => item.ok &&
-        (item.tool === "assets.generate_audio" || item.tool === "assets.generate_video_code"));
+        (item.tool === "assets.generate_audio" || item.tool === "assets.generate_video_code" || item.tool === "assets.generate_image_ai"));
       // A rendered and attached file is authoritative, even if the provider describes it inaccurately.
       const deliveredMedia = media.length && media.length === outcomes.length
         ? summarizeOutcomes(media, plan.summary) : undefined;
@@ -81,7 +119,7 @@ export async function runAiSession(options: {
   }
   return {
     reply: summarizeOutcomes(outcomes, "No further edits were applied.")
-      + "\nI stopped before repeating a tool or exceeding the edit limit.",
+      + "\n\n*Stopped before repeating an edit or exceeding the edit limit.*",
     source, outcomes, limited: true,
   };
 }

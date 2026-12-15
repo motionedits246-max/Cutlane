@@ -5,7 +5,7 @@ import ts from "typescript";
 const code = ts.transpileModule(fs.readFileSync("src/ai-session.ts", "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 }).outputText;
-const { runAiSession, describeTimelineClipCount, isTimelineClipCountQuestion } =
+const { runAiSession, describeTimelineClipCount, isTimelineClipCountQuestion, summarizeOutcomes } =
   await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
 assert.equal(isTimelineClipCountQuestion("How many clips are on the timeline?"), true);
 assert.equal(isTimelineClipCountQuestion("how many clips are there"), true);
@@ -49,7 +49,7 @@ const failed = await runAiSession({
   execute: async ({ tool }) => ({ tool, ok: false, output: "Track is locked." }),
 });
 assert.equal(failed.outcomes.length, 1);
-assert.equal(failed.reply, "Couldn’t complete: Track is locked.");
+assert.equal(failed.reply, "**Couldn’t complete:** Track is locked.");
 
 const abandoned = await runAiSession({
   ...scope,
@@ -59,7 +59,22 @@ const abandoned = await runAiSession({
   },
   execute: async ({ tool }) => ({ tool, ok: true, output: "Added Opening" }),
 });
-assert.match(abandoned.reply, /Added Opening.*\nThe provider didn’t return a final answer/);
+assert.match(abandoned.reply, /Added Opening\n\n\*The model stopped before sending its final reply/);
+
+const mixed = summarizeOutcomes([
+  { tool: "assets.generate_video_code", ok: true, output: 'Rendered custom video "intro_v2.webm" (8s) → Imported "intro_v2.webm" to Media Library and placed it on the timeline.' },
+  { tool: title.tool, ok: true, output: "Added **opening**" },
+  { tool: inspect.tool, ok: false, output: "Could not inspect." },
+], "");
+assert.match(mixed, /^\*\*Completed\*\*\n\n- Created video/);
+assert.ok(mixed.includes(String.raw`intro\_v2.webm`));
+assert.ok(mixed.includes(String.raw`Added \*\*opening\*\*`));
+assert.match(mixed, /\n\n\*\*Couldn’t complete\*\*\n\n- Could not inspect\.$/);
+assert.equal(summarizeOutcomes([{
+  tool: "assets.generate_image_ai", ok: true,
+  output: 'Imported "intro.png" to Media Library. (asset ID: 123-abcd)',
+}], ""), 'Imported "intro.png" to Media Library.');
+
 
 const abort = new AbortController();
 await assert.rejects(runAiSession({

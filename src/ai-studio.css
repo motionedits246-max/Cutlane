@@ -933,3 +933,27 @@
 .ai-reply-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-starter:focus-visible, .ai-studio-connect:focus-visible, .ai-tool-disclosure summary:focus-visible { outline: 2px solid #78dadb; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .ai-tool-disclosure summary > .ai-tool-chevron { transition: none; } }
+
+.ai-markdown { white-space: normal; }
+.ai-markdown > :first-child { margin-top: 0; }
+.ai-markdown > :last-child { margin-bottom: 0; }
+.ai-markdown :where(p, ul, ol, pre, blockquote, hr, .ai-markdown-table) { margin: 0 0 0.65em; }
+.ai-markdown :where(h1, h2, h3, h4, h5, h6) {
+  margin: 0.8em 0 0.35em;
+  color: #f2f5f7;
+  font-size: 1.06em;
+  line-height: 1.35;
+}
+.ai-markdown :where(ul, ol) { padding-inline-start: 1.35em; }
+.ai-markdown li + li { margin-top: 0.3em; }
+.ai-markdown li > :last-child { margin-bottom: 0; }
+.ai-markdown a { color: #8bd5d6; text-decoration: underline; text-underline-offset: 0.18em; }
+.ai-markdown blockquote { border-inline-start: 2px solid #465961; padding-inline-start: 0.7em; color: #aebbc8; }
+.ai-markdown :where(pre, code) { background: #10141a; border-radius: 4px; }
+.ai-markdown code { padding: 0.1em 0.3em; font-size: 0.92em; }
+.ai-markdown pre { padding: 0.6em 0.75em; overflow: auto; white-space: pre; }
+.ai-markdown pre code { padding: 0; }
+.ai-markdown hr { border: 0; border-top: 1px solid #333b45; }
+.ai-markdown-table { overflow: auto; }
+.ai-markdown table { border-collapse: collapse; font-size: inherit; }
+.ai-markdown :where(th, td) { border: 1px solid #333b45; padding: 0.25em 0.45em; }
