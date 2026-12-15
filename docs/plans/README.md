@@ -24,3 +24,7 @@ Use this pull request for project coordination and plan review. Put plan files u
 4. Record the exact commit tested and what remains to verify.
 
 For Photo Studio, exercise image import, layer edits, undo/redo, before/after comparison, and full-resolution export on Windows. For the updater, check update discovery, pause and resume across a restart, and opening setup while preserving a recovery draft.
+
+## Active plans
+
+- [Preset Studio](preset-studio.md): GUI authoring for reusable effects, text animation and transitions, starting with a two-input cutout reveal.
