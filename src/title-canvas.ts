@@ -122,7 +122,7 @@ export function paintAdvancedTitle(ctx: CanvasContext, clip: Clip, time: number,
   const width = ctx.canvas.width, height = ctx.canvas.height;
   const px = height / 1080;
   const pose = poseAt(clip, time);
-  const strength = titleStrength(settings, time, length);
+  const strength = titleStrength(settings, time, clip.length);
   const speed = settings.speed ?? 1;
   const delay = settings.delay ?? 0;
   const seed = settings.seed ?? 5;
@@ -740,6 +740,39 @@ export function paintAdvancedTitle(ctx: CanvasContext, clip: Clip, time: number,
         for(let j=layers-1;j>=1;j--)draw(g,{color:accents[(i+j)%accents.length],x:j*size*.035*q,
           y:j*size*.032*q,sx:back(q),sy:back(q),alpha:q});
         p.sx=p.sy=back(q);p.alpha=q;break;
+      }
+      case 101: {
+        // Color Shift Glow (fKNDlT5JbTY)
+        const hue=(age*95*(n("shift")/75)+i*22)%360;
+        const glow=`hsl(${Math.round(hue)}, 95%, 58%)`;
+        draw(g,{color:"#0b1018",x:size*.045,y:size*.055,alpha:.72});
+        draw(g,{color:glow,sx:1.06,sy:1.06,alpha:.36});
+        p.color=`hsl(${Math.round(hue)}, 92%, 70%)`;
+        break;
+      }
+      case 102: {
+        // Gravity Multi-Bounce (fKNDlT5JbTY)
+        const q=clamp(progress*1.25-i/(count*4));
+        if(q<=0)return;
+        const b=Math.max(2,Math.round(n("bounces")));
+        const ph=q*b, idx=Math.min(b-1,Math.floor(ph)), u=ph-idx;
+        const amp=.48**idx;
+        const hgt=idx===0?(1-u*u)*amp:4*u*(1-u)*amp;
+        p.y=-size*1.85*hgt;
+        p.alpha=clamp(q*8);
+        break;
+      }
+      case 103: {
+        // Manga Glitch Impact (8iUsXyzROCA)
+        const q=clamp(progress);
+        const power=(1-q)*n("glitch")/100;
+        const kick=Math.sin(q*34+i*5)*size*.16*power;
+        draw(g,{color:"#ff2f68",x:kick+size*.05*power,y:-size*.02*power,alpha:.75*power});
+        draw(g,{color:"#2ef2ff",x:-kick-size*.05*power,y:size*.02*power,alpha:.75*power});
+        p.sx=p.sy=1+.35*(1-q)**2;
+        p.x=kick*.4;
+        p.alpha=clamp(q*6);
+        break;
       }
       default: throw new Error(`Text animation ${settings.id} has no renderer.`);
     }

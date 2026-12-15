@@ -8,6 +8,14 @@ try {
     await server.ssrLoadModule("/src/project-history.ts");
   const { VIDEO_MOTION_GRAPHICS, videoMotionGraphicClip } = await server.ssrLoadModule("/src/motion-graphics-catalog.ts");
   const { titleMaskStyle, revealText, validTextVisual } = await server.ssrLoadModule("/src/preset-text.ts");
+  const { bundledRecipe, validRecipe, withBundledCreatorPack } = await server.ssrLoadModule("/src/preset-downloads.ts");
+  for (const [kind, count] of Object.entries({ transition: 19, animation: 5, effect: 4, text: 3 })) {
+    const offline = withBundledCreatorPack().entries.filter((e) => e.kind === kind && e.category.startsWith("Creator Pack"));
+    assert.equal(offline.length, count, kind);
+    for (const { id } of offline) assert(validRecipe(kind, bundledRecipe(kind, id)), id);
+    const live = withBundledCreatorPack({ version: 4, atlases: {}, entries: [offline[0]] }).entries;
+    assert.equal(new Set(live.map(({ kind, id }) => `${kind}/${id}`)).size, 31, "Keep bundled Creator entries online without duplicating any.");
+  }
   const base = emptyProject();
   let history = { past: [], current: base, future: [] };
   history = recordEdit(history, (p) => ({ ...p, name: "AI phase 1" }), "turn-A");

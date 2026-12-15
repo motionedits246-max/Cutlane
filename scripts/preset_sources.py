@@ -14,6 +14,7 @@ SOURCE = ROOT / "preset-packs/v2"
 ANIMATED_TRANSITIONS = {"t023", "t024"}
 TEXT_ANIMATION_PLAN = SOURCE / "100-TEXT-ANIMATION-STYLES.md"
 STYLE_SOURCE = ROOT / "preset-packs/v3"
+CREATOR_PACK = ROOT / "preset-packs/v4/CREATOR-PACK.md"
 
 
 def read_plan(pattern, kind, prefix, count):
@@ -95,6 +96,55 @@ def add_style_sources(recipes, plans):
         if key not in effect_styles or key not in recipes["effect"]:
             raise ValueError(f"Missing effect recipe: {key}")
         plans["effect"].append(dict(item, kind="effect", name=effect_styles[key]["name"]))
+
+
+def add_creator_pack_sources(recipes, plans):
+    if not CREATOR_PACK.is_file():
+        return
+    clip_styles = json.loads((ROOT / "src/clip-motion-styles.json").read_text(encoding="utf-8"))
+    effect_styles = json.loads((ROOT / "src/effect-styles.json").read_text(encoding="utf-8"))
+    title_motion = text_motion_profiles()
+    section_map = {
+        "Transitions": ("transition", "Creator Pack · Transitions"),
+        "Animations": ("animation", "Creator Pack · Animations"),
+        "Effects": ("effect", "Creator Pack · Effects"),
+        "Text Animations": ("text", "Creator Pack · Text"),
+    }
+    current_kind = None
+    current_cat = ""
+    for line in CREATOR_PACK.read_text(encoding="utf-8").splitlines():
+        sec = re.match(r"^## (.+)$", line)
+        if sec and sec[1] in section_map:
+            current_kind, current_cat = section_map[sec[1]]
+            continue
+        row = re.match(r"^- \*\*([a-z0-9]+) · (.+?)\*\* — (.+)$", line)
+        if not row or not current_kind:
+            continue
+        key, name, description = row[1], row[2], row[3]
+        if current_kind == "animation":
+            if key not in clip_styles:
+                raise ValueError(f"Missing Creator Pack clip animation: {key}")
+            recipes["animation"][key] = dict(operation=key, duration=clip_styles[key]["duration"])
+        elif current_kind == "effect":
+            if key not in effect_styles or key not in recipes["effect"]:
+                raise ValueError(f"Missing Creator Pack effect: {key}")
+        elif current_kind == "transition":
+            if key not in recipes["transition"]:
+                raise ValueError(f"Missing Creator Pack transition: {key}")
+        elif current_kind == "text":
+            if key not in title_motion:
+                raise ValueError(f"Missing Creator Pack text animation: {key}")
+            recipes["text"][key] = dict(
+                sample=name,
+                duration=4,
+                size=8,
+                x=0,
+                y=0,
+                color="#f5ebd4",
+                visual=dict(animation=dict(id=key)),
+            )
+        plans[current_kind].append(dict(id=key, kind=current_kind, name=name, category=current_cat, description=description))
+
 
 def text_motion_profiles():
     return json.loads((ROOT / "src/text-animations.json").read_text(encoding="utf-8"))
@@ -201,6 +251,7 @@ def load_sources():
         "animation": [], "filter": [],
     }
     add_style_sources(recipes, plans)
+    add_creator_pack_sources(recipes, plans)
     return recipes, cut_specs, plans
 
 

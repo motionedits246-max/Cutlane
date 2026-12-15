@@ -575,10 +575,20 @@ def animation_frame(base, recipe, progress):
     return dark
 
 
-def build(destination, require_complete=False):
+def build(destination, require_complete=False, legacy_v5=False):
     recipes, cut_specs, plans = load_sources()
     if require_complete:
         assert_complete(recipes, plans)
+    if legacy_v5:
+        # The shared v5 catalog is also consumed by already-installed clients
+        # that cannot execute Creator Pack v1's compiled renderers.
+        for kind, entries in plans.items():
+            new_ids = {entry["id"] for entry in entries if entry["category"].startswith("Creator Pack · ")}
+            plans[kind] = [entry for entry in entries if entry["id"] not in new_ids]
+            for key in new_ids:
+                recipes[kind].pop(key, None)
+                if kind == "transition":
+                    cut_specs.pop(key, None)
     advanced = {key: recipe for key, recipe in recipes["text"].items()
                 if TITLE_MOTION.get(recipe.get("visual", {}).get("animation", {}).get("id", ""), {}).get("renderer") == "canvas"}
     advanced["e252"] = dict(sample="3D TEXT", duration=3.4, size=11, color="#f3cb91",
@@ -586,7 +596,7 @@ def build(destination, require_complete=False):
     effect_specs = catalog_effects()
     programs = {key: dict(program=True, duration=3.4) for key, spec in effect_specs.items() if spec.get("program")}
     programs.update({key: dict(program=True, cut=True, duration=spec["duration"]) for key, spec in cut_specs.items() if spec.get("program")})
-    raster = {key: dict(raster=True) for key, spec in effect_specs.items() if spec.get("frame")}
+    raster = {key: dict(raster=True) for key, spec in effect_specs.items() if spec.get("frame") and key in recipes["effect"]}
     scenes = {key: dict(scene=spec["scene"], duration=spec["duration"])
               for key, spec in cut_specs.items() if spec.get("scene")}
     clip_motion = {key: dict(clipMotion=True, duration=record["duration"])
@@ -723,5 +733,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--require-complete", action="store_true", help="Reject packs missing any of the 1,200 requested presets.")
+    parser.add_argument("--legacy-v5", action="store_true", help="Keep shared downloads compatible with installed v5 clients.")
     args = parser.parse_args()
-    build(args.destination, args.require_complete)
+    build(args.destination, args.require_complete, args.legacy_v5)

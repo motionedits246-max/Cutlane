@@ -233,14 +233,14 @@ jobs:
           retention-days: 14
 
       - name: Smoke-test Windows photo projects and updater
-        if: github.ref == 'refs/heads/main' || github.head_ref == 'gemini/photo-studio-step2-native' || (github.base_ref == 'main' && github.head_ref == 'gemini/ai-video-and-qa-fixes')
+        if: github.ref == 'refs/heads/main' || github.head_ref == 'gemini/photo-studio-step2-native' || (github.base_ref == 'main' && (github.head_ref == 'gemini/ai-video-and-qa-fixes' || github.head_ref == 'feature/keyframe-graph-editor'))
         shell: powershell
         run: |
           $env:CUTLANE_FFMPEG_DIR = (Resolve-Path 'media-tools').Path
           ./scripts/check-native-photo-windows.ps1 -Executable 'src-tauri/target/x86_64-pc-windows-msvc/release/cutlane.exe'
 
       - name: Verify Windows automatic caption setup and recognition
-        if: github.head_ref == 'gemini/photo-studio-step2-native' || (github.base_ref == 'main' && github.head_ref == 'gemini/ai-video-and-qa-fixes')
+        if: github.head_ref == 'gemini/photo-studio-step2-native' || (github.base_ref == 'main' && (github.head_ref == 'gemini/ai-video-and-qa-fixes' || github.head_ref == 'feature/keyframe-graph-editor'))
         working-directory: src-tauri
         shell: pwsh
         run: |

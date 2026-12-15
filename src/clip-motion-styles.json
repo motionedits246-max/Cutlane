@@ -1421,5 +1421,110 @@
         ]
       }
     ]
+  },
+  "a101": {
+    "name": "Play Pendulum",
+    "duration": 1.6,
+    "phase": "loop",
+    "ease": "Linear",
+    "options": [
+      {
+        "key": "angle",
+        "label": "Swing angle (°)",
+        "default": 6,
+        "min": 1,
+        "max": 24,
+        "step": 1
+      },
+      {
+        "key": "scale",
+        "label": "Edge zoom (%)",
+        "default": 112,
+        "min": 100,
+        "max": 140,
+        "step": 1
+      }
+    ]
+  },
+  "a102": {
+    "name": "Unfold Reveal",
+    "duration": 0.45,
+    "phase": "enter",
+    "ease": "Out",
+    "options": [
+      {
+        "key": "dir",
+        "label": "Axis",
+        "default": "Vertical",
+        "choices": [
+          "Vertical",
+          "Horizontal"
+        ]
+      },
+      {
+        "key": "soft",
+        "label": "Edge softness (%)",
+        "default": 20,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      }
+    ]
+  },
+  "a103": {
+    "name": "Gravity Multi-Bounce",
+    "duration": 1.15,
+    "phase": "enter",
+    "ease": "Linear",
+    "options": [
+      {
+        "key": "count",
+        "label": "Bounces",
+        "default": 4,
+        "min": 2,
+        "max": 7,
+        "step": 1
+      },
+      {
+        "key": "dist",
+        "label": "Drop height (%)",
+        "default": 95,
+        "min": 20,
+        "max": 140,
+        "step": 5
+      }
+    ]
+  },
+  "a104": {
+    "name": "Flow-2 Smooth Zoom Out",
+    "duration": 0.65,
+    "phase": "enter",
+    "ease": "Linear",
+    "options": [
+      {
+        "key": "size",
+        "label": "Start zoom (%)",
+        "default": 142,
+        "min": 108,
+        "max": 220,
+        "step": 2
+      }
+    ]
+  },
+  "a105": {
+    "name": "Flow-2 Smooth Zoom In",
+    "duration": 0.65,
+    "phase": "exit",
+    "ease": "Linear",
+    "options": [
+      {
+        "key": "size",
+        "label": "End zoom (%)",
+        "default": 142,
+        "min": 108,
+        "max": 220,
+        "step": 2
+      }
+    ]
   }
 }
