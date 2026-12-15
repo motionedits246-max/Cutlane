@@ -1984,6 +1984,37 @@ pub async fn collect_project(project: Project, history: Option<SavedHistory>) ->
 }
 
 #[tauri::command]
+pub async fn save_ai_bridge_script() -> Result<Option<PathBuf>> {
+    const BRIDGE: &[u8] = include_bytes!("../../scripts/cutlane-ai-cli.mjs");
+    worker(move || {
+        let Some(output) = FileDialog::new()
+            .add_filter("Node.js module", &["mjs"])
+            .set_file_name("cutlane-ai-cli.mjs")
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        let output = match output.extension().and_then(|extension| extension.to_str()) {
+            Some(extension) if extension.eq_ignore_ascii_case("mjs") => output,
+            None => {
+                let with_extension = output.with_extension("mjs");
+                if with_extension.exists() {
+                    return Err("That .mjs file exists. Select it by its full name to replace it.".into());
+                }
+                with_extension
+            }
+            _ => return Err("Choose a filename ending in .mjs.".into()),
+        };
+        let parent = output.parent().ok_or("Invalid bridge script path.")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
+        temp.write_all(BRIDGE).map_err(str_error)?;
+        temp.as_file().sync_all().map_err(str_error)?;
+        temp.persist(&output).map_err(str_error)?;
+        Ok(Some(output))
+    }).await
+}
+
+#[tauri::command]
 pub async fn save_subtitles(name: String, format: String, text: String) -> Result<Option<PathBuf>> {
     let label = match format.as_str() {
         "srt" => "SubRip subtitles",

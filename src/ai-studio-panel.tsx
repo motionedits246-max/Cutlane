@@ -41,7 +41,7 @@ import {
   type ProviderModelInfo,
 } from "./ai-providers";
 import { CUTLANE_AI_TOOLS, type AiToolExecutionLog } from "./ai-agent-tools";
-import { desktop } from "./desktop";
+import { desktop, saveAiBridgeScript } from "./desktop";
 import { LoadingBar } from "./loading-bar";
 import { Select } from "./select";
 import {
@@ -190,6 +190,8 @@ export function AiSidebar({
   const [agentEditor, setAgentEditor] = useState<{ id?: CodingAgentId; name: string; command: string; argsText: string; description: string } | null>(null);
   const [profileError, setProfileError] = useState("");
   const [bridgeScriptPath, setBridgeScriptPath] = useState("");
+  const [bridgeSaving, setBridgeSaving] = useState(false);
+  const [bridgeFeedback, setBridgeFeedback] = useState<{ text: string; error?: boolean } | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
   const [settingsSection, setSettingsSection] = useState<"api" | "cli" | "general">("api");
   const activeConfigRef = useRef(config);
@@ -491,13 +493,41 @@ export function AiSidebar({
     }
   }
 
-  function downloadBridge() {
-    const url = URL.createObjectURL(new Blob([cliBridgeSource], { type: "text/javascript" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "cutlane-ai-cli.mjs";
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function downloadBridge() {
+    if (bridgeSaving) return;
+    setBridgeSaving(true);
+    setBridgeFeedback(null);
+    try {
+      if (desktop) {
+        const path = await saveAiBridgeScript();
+        if (path) {
+          setBridgeScriptPath(path);
+          setBridgeFeedback({ text: "Bridge script saved. Its path is filled in below." });
+        } else {
+          setBridgeFeedback({ text: "Save canceled. No file was written." });
+        }
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([cliBridgeSource], { type: "text/javascript" }));
+      const a = document.createElement("a");
+      try {
+        a.href = url;
+        a.download = "cutlane-ai-cli.mjs";
+        document.body.append(a);
+        a.click();
+        setBridgeFeedback({ text: "Check your browser downloads, then enter the saved file’s path below." });
+      } finally {
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (error) {
+      setBridgeFeedback({
+        error: true,
+        text: `Could not save the bridge script. ${error instanceof Error ? error.message : String(error)}`,
+      });
+    } finally {
+      setBridgeSaving(false);
+    }
   }
 
   function removeAgentProfile() {
@@ -1100,13 +1130,16 @@ export function AiSidebar({
                 ))}
 
                 <div className="ai-connection-record ai-connection-help">
-                  <div><strong>Cutlane MCP bridge</strong><small>Requires Node.js. Download the bridge script, then paste the project-scoped JSON into your agent’s MCP settings. Reopen the project after external edits.{!projectPath && " Save the current project first."}</small></div>
+                  <div><strong>Cutlane MCP bridge</strong><small>Requires Node.js. Save the bridge script, then use the project-scoped JSON to configure your agent. Reopen the project after external edits.{!projectPath && " Save the current project first."}</small></div>
                 </div>
+                {bridgeFeedback && <p className="ai-connection-note" role={bridgeFeedback.error ? "alert" : "status"}>{bridgeFeedback.text}</p>}
                 <label className="ai-bridge-path">Bridge script path
                   <input className="ai-input" value={bridgeScriptPath} placeholder="C:/path/to/cutlane-ai-cli.mjs" onChange={(e) => setBridgeScriptPath(e.currentTarget.value)} />
                 </label>
                 <div className="ai-copy-row">
-                  <button type="button" className="ai-subtle-btn" onClick={downloadBridge}><Download size={12} /> Bridge script</button>
+                  <button type="button" className="ai-subtle-btn" disabled={bridgeSaving} onClick={() => void downloadBridge()}>
+                    <Download size={12} /> {bridgeSaving ? "Saving…" : "Save bridge script"}
+                  </button>
                   <button type="button" className="ai-subtle-btn" disabled={!agent.enabled} onClick={() => copyText("cli", buildAgentCliSnippet(agent, projectPath))}>
                     {copiedId === "cli" ? <Check size={12} /> : <ClipboardCopy size={12} />} Copy example
                   </button>

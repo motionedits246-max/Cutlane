@@ -62,6 +62,7 @@ export async function saveGeneratedMedia(file: File): Promise<Asset> {
   });
   return { ...asset, name: file.name };
 }
+export const saveAiBridgeScript = () => invoke<string | null>("save_ai_bridge_script");
 export const saveRepairPlate = (png: ArrayBuffer) => invoke<Asset>("save_repair_plate", png);
 export type WhisperStatus = { ready: boolean; modelBytes: number; downloadBytes: number };
 export const whisperStatus = () => invoke<WhisperStatus>("whisper_status");

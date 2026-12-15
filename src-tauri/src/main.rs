@@ -281,6 +281,7 @@ mod windows {
                 crate::preset_assets::onnx_vision_model,
                 crate::editor::save_repair_plate,
                 crate::editor::save_generated_media,
+                crate::editor::save_ai_bridge_script,
                 crate::system_fonts::system_font_families,
                 crate::editor::start_pause_scan,
                 crate::editor::start_visual_scan,
