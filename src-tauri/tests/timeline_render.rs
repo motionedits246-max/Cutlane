@@ -1108,6 +1108,23 @@ fn bezier_opacity_and_reveal_masks_render_in_export() {
     let middle = frame(&tools,"0.5",&curved);
     assert!((20..65).contains(&middle[3 * (320 * 120 + 160)]));
 
+    // With x(t)=t³ and y(t)=t, half-time progress is cbrt(.5), not .5.
+    let mut free_curve = clip("free-curve", "picture", "red", 0., 1.);
+    free_curve["opacity"] = json!(0);
+    free_curve["keys"] = json!([{ "at": 1, "opacity": 100,
+        "curves": { "opacity": [0, 1.0 / 3.0, 0, 2.0 / 3.0] } }]);
+    let free_project: Project = serde_json::from_value(json!({
+        "version":1,"name":"Free curve","width":320,"height":240,"fps":24,
+        "assets":assets,"tracks":[track("picture","video")],"clips":[free_curve]
+    })).unwrap();
+    let path = work.path().join("free-curve.mp4");
+    export_project(&tools,&free_project,&path,"fast",None,&AtomicBool::new(false), |_| {}).unwrap();
+    let center = 3 * (320 * 120 + 160);
+    let early = frame(&tools,"0.125",&path)[center];
+    let mid = frame(&tools,"0.5",&path)[center];
+    assert!((105..152).contains(&early) && (177..227).contains(&mid),
+        "unexpected free-curve output at .125s / .5s: {early} / {mid}");
+
     for kind in ["iris", "diagonal", "t079", "t080"] {
         let mut incoming = clip("incoming", "picture", "blue", 1., 1.);
         incoming["transition"] = json!({"from":"outgoing","kind":kind,"duration":0.6,"centered":true});

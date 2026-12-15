@@ -207,7 +207,7 @@ pub struct Key {
     pub rotation: Option<f64>,
     pub opacity: Option<f64>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub curves: HashMap<String, [f64; 2]>,
+    pub curves: HashMap<String, TransformCurve>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -1616,6 +1616,37 @@ fn slide_position(x: &mut String, y: &mut String, at: f64, duration: f64, direct
     y.push_str(&format!("+100*({})*({shifted})", direction.1));
 }
 
+// Older projects store two vertical controls with fixed horizontal coordinates.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum TransformCurve {
+    Legacy([f64; 2]),
+    Bezier([f64; 4]),
+}
+
+fn transform_curve_segment(clock: &str, from: f64, to: f64, a: f64, b: f64, handles: TransformCurve) -> String {
+    let TransformCurve::Bezier([x1, y1, x2, y2]) = handles else {
+        let TransformCurve::Legacy(pair) = handles else { unreachable!() };
+        return masks::bezier_segment(clock, from, to, a, b, pair);
+    };
+    if a == b { return format!("{a:.8}"); }
+    let (x1, x2) = (x1.clamp(0.0, 1.0), x2.clamp(0.0, 1.0));
+    // A mathematically exact trim of a crossed-Y curve may put handles beyond the
+    // normalized endpoints even though the curve itself stays within the interval.
+    let (y1, y2) = (y1.clamp(-2.0, 3.0), y2.clamp(-2.0, 3.0));
+    if (x1 - 1.0 / 3.0).abs() < 1e-10 && (x2 - 2.0 / 3.0).abs() < 1e-10
+        && (0.0..=1.0).contains(&y1) && (0.0..=1.0).contains(&y2) {
+        return masks::bezier_segment(clock, from, to, a, b, [y1, y2]);
+    }
+    let time = format!("clip(({clock}-({from:.9}))/{:.9},0,1)", to - from);
+    let cubic = |v: &str, p: f64, q: f64| format!("((({:.12}*{v}+{:.12})*{v}+{:.12})*{v})",
+        1.0 + 3.0 * (p - q), 3.0 * (q - 2.0 * p), 3.0 * p);
+    let x = cubic("ld(0)", x1, x2);
+    let y = cubic("ld(9)", y1, y2);
+    // FFmpeg root() searches with ld(0) and restores it before returning.
+    format!("(st(9,root({x}-{time},1));{a:.8}+({:.8})*{y})", b - a)
+}
+
 fn raw_motion(clip: &Clip, at: &str, channel: &str, base: f64, value: fn(&Key) -> Option<f64>) -> String {
     let mut points = vec![(0.0, base, None)];
     for key in &clip.keys {
@@ -1632,7 +1663,7 @@ fn raw_motion(clip: &Clip, at: &str, channel: &str, base: f64, value: fn(&Key) -
         if next > time {
             let expression = handles.map_or_else(
                 || masks::segment(clip.interpolation.as_deref(), at, time, next, pos, to),
-                |handles| masks::bezier_segment(at, time, next, pos, to, *handles),
+                |handles| transform_curve_segment(at, time, next, pos, to, *handles),
             );
             segments.push((next, expression));
         }
@@ -2995,6 +3026,11 @@ impl Graph {
                 let wipe = legacy_cut.and_then(|cut| wipe_axis(&cut.kind).map(|axis| (cut, axis)));
                 if crop > 0.0 || animated_opacity || wipe.is_some() {
                     let opacity = transform.value("T", "opacity");
+                    // A curve uses time only. Cache its root per frame (and per GEQ worker),
+                    // rather than solving it for every pixel on low-end CPUs.
+                    let opacity = if opacity.contains("root(") {
+                        format!("(if(eq(ld(7),N+1),ld(8),(st(7,N+1);st(8,{opacity}))))")
+                    } else { opacity };
                     let mut mask = format!("alpha(X,Y)*({opacity})/100");
                     if crop > 0.0 {
                         let edge = 1.0 - crop;

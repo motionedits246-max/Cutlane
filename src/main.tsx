@@ -1143,6 +1143,7 @@ function Inspector({
       </nav>
       <div className="clip-title" title={clip.label}>
         <strong>{clip.label}</strong>
+        {openKeyframeGraph && <IconButton label="Open keyframe graph" onClick={openKeyframeGraph}><Activity size={14} /></IconButton>}
         {locked ? <span className="clip-locked-pill">Locked</span> : null}
       </div>
       <div className="inspector-scroll">
@@ -10714,6 +10715,7 @@ function App() {
               <Sparkles size={15} /> Add / toggle keyframe
             </button>
             <button
+              disabled={menuLocked || !!menuItem.compound || styleKind(menuItem) === "effect"}
               onClick={() => contextAction(() => {
                 setClipSelection(menuItem.id);
                 setDialog("keyframe-graph");
@@ -10902,7 +10904,7 @@ function App() {
         >
           <section
             ref={modal}
-            className={dialog === "transcript-assembly" ? "modal transcript-assembly-modal" : "modal"}
+            className={dialog === "transcript-assembly" ? "modal transcript-assembly-modal" : dialog === "keyframe-graph" ? "modal keyframe-graph-modal" : "modal"}
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
