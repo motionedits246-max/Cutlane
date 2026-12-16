@@ -1290,6 +1290,19 @@ fn probe_paths(app: &AppHandle, paths: Vec<PathBuf>) -> Result<Vec<Asset>> {
 }
 
 #[tauri::command]
+pub async fn import_studio_paths(app: AppHandle, remaining: usize, paths: Option<Vec<PathBuf>>) -> Result<Vec<Asset>> {
+    if !(1..=2).contains(&remaining) { return Err("No Preset Studio source slots are available.".into()); }
+    worker(move || {
+        let paths = paths.unwrap_or_else(|| FileDialog::new().add_filter("Media", MEDIA_EXTENSIONS)
+            .pick_files().unwrap_or_default());
+        if paths.len() > remaining || paths.iter().any(|path| !path.is_file()) {
+            return Err("Choose individual files for the available Preset Studio source slots.".into());
+        }
+        probe_entries_parallel(&app, paths.into_iter().map(|path| (path, None)).collect(), None)
+    }).await
+}
+
+#[tauri::command]
 pub async fn import_media_with_progress(app: AppHandle, job_id: String) -> Result<Vec<Asset>> {
     worker(move || {
         let paths = FileDialog::new()
@@ -2040,6 +2053,42 @@ struct StudioPresetReveal {
     rise_start: f64,
     rise_end: f64,
     reveal_end: f64,
+}
+
+#[tauri::command]
+pub async fn save_studio_assets_xml(text: String) -> Result<Option<PathBuf>> {
+    const MAX_XML_BYTES: usize = 32 * 1024 * 1024 + 4096;
+    if text.len() > MAX_XML_BYTES
+        || !text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<cutlane-assets version=\"1\">\n")
+        || !text.ends_with("</cutlane-assets>\n")
+        || text.contains("<!")
+    {
+        return Err("Unsupported Cutlane Assets XML.".into());
+    }
+    worker(move || {
+        let Some(output) = FileDialog::new()
+            .set_title("Export Cutlane Assets XML")
+            .add_filter("Cutlane Assets XML", &["xml"])
+            .set_file_name("Cutlane.cutlane-assets.xml").save_file()
+        else { return Ok(None); };
+        let output = match output.extension().and_then(|ext| ext.to_str()) {
+            Some(ext) if ext.eq_ignore_ascii_case("xml") => output,
+            None => {
+                let with_extension = output.with_extension("xml");
+                if with_extension.exists() {
+                    return Err("That XML exists. Select it by full name to replace it.".into());
+                }
+                with_extension
+            }
+            _ => return Err("Choose a filename ending in .xml.".into()),
+        };
+        let parent = output.parent().ok_or("Invalid XML destination.")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
+        temp.write_all(text.as_bytes()).map_err(str_error)?;
+        temp.as_file().sync_all().map_err(str_error)?;
+        temp.persist(&output).map_err(str_error)?;
+        Ok(Some(output))
+    }).await
 }
 
 #[tauri::command]

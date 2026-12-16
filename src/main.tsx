@@ -2,6 +2,9 @@ import { applyStudioTransition, type StudioTransition } from "./preset-studio/tr
 import { makeStudioMotionKeys, type StudioMotion } from "./preset-studio/clip-motion-draft";
 import { placeStudioClip } from "./preset-studio/apply";
 import { PresetStudio } from "./preset-studio/studio";
+import { decodeStudioAssetXml, encodeStudioAssetXml, MAX_STUDIO_ASSET_BYTES, MAX_STUDIO_ASSET_XML_BYTES } from "./preset-studio/studio-asset-xml";
+import { MAX_STUDIO_SOURCES, studioSources } from "./preset-studio/editor-session";
+import "./preset-studio/editor.css";
 import { SocialJobs, SocialPublish } from "./social-publish";
 import { CameraLogTools } from "./camera-log-tools";
 import { compatibilityPreview, mayNeedPreviewCopy } from "./preview-compatibility";
@@ -1813,12 +1816,31 @@ function Inspector({
 }
 
 function App() {
-  const [history, setHistory] = useState<HistoryState>(() => ({
+  type EditorSession = {
+    history: HistoryState; path: string | null; saved?: Project; revision?: string; draftId: string;
+    home: boolean; mode: "Edit" | "Color" | "Audio" | "Photo"; address: TimelineAddress;
+    tabs: TimelineAddress[]; selection: string[]; time: number; aiOpen: boolean;
+    recover: HistoryState | null;
+  };
+  const studioParent = useRef<EditorSession | undefined>(undefined);
+  const studioDraft = useRef<EditorSession | undefined>(undefined);
+  const studioXmlInput = useRef<HTMLInputElement>(null);
+  const [studioEditor, setStudioEditor] = useState(false);
+  const [history, setRawHistory] = useState<HistoryState>(() => ({
     past: [],
     current: emptyProject(),
     future: [],
   }));
+  // All ordinary edits share this limit, including alternate library import routes.
+  const setHistory = useCallback((update: React.SetStateAction<HistoryState>) => {
+    const restricted = !!studioParent.current;
+    setRawHistory((old) => {
+      const next = typeof update === "function" ? update(old) : update;
+      return restricted && studioSources(next.current.assets).length > MAX_STUDIO_SOURCES ? old : next;
+    });
+  }, []);
   const rootProject = history.current;
+  const studioSourceMedia = useMemo(() => studioSources(rootProject.assets), [rootProject.assets]);
   const [home, setHome] = useState(true);
   const [studio, setStudio] = useState(false);
   const [studioCut, setStudioCut] = useState<{ project: Project; a: Clip; b: Clip; epoch: number; address: string }>();
@@ -2570,6 +2592,10 @@ function App() {
   const latestDrop = useRef<(paths: string[]) => void>(() => {});
   latestDrop.current = (paths) => {
     if (mode === "Photo" && !home) return;
+    if (studioParent.current) {
+      void importStudioPaths(paths);
+      return;
+    }
     const jobId = uid();
     activeImportJob.current = jobId;
     setImportProgress({ jobId, current: 0, total: 0, percent: 0, file: "" });
@@ -3447,7 +3473,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (
-      home ||
+      home || (studioEditor && !io.desktop) ||
       suppressBackupHistory.current === history ||
       (!history.past.length &&
         !history.future.length &&
@@ -3481,7 +3507,7 @@ function App() {
       window.clearTimeout(timer);
       if (backupTimer.current === timer) backupTimer.current = undefined;
     };
-  }, [history, backupDelay, home]);
+  }, [history, backupDelay, home, studioEditor]);
 
   useEffect(() => {
     function failed(event: PromiseRejectionEvent) {
@@ -3576,6 +3602,7 @@ function App() {
     });
   }
   function newProject() {
+    if (studioParent.current) { setNotice("Leave Preset Studio before starting a new project."); return; }
     pendingNewPhotoTransfer.current = null;
     setFileMenu(false);
     setDialog("new-project");
@@ -3611,7 +3638,63 @@ function App() {
       setRecover(snapshot);
     });
   }
+  function captureStudioSession(): EditorSession {
+    return { history, path: projectPath, saved, revision: projectRevision, draftId: activeDraftId.current,
+      home, mode, address, tabs: workspaceTabs, selection, time: position.current, aiOpen: aiStudioOpen, recover };
+  }
+
+  function restoreStudioSession(session: EditorSession) {
+    load(session.history.current, session.path, !!session.saved, undefined, session.revision, session.draftId, undefined, true);
+    setRawHistory(session.history);
+    setSaved(session.saved);
+    setHome(session.home);
+    setMode(session.mode);
+    setAddress(session.address);
+    setWorkspaceTabs(session.tabs);
+    setSelection(session.selection);
+    setAiStudioOpen(session.aiOpen);
+    setRecover(session.recover);
+    position.current = session.time;
+    setTime(session.time);
+  }
+
   function openPresetStudio() {
+    if (studioParent.current) { openPresetStarters(); return; }
+    if (busy || activeJob || queuedRunning || activeImportJob.current) {
+      setNotice("Wait for the current operation before opening Preset Studio.");
+      return;
+    }
+    studioParent.current = captureStudioSession();
+    setStudioEditor(true);
+    if (studioDraft.current) restoreStudioSession(studioDraft.current);
+    else {
+      const scratch = { ...emptyProject(), name: "Preset Studio", width: project.width, height: project.height, fps: project.fps };
+      load(scratch, null, false, undefined, undefined, undefined, undefined, true);
+      setAiStudioOpen(false);
+    }
+    setTab("Media");
+    setPanel("Video");
+    setQuery("");
+    setContext(undefined);
+    setNotice("Import up to two source files, then drag them to the timeline.");
+  }
+
+  function leavePresetEditor() {
+    const original = studioParent.current;
+    if (!original || busy || activeJob || queuedRunning || activeImportJob.current) {
+      setNotice("Wait for the current operation before leaving Preset Studio.");
+      return;
+    }
+    studioDraft.current = captureStudioSession();
+    studioParent.current = undefined;
+    setStudio(false);
+    setStudioEditor(false);
+    restoreStudioSession(original);
+    setContext(undefined);
+    setNotice("Preset Studio draft is kept for this session.");
+  }
+
+  function openPresetStarters() {
     setPlaying(false);
     const lane = clip && project.tracks.find((t) => t.id === clip.trackId);
     const input = clip && project.assets.find((a) => a.id === clip.assetId);
@@ -3660,6 +3743,9 @@ function App() {
   }
 
   function applyStudioEffect(asset: Asset) {
+    if (studioParent.current && studioSourceMedia.length >= MAX_STUDIO_SOURCES) {
+      throw new Error("Remove a source to add this rendered starter in Studio, or apply it from the main editor.");
+    }
     const at = home ? 0 : position.current;
     const addedAt = Date.now();
     commit((p) => placeStudioClip(p, asset, at, addedAt));
@@ -3672,6 +3758,9 @@ function App() {
   }
 
   async function applyStudioTitle(fields: Partial<Clip>, image?: File) {
+    if (image && studioParent.current && studioSourceMedia.length >= MAX_STUDIO_SOURCES) {
+      throw new Error("Remove a source before importing a separate fill image.");
+    }
     const at = roundTime(Math.max(0, home ? 0 : position.current), project.fps);
     const epoch = projectEpoch.current;
     let asset: Asset | undefined;
@@ -3705,6 +3794,7 @@ function App() {
     }, tool === "Photo" ? "photo" : "video", "forward");
   }
   function openImageInPhotoStudio(asset: Asset) {
+    if (studioParent.current) { setNotice("Leave Preset Studio to open Photo Studio."); return; }
     const url = io.mediaUrl(asset.path) ?? asset.path;
     setPhotoLaunch({ image: { url, name: asset.name } });
     runTransition(() => {
@@ -4086,6 +4176,7 @@ function App() {
   }
 
   function returnHome() {
+    if (studioParent.current) { leavePresetEditor(); return; }
     transitionPreviewEnd.current = null;
     audioPreviewHub.pause();
     sourcePlaybackRef.current?.pause();
@@ -4133,7 +4224,12 @@ function App() {
     revision?: string,
     draftSlotId?: string,
     photoTransfer?: File,
+    switchStudio = false,
   ) {
+    if (studioParent.current && !switchStudio) {
+      setNotice("Leave Preset Studio before opening another project.");
+      return;
+    }
     if (backupTimer.current !== undefined) {
       window.clearTimeout(backupTimer.current);
       backupTimer.current = undefined;
@@ -4374,6 +4470,7 @@ function App() {
     setRecent((items) => storeRecent(items.filter((item) => item.path !== path)));
   }
   function open(path?: string, photoTransfer?: File) {
+    if (studioParent.current) { setNotice("Leave Preset Studio before opening another project."); return; }
     if (!io.desktop) {
       setNotice(
         "Open this editor in the Cutlane desktop app to load a project.",
@@ -4439,6 +4536,11 @@ function App() {
   }
   function addAssets(assets: Asset[], importedBins?: MediaBin[], defaultBinId?: string) {
     if (!assets.length && !importedBins?.length) return;
+    if (studioParent.current && studioSourceMedia.length + studioSources(assets).length > MAX_STUDIO_SOURCES) {
+      for (const asset of assets) if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
+      setNotice("Preset Studio holds at most two source files. Remove a source before importing more.");
+      return;
+    }
     const addedAt = Date.now();
     const activeBinId =
       defaultBinId ??
@@ -4462,6 +4564,21 @@ function App() {
     }));
     if (imported.length) setMediaSelected(imported[0].id);
     setTab("Media");
+  }
+
+  function removeUnusedStudioAsset(id: string) {
+    if (!studioParent.current || busy) return;
+    const mentions = (value: unknown): boolean => value === id || (!!value && typeof value === "object"
+      && Object.values(value).some(mentions));
+    if (mentions(rootProject.clips) || mentions(rootProject.sequences) || rootProject.brandKit?.logo === id ||
+        rootProject.assets.some((asset) => asset.originalAssetId === id || asset.reversedFrom?.assetId === id)) {
+      setNotice("Remove the timeline clips or derived media using this file first.");
+      return;
+    }
+    commitRoot((root) => ({ ...root, assets: root.assets.filter((asset) => asset.id !== id) }));
+    setMediaSelected(null);
+    setSource(undefined); setViewerMode("program");
+    setNotice("Removed from Studio Media. Undo restores it; the original file was not deleted.");
   }
 
   function organizeAsset(id: string, delta: Partial<AssetOrganization>) {
@@ -4491,7 +4608,28 @@ function App() {
     if (!next.bins?.some((bin) => bin.id === libraryFilter.bin)) setLibraryFilter((filter) => ({ ...filter, bin: "" }));
   }
 
+  async function importStudioPaths(paths?: string[]) {
+    if (busy) return;
+    const remaining = MAX_STUDIO_SOURCES - studioSourceMedia.length;
+    if (remaining <= 0 || (paths && paths.length > remaining)) {
+      setNotice("Choose no more than the available source slots.");
+      return;
+    }
+    await withBusy("Importing Studio media", async () => {
+      const epoch = projectEpoch.current;
+      const assets = await io.importStudioPaths(remaining, paths);
+      if (epoch === projectEpoch.current) addAssets(assets);
+    });
+  }
+
   function importMedia() {
+    if (studioParent.current) {
+      if (studioSourceMedia.length >= MAX_STUDIO_SOURCES) {
+        setNotice("Remove a source before importing another file.");
+        return;
+      }
+      if (io.desktop) { void importStudioPaths(); return; }
+    }
     if (!io.desktop) {
       fileInput.current?.click();
       return;
@@ -4511,6 +4649,7 @@ function App() {
     });
   }
   function importFolder() {
+    if (studioParent.current) { setNotice("Preset Studio imports individual files, not folders."); return; }
     if (!io.desktop) {
       folderInput.current?.click();
       return;
@@ -4646,8 +4785,79 @@ function App() {
   async function browserImport(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
+    if (studioParent.current && studioSourceMedia.length + files.length > MAX_STUDIO_SOURCES) {
+      setNotice("Choose no more than the available source slots.");
+      return;
+    }
+    const epoch = projectEpoch.current;
     const imported = await probeBrowserFiles(files);
-    addAssets(imported);
+    if (epoch === projectEpoch.current) addAssets(imported);
+    else for (const asset of imported) URL.revokeObjectURL(asset.path);
+  }
+
+  async function importStudioXml(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || busy || !studioParent.current) return;
+    await withBusy("Importing Cutlane Assets XML", async () => {
+      if (file.size > MAX_STUDIO_ASSET_XML_BYTES) throw new Error("This Cutlane Assets XML file is too large.");
+      const items = decodeStudioAssetXml(await file.text());
+      if (items.length + studioSourceMedia.length > MAX_STUDIO_SOURCES) throw new Error("Not enough source slots. Remove media or import into an empty Studio.");
+      const prepared: Asset[] = [];
+      try {
+        // Stage everything before changing the timeline or the Media panel.
+        for (const item of items) prepared.push(await prepareGeneratedAsset(item));
+      } catch (error) {
+        for (const asset of prepared) {
+          if (!io.desktop) URL.revokeObjectURL(asset.path);
+        }
+        throw error;
+      }
+      addAssets(prepared);
+      setNotice(`Imported ${prepared.length} source file(s) into Media. Drag them onto the timeline to begin.`);
+    });
+  }
+
+  async function exportStudioXml() {
+    if (busy || !studioParent.current || !studioSourceMedia.length) return;
+    await withBusy("Exporting Cutlane Assets XML", async () => {
+      const files: File[] = [];
+      let remaining = MAX_STUDIO_ASSET_BYTES;
+      for (const asset of studioSourceMedia) {
+        if (asset.kind === "audio" || /^https?:\/\//i.test(asset.path)) {
+          throw new Error("Cutlane Assets XML supports local images and videos only.");
+        }
+        const url = io.mediaUrl(asset.path);
+        if (!url) throw new Error(`Media is offline: ${asset.name}`);
+        if ((asset.bytes ?? 0) > remaining) throw new Error("These source files are too large to share as one XML.");
+        const response = await fetch(url);
+        if (!response.ok || !response.body) throw new Error(`Could not read ${asset.name}.`);
+        const reader = response.body.getReader();
+        const parts: ArrayBuffer[] = [];
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            remaining -= value.byteLength;
+            if (remaining < 0) { await reader.cancel(); throw new Error("These source files are too large to share as one XML."); }
+            parts.push(new Uint8Array(value).buffer);
+          }
+        } finally { reader.releaseLock(); }
+        files.push(new File(parts, asset.name, { type: response.headers.get("content-type")?.split(";")[0] ?? "" }));
+      }
+      const xml = await encodeStudioAssetXml(files);
+      if (io.desktop) {
+        if (!(await io.saveStudioAssetsXml(xml))) return;
+      } else {
+        const url = URL.createObjectURL(new Blob([xml], { type: "application/xml" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "Cutlane.cutlane-assets.xml";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      setNotice("Assets XML exported with the actual media. It does not contain timeline edits.");
+    });
   }
 
   async function browserFolderImport(event: ChangeEvent<HTMLInputElement>) {
@@ -8479,7 +8689,7 @@ function App() {
 
   return (
     <main
-      className={`app ${isLaunching ? "is-launching" : ""} ${home ? "home-mode" : ""} ${mode === "Color" ? "grading-mode" : ""} ${mode === "Photo" && !home ? "photo-mode" : ""} ${!home && mode !== "Photo" ? "has-ai-sidebar" : ""} ${timelineMaximized ? "timeline-maximized" : ""} ${timelineCollapsed ? "timeline-collapsed" : ""} ${timelineFloated ? "timeline-floated" : ""}`}
+      className={`app ${studioEditor ? "studio-editor-mode" : ""} ${isLaunching ? "is-launching" : ""} ${home ? "home-mode" : ""} ${mode === "Color" ? "grading-mode" : ""} ${mode === "Photo" && !home ? "photo-mode" : ""} ${!home && mode !== "Photo" ? "has-ai-sidebar" : ""} ${timelineMaximized ? "timeline-maximized" : ""} ${timelineCollapsed ? "timeline-collapsed" : ""} ${timelineFloated ? "timeline-floated" : ""}`}
       onContextMenu={(event) => event.preventDefault()}
       style={
         { "--timeline-height": `${timelineHeight}vh` } as React.CSSProperties
@@ -8503,6 +8713,8 @@ function App() {
         className="hidden"
         onChange={(event) => void browserFolderImport(event)}
       />
+      <input type="file" ref={studioXmlInput} accept=".xml,application/xml,text/xml" className="hidden"
+        aria-label="Choose Cutlane Assets XML" onChange={(event) => void importStudioXml(event.currentTarget)} />
       <input type="file" ref={captionInput} accept=".srt,.vtt,text/vtt" className="hidden" onChange={(event) => void importCaptionFile(event)} />
       {studio ? (
         <PresetStudio close={() => setStudio(false)} desktop={io.desktop}
@@ -8576,10 +8788,10 @@ function App() {
           <header className="project-bar" data-tauri-drag-region>
             <div className="project-left" ref={fileMenuRef}>
               <IconButton
-                label="Back to home page"
+                label={studioEditor ? "Back from Preset Studio" : "Back to home page"}
                 onClick={returnHome}
               >
-                <House />
+                {studioEditor ? <ArrowLeft /> : <House />}
               </IconButton>
               <button
                 className="brand menu-pill"
@@ -8594,8 +8806,12 @@ function App() {
               {fileMenu && (
                 <div className="menu file-menu">
                   <button onClick={() => { setFileMenu(false); openPresetStudio(); }}>
-                    <Film /> Preset Studio
+                    <Film /> {studioEditor ? "Preset starters" : "Preset Studio"}
                   </button>
+                  {studioEditor && <button onClick={leavePresetEditor}><ArrowLeft /> Return to project</button>}
+                  {!studioEditor && <button onClick={() => { setFileMenu(false); openPresetStarters(); }}>
+                    <Sparkles /> Apply preset starter to this project
+                  </button>}
                   <button onClick={newProject} title={`New project (${shortcuts.newProject})`}>
                     <SquarePlus /> New project
                   </button>
@@ -8625,7 +8841,7 @@ function App() {
                   </button>
                   {io.desktop && <>
                     <button disabled={!!busy} onClick={() => { setFileMenu(false); save(true, true); }}><Copy /> Save a project copy</button>
-                    <button disabled={!!busy} onClick={() => { setFileMenu(false); importFolder(); }}><FolderOpen /> Import media folder</button>
+                    {!studioEditor && <button disabled={!!busy} onClick={() => { setFileMenu(false); importFolder(); }}><FolderOpen /> Import media folder</button>}
                     <button disabled={!!busy} onClick={() => { setFileMenu(false); collectProject(); }}><Copy /> Collect project with media</button>
                   </>}
                   <button onClick={() => { setFileMenu(false); setNotice(""); setDialog("captions"); }}><Type /> Caption files</button>
@@ -8664,9 +8880,9 @@ function App() {
               <button
                 className="project-name"
                 onClick={() => setDialog("settings")}
-                title="Project details & settings"
+                title={studioEditor ? "Preset Studio settings" : "Project details & settings"}
               >
-                {project.name}
+                {studioEditor ? "Preset Studio" : project.name}
               </button>
             </div>
             <div className="project-drag-spacer" data-tauri-drag-region />
@@ -8751,6 +8967,14 @@ function App() {
                     </span>
                     {renderPaneControls("library")}
                   </div>
+              {studioEditor && mode === "Edit" && <div className="studio-editor-assets" aria-label="Studio media exchange">
+                <div><strong>Source media</strong><span>{studioSourceMedia.length} / {MAX_STUDIO_SOURCES}</span></div>
+                <p>Drag media onto the timeline to edit.</p>
+                <div>
+                  <button className="subtle" disabled={!!busy || studioSourceMedia.length >= MAX_STUDIO_SOURCES} onClick={() => studioXmlInput.current?.click()}>Import assets XML</button>
+                  <button className="subtle" disabled={!!busy || !studioSourceMedia.length} onClick={() => void exportStudioXml()}>Export assets XML</button>
+                </div>
+              </div>}
               {pluginPanel?.panel.slot === "library" ? renderPlugin("library") : mode === "Color" ? (
                 <ColorClipsPanel
                   project={project}
@@ -8877,14 +9101,14 @@ function App() {
                         >
                           <Plus size={14} /> Import
                         </button>
-                        <button
+                        {!studioEditor && <button
                           className="subtle"
                           title={t("Import folder with subfolders")}
                           onClick={importFolder}
                           disabled={!!busy || !!importProgress}
                         >
                           <FolderPlus size={14} />
-                        </button>
+                        </button>}
                       </>
                     ) : null}
                   </div>
@@ -9148,6 +9372,8 @@ function App() {
                             <span>{mediaMetadata(selectedAsset, project.fps)}</span>
                             <AssetOrganizationControls asset={selectedAsset} bins={bins}
                               update={(delta) => organizeAsset(selectedAsset.id, delta)} />
+                            {studioEditor && <button className="subtle" disabled={!!busy}
+                              onClick={() => removeUnusedStudioAsset(selectedAsset.id)}>Remove from Studio Media</button>}
                             {io.desktop && selectedAsset.kind === "video" && !selectedAsset.alphaVideo &&
                               <button className="subtle" disabled={!!busy || !!proxyBuilding} onClick={optimizeMedia}
                                 title="Create a full-resolution H.264 editing copy. Exports use the original.">

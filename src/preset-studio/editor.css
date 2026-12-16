@@ -1,0 +1,6 @@
+.studio-editor-mode .project-name { color: var(--accent, #72dbe7); }
+.studio-editor-assets { margin: 8px 8px 2px; border: 1px solid var(--border, #303742); border-radius: 7px; padding: 8px; }
+.studio-editor-assets > div { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; align-items: center; }
+.studio-editor-assets span, .studio-editor-assets p { color: var(--muted, #aab5c5); }
+.studio-editor-assets p { margin: 4px 0 6px; font-size: 11px; }
+.studio-editor-assets button { min-height: 25px; padding: 3px 6px; font-size: 11px; }

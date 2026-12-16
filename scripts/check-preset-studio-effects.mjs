@@ -188,3 +188,6 @@ test("Studio finishing controls stay bounded and paint complete multilingual row
   assert.ok(strokes.every(row => row[4] > 0));
   assert.deepEqual(stops.filter(([at]) => at === .4), [[.4, "#00ff00"], [.4, "#00ff00"]]);
 });
+
+// Also run the asset XML checks on the existing Preset Studio CI step.
+await import("./check-studio-asset-xml.mjs");

@@ -62,6 +62,7 @@ export async function saveGeneratedMedia(file: File): Promise<Asset> {
   });
   return { ...asset, name: file.name };
 }
+export const saveStudioAssetsXml = (text: string) => invoke<string | null>("save_studio_assets_xml", { text });
 export const saveAiBridgeScript = () => invoke<string | null>("save_ai_bridge_script");
 export const saveRepairPlate = (png: ArrayBuffer) => invoke<Asset>("save_repair_plate", png);
 export type WhisperStatus = { ready: boolean; modelBytes: number; downloadBytes: number };
@@ -316,6 +317,9 @@ export type SavedDraftSummary = {
   duration: number;
   cover?: string;
 };
+
+export const importStudioPaths = (remaining: number, paths?: string[]) =>
+  invoke<Asset[]>("import_studio_paths", { remaining, paths: paths ?? null });
 
 export const localMediaWithProgress = (jobId: string) =>
   invoke<Asset[]>("import_media_with_progress", { jobId });
