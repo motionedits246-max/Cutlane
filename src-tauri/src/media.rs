@@ -2547,6 +2547,9 @@ impl Graph {
                 if needs_title_frames(project, clip, title_frames.contains_key(&i)) {
                     let (first, end) = frame_window(from, to, fps, range);
                     if end <= first { continue; }
+                    // Enable the staged interval on frame centers, not on rounded clip seconds:
+                    // rounding 2/30 to .066667 makes the actual frame 2 fail the old time test.
+                    let enable = format!("gte(t*{fps},{first}-0.5)*lt(t*{fps},{end}-0.5)");
                     let frames = title_frames.get(&i).ok_or("Text animation frames are missing from this export.")?;
                     if frames.first != first { return Err("Text animation timing changed during export.".into()); }
                     let input = inputs.len();
