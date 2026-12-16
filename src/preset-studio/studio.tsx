@@ -30,7 +30,9 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
 }) {
   const [recipe, setRecipe] = useState(initialEffect);
   const [stills, setStills] = useState<Partial<Record<"A" | "B", Still>>>({});
-  const [subject, setSubject] = useState<HTMLImageElement>();
+  const [subjectResult, setSubject] = useState<{ source: HTMLImageElement; image: HTMLImageElement }>();
+  const currentB = useRef<HTMLImageElement | undefined>(undefined);
+  const subject = subjectResult?.source === stills.B?.image ? subjectResult?.image : undefined;
   const [cutoutJob, setCutoutJob] = useState<string>();
   const cutoutId = useRef<string | undefined>(undefined);
   const hasPreview = !!stills.A && !!stills.B && (!recipe.reveal || !!subject);
@@ -85,7 +87,7 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
       const image = await imageFrom(url);
       if (stamp === version.current[slot]) {
         setStills((old) => ({ ...old, [slot]: { name: file.name, image } }));
-        if (slot === "B") setSubject(undefined);
+        if (slot === "B") { currentB.current = image; setSubject(undefined); }
         setStatus(`Loaded image ${slot}.`);
       }
     } catch (error) { if (stamp === version.current[slot]) setStatus(message(error)); }
@@ -98,13 +100,15 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
       const [a, b, matte] = await Promise.all([demo("A"), demo("B"), imageFrom("data:image/svg+xml;charset=utf-8," + encodeURIComponent(source))]);
       if (va === version.current.A && vb === version.current.B) {
         setStills({ A: { name: "Sample A", image: a }, B: { name: "Sample B", image: b } });
-        setSubject(matte);
+        currentB.current = b;
+        setSubject({ source: b, image: matte });
         setStatus("Sample images loaded. Scrub to preview the effect.");
       }
     } catch (error) { setStatus(message(error)); }
   }
   async function prepareSubject() {
     if (!stills.B || !desktop || pending.current) return;
+    const source = stills.B.image;
     const controller = new AbortController();
     const id = crypto.randomUUID();
     pending.current = controller;
@@ -114,10 +118,12 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
     setPlaying(false);
     setStatus("Removing the background from image B locally. First use may download the model.");
     try {
-      const image = await extractSubject(stills.B.image, id, controller.signal);
-      if (!controller.signal.aborted) {
-        setSubject(image);
+      const image = await extractSubject(source, id, controller.signal);
+      if (!controller.signal.aborted && currentB.current === source) {
+        setSubject({ source, image });
         setStatus("Subject ready. Scrub to preview the reveal.");
+      } else if (!controller.signal.aborted) {
+        setStatus("Image B changed. Remove its background to prepare the new subject.");
       }
     } catch (error) { setStatus(controller.signal.aborted ? "Cutout canceled." : message(error)); }
     finally { cutoutId.current = undefined; setCutoutJob(undefined); pending.current = null; setWorking(false); }
