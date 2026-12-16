@@ -1,4 +1,4 @@
-import type { Clip, Key, KeyChannel } from "../model";
+import type { Clip, Key } from "../model";
 import type { BezierHandles } from "../transform-curves";
 
 export type StudioMotion = {
@@ -26,7 +26,7 @@ export function motionSnapshot(recipe: StudioMotion): StudioMotion {
   return { version, phase, effect, seconds, amount, cycles, curve: [...curve] };
 }
 
-function targetChannel(effect: StudioMotion["effect"]): KeyChannel {
+function targetChannel(effect: StudioMotion["effect"]): "y" | "scale" | "opacity" {
   return effect === "slide-up" ? "y" : effect === "zoom" ? "scale" : "opacity";
 }
 

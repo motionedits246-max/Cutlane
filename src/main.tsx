@@ -1,3 +1,4 @@
+import { makeStudioMotionKeys, type StudioMotion } from "./preset-studio/clip-motion-draft";
 import { placeStudioClip } from "./preset-studio/apply";
 import { PresetStudio } from "./preset-studio/studio";
 import { SocialJobs, SocialPublish } from "./social-publish";
@@ -1819,6 +1820,7 @@ function App() {
   const rootProject = history.current;
   const [home, setHome] = useState(true);
   const [studio, setStudio] = useState(false);
+  const [studioMotion, setStudioMotion] = useState<{ project: Project; clip: Clip; epoch: number; address: string }>();
   const [language, setLanguage] = useState(readInterfaceLanguage);
   const [languagePack, setLanguagePack] = useState(readLanguagePack);
   const chooseLanguage = (next: InterfaceLanguage) => { setInterfaceLanguage(next); setLanguage(next); };
@@ -3609,7 +3611,30 @@ function App() {
   }
   function openPresetStudio() {
     setPlaying(false);
+    const lane = clip && project.tracks.find((t) => t.id === clip.trackId);
+    const input = clip && project.assets.find((a) => a.id === clip.assetId);
+    const target = !home && selectedIds.size === 1 && clip && input && input.kind !== "audio" && input.path && !missingMedia.has(input.path)
+      && lane?.kind === "video" && !lane.locked && !lane.hidden && !clip.compound && !clip.layoutCell &&
+      !clip.motionParent && !clip.transformExpressions && !clip.retimeCurve && !clip.motions?.length && !clip.effects.includes("track-matte");
+    setStudioMotion(target ? { project, clip, epoch: projectEpoch.current, address: timelineKey(activeAddress) } : undefined);
     setStudio(true);
+  }
+
+  function applyStudioMotion(recipe: StudioMotion) {
+    const target = studioMotion;
+    if (!target || target.epoch !== projectEpoch.current || target.address !== timelineKey(activeAddress) ||
+        selectedIds.size !== 1 || selected !== target.clip.id || project.clips.find((c) => c.id === target.clip.id) !== target.clip) {
+      throw new Error("The selected clip changed. Reopen Preset Studio with the correct clip selected.");
+    }
+    const keys = makeStudioMotionKeys(target.clip, recipe);
+    commit((p) => {
+      const current = p.clips.find((item) => item.id === target.clip.id);
+      const lane = current && p.tracks.find((t) => t.id === current.trackId);
+      if (current !== target.clip || !lane || lane.locked || lane.hidden) return p;
+      return { ...p, clips: p.clips.map((item) => item === current ? { ...item, keys } : item) };
+    });
+    setStudio(false);
+    setNotice("Applied editable motion keyframes. Clip timing and audio are unchanged.");
   }
 
   function applyStudioEffect(asset: Asset) {
@@ -8459,7 +8484,8 @@ function App() {
       <input type="file" ref={captionInput} accept=".srt,.vtt,text/vtt" className="hidden" onChange={(event) => void importCaptionFile(event)} />
       {studio ? (
         <PresetStudio close={() => setStudio(false)} desktop={io.desktop}
-          width={project.width} height={project.height} apply={applyStudioEffect} applyTitle={applyStudioTitle} />
+          width={project.width} height={project.height} apply={applyStudioEffect} applyTitle={applyStudioTitle}
+          motionTarget={studioMotion} applyMotion={applyStudioMotion} />
       ) : home ? (
         <Dashboard
           recent={recent}

@@ -4,6 +4,8 @@ import { ArrowLeft, Blend, Film, ImagePlus, Save } from "lucide-react";
 import { WindowCaptionControls } from "../window-chrome";
 import type { Asset, Clip } from "../model";
 import { TextStudio } from "./text-studio";
+import { MotionStudio, type MotionTarget } from "./motion-studio";
+import type { StudioMotion } from "./clip-motion-draft";
 import { effectRate, initialEffect, outputSize, snapshot, studioVaultKey, type Effect } from "./effect";
 import { extractSubject, imageFrom, paintEffect, renderEffect } from "./render-effect";
 import { defaultReveal } from "./reveal";
@@ -28,17 +30,24 @@ function savedEffects(): Effect[] {
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 type StudioProps = { close: () => void; desktop: boolean; width: number; height: number; apply: (asset: Asset) => void };
-export function PresetStudio(props: StudioProps & { applyTitle: (fields: Partial<Clip>, image?: File) => Promise<void> }) {
-  const [mode, setMode] = useState<"effects" | "text">("effects");
+export function PresetStudio(props: StudioProps & {
+  applyTitle: (fields: Partial<Clip>, image?: File) => Promise<void>;
+  motionTarget?: MotionTarget;
+  applyMotion: (recipe: StudioMotion) => void;
+}) {
+  const [mode, setMode] = useState<"effects" | "text" | "motion">("effects");
   const [visitedText, setVisitedText] = useState(false);
+  const showText = () => { setVisitedText(true); setMode("text"); };
   return <>
-    <div hidden={mode !== "effects"}><EffectStudio {...props} text={() => { setVisitedText(true); setMode("text"); }} /></div>
+    <div hidden={mode !== "effects"}><EffectStudio {...props} text={showText} motion={() => setMode("motion")} /></div>
     {visitedText && <div hidden={mode !== "text"}><TextStudio width={props.width} height={props.height} close={props.close}
       effects={() => setMode("effects")} apply={props.applyTitle} /></div>}
+    {mode === "motion" && <MotionStudio close={props.close} effects={() => setMode("effects")} text={showText}
+      target={props.motionTarget} apply={props.applyMotion} />}
   </>;
 }
 
-function EffectStudio({ close, desktop, width, height, apply, text }: StudioProps & { text: () => void }) {
+function EffectStudio({ close, desktop, width, height, apply, text, motion }: StudioProps & { text: () => void; motion: () => void }) {
   const [recipe, setRecipe] = useState(initialEffect);
   const [stills, setStills] = useState<Partial<Record<"A" | "B", Still>>>({});
   const [subjectResult, setSubject] = useState<{ source: HTMLImageElement; image: HTMLImageElement }>();
@@ -211,7 +220,7 @@ function EffectStudio({ close, desktop, width, height, apply, text }: StudioProp
   return <main className="ps-studio" aria-label="Preset Studio">
     <header className="ps-header" data-tauri-drag-region>
       <button onClick={close} disabled={working || presetIo} aria-label="Leave Preset Studio"><ArrowLeft size={17} /></button>
-      <Blend size={19} /><strong>Preset Studio</strong><span className="ps-divider" /><span aria-current="page">Effects</span><button disabled={working || presetIo} onClick={text}>Text Animation</button>
+      <Blend size={19} /><strong>Preset Studio</strong><span className="ps-divider" /><span aria-current="page">Effects</span><button disabled={working || presetIo} onClick={text}>Text Animation</button><button disabled={working || presetIo} onClick={motion}>Clip Motion</button>
       <div className="ps-spacer" /><WindowCaptionControls onClose={working || presetIo ? undefined : close} />
     </header>
     <div className="ps-workspace">

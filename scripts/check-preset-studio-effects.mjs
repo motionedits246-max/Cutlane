@@ -110,3 +110,20 @@ test("Studio title stays editable, preserves Unicode and maps to bounded keyfram
   assert.throws(() => editableStudioTitle({ ...initialStudioText, font: "unsupported" }));
   assert.throws(() => editableStudioTitle({ ...initialStudioText, curve: [NaN, 0, 1, 1] }));
 });
+
+test("Studio Clip Motion adds editable keys without changing timing or other channels", async () => {
+  const { initialStudioMotion: recipe, makeStudioMotionKeys, motionSnapshot } = await import(await moduleUrl("clip-motion-draft"));
+  const clip = { length: 2, source: 3, rate: 1.5, volume: 67, y: 11, scale: 100, opacity: 100,
+    keys: [{ at: 0, x: 9, curves: { x: [.1, .2, .3, .4] } }, { at: 1, scale: 110 }] };
+  const old = JSON.stringify(clip);
+  const enter = makeStudioMotionKeys(clip, recipe);
+  assert.equal(JSON.stringify(clip), old);
+  assert.deepEqual(enter.map(k => [k.at,k.y,k.x]), [[0,25,9],[.65,11,undefined],[1,undefined,undefined]]);
+  assert.deepEqual(enter[0].curves.x, [.1,.2,.3,.4]);
+  const exit = makeStudioMotionKeys(clip, { ...recipe, phase: "exit", seconds: 9 });
+  assert.deepEqual([exit[0].at, exit[0].y, exit.at(-1).at, exit.at(-1).y], [0,11,2,-3]);
+  const loop = makeStudioMotionKeys(clip,{ ...recipe, effect: "fade", phase: "loop", cycles: 2 });
+  assert.deepEqual(loop.map(k => k.opacity), [100,86,100,86,100]);
+  assert.throws(() => makeStudioMotionKeys(clip, { ...recipe, effect: "zoom" }), /already has scale/);
+  assert(!JSON.stringify(motionSnapshot({ ...recipe, source: "private.mp4" })).includes("private.mp4"));
+});
