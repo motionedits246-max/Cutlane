@@ -2014,6 +2014,74 @@ pub async fn save_ai_bridge_script() -> Result<Option<PathBuf>> {
     }).await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StudioPresetFile {
+    format: String,
+    version: u8,
+    recipe: StudioPresetSettings,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StudioPresetSettings {
+    version: u8,
+    name: String,
+    frames: usize,
+    fit_a: String,
+    fit_b: String,
+    curve: String,
+    reveal: Option<StudioPresetReveal>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StudioPresetReveal {
+    rise_start: f64,
+    rise_end: f64,
+    reveal_end: f64,
+}
+
+#[tauri::command]
+pub async fn save_studio_effect_preset(text: String) -> Result<Option<PathBuf>> {
+    if text.len() > 32 * 1024 { return Err("The effect preset file is too large.".into()); }
+    let file: StudioPresetFile = serde_json::from_str(&text).map_err(|_| "Invalid Cutlane effect preset.")?;
+    let recipe = file.recipe;
+    if file.format != "cutlane.effect" || file.version != 1 || recipe.version != 1
+        || recipe.name.trim().is_empty() || recipe.name.chars().count() > 64 || !(30..=150).contains(&recipe.frames)
+        || !matches!(recipe.fit_a.as_str(), "contain" | "cover") || !matches!(recipe.fit_b.as_str(), "contain" | "cover")
+        || !matches!(recipe.curve.as_str(), "linear" | "smooth")
+        || recipe.reveal.is_some_and(|r| !(0.0 <= r.rise_start && r.rise_start < r.rise_end
+            && r.rise_end < r.reveal_end && r.reveal_end <= 1.0)) {
+        return Err("Unsupported Cutlane effect preset settings.".into());
+    }
+    let name = safe_name(&recipe.name);
+    worker(move || {
+        let Some(output) = FileDialog::new()
+            .set_title("Export Cutlane effect preset")
+            .add_filter("Cutlane effect preset", &["json"])
+            .set_file_name(format!("{name}.cutlane-effect.json")).save_file()
+        else { return Ok(None); };
+        let output = match output.extension().and_then(|e| e.to_str()) {
+            Some(e) if e.eq_ignore_ascii_case("json") => output,
+            None => {
+                let with_extension = output.with_extension("json");
+                if with_extension.exists() {
+                    return Err("That preset already exists. Select it by its full name to replace it.".into());
+                }
+                with_extension
+            }
+            _ => return Err("Choose a filename ending in .json.".into()),
+        };
+        let parent = output.parent().ok_or("Invalid preset destination.")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
+        temp.write_all(text.as_bytes()).map_err(str_error)?;
+        temp.as_file().sync_all().map_err(str_error)?;
+        temp.persist(&output).map_err(str_error)?;
+        Ok(Some(output))
+    }).await
+}
+
 #[tauri::command]
 pub async fn save_subtitles(name: String, format: String, text: String) -> Result<Option<PathBuf>> {
     let label = match format.as_str() {

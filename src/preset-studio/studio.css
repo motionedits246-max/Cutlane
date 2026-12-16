@@ -29,3 +29,6 @@
 .ps-transport input { flex:1; }
 .ps-transport output { min-width:64px; text-align:right; font-variant-numeric:tabular-nums; }
 .ps-studio input[type=range] { accent-color:#65d6dc; }
+
+.ps-preset-file { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+.ps-preset-file button { min-width:0; line-height:1.2; }

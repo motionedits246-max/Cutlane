@@ -14,7 +14,9 @@ const stage = await moduleUrl("frame-spike");
 const resolveStage = (s) => s.replace('"./frame-spike"', JSON.stringify(stage));
 const revealModule = await moduleUrl("reveal", resolveStage);
 const { revealPose, revealPixel, defaultReveal } = await import(revealModule);
-const fx = await import(await moduleUrl("effect", (s) => resolveStage(s).replace('"./reveal"', JSON.stringify(revealModule))));
+const effectModule = await moduleUrl("effect", (s) => resolveStage(s).replace('"./reveal"', JSON.stringify(revealModule)));
+const fx = await import(effectModule);
+const portable = await import(await moduleUrl("portable", (s) => s.replace('"./effect"', JSON.stringify(effectModule))));
 
 test("saving a preset packs final settings only, in canonical order", () => {
   const a = fx.snapshot({ ...fx.initialEffect, name: " My dissolve ", undo: [{ operation: "cutout" }],
@@ -53,4 +55,44 @@ test("reveal uses the same registered B, without double alpha at the handoff", (
   assert.equal(revealPixel(20, 220, .6, 0.5), 180);
   for (const x of [0, .25, .5, .75, 1]) assert.equal(revealPixel(20, 220, 1, x), 220);
   assert.throws(() => fx.snapshot({ ...fx.initialEffect, reveal: { ...reveal, riseEnd: .95 } }));
+});
+
+
+test("portable bytes round-trip and never carry any media, matte or edit history", () => {
+  const dirty = { ...fx.initialEffect, inputA: "C:/private-a.png", undo: ["remove-mask"],
+    reveal: { ...defaultReveal, matte: "data:image/png;base64,AA" } };
+  const clean = { ...fx.initialEffect, reveal: defaultReveal };
+  const data = portable.exportPortableEffect(clean);
+  assert.equal(portable.exportPortableEffect(dirty), data);
+  assert.equal(portable.exportPortableEffect(portable.importPortableEffect(data)), data);
+  assert.throws(() => portable.importPortableEffect(data.replace('"fitA":"cover"', '"fitA":"cover","file":"C:/private.png"')));
+  assert.throws(() => portable.importPortableEffect(data.replace('"riseEnd":0.62', '"riseEnd":0.62,"matte":"unsafe"')));
+  assert.throws(() => portable.importPortableEffect(data.repeat(500)));
+});
+
+test("a rendered Studio clip survives project history reload and one Undo removes the clip and media", async () => {
+  const { build } = await import("esbuild"); // Vite's bundled-code dependency.
+  const { fileURLToPath } = await import("node:url");
+  const { outputFiles } = await build({ bundle: true, write: false, platform: "node", format: "esm",
+    stdin: { resolveDir: fileURLToPath(new URL("..", import.meta.url)), loader: "ts", contents: `
+      import { emptyProject } from "./src/model";
+      import { placeStudioClip } from "./src/preset-studio/apply";
+      import { recordEdit, saveHistory, restoreHistory, undoEdit, redoEdit } from "./src/project-history";
+      export { emptyProject, placeStudioClip, recordEdit, saveHistory, restoreHistory, undoEdit, redoEdit };
+    ` } });
+  const m = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`);
+  const project = m.emptyProject();
+  const asset = { id: "fixture-baked-video", name: "A-B remake.mp4", path: "fixture-output.mp4", kind: "video",
+    width: 1920, height: 1080, duration: 2, audio: false };
+  const edit = m.recordEdit({ past: [], current: project, future: [] }, (p) => m.placeStudioClip(p, asset, 1, 0));
+  const document = JSON.parse(JSON.stringify({ project: edit.current, history: m.saveHistory(edit) }));
+  const loaded = m.restoreHistory(document.project, document.history);
+  assert.equal(loaded.current.assets[0].path, "fixture-output.mp4");
+  assert.equal(loaded.current.clips[0].assetId, asset.id);
+  assert.equal(loaded.current.clips[0].start, 1);
+  assert.equal(loaded.past.length, 1);
+  const undone = m.undoEdit(loaded);
+  assert.deepEqual(undone.current.clips, []);
+  assert.deepEqual(undone.current.assets, []);
+  assert.equal(m.redoEdit(undone).current.assets[0].id, asset.id);
 });

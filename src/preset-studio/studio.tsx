@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Blend, Film, ImagePlus, Save } from "lucide-react";
 import { WindowCaptionControls } from "../window-chrome";
@@ -6,6 +7,7 @@ import { effectRate, initialEffect, outputSize, snapshot, studioVaultKey, type E
 import { extractSubject, imageFrom, paintEffect, renderEffect } from "./render-effect";
 import { defaultReveal } from "./reveal";
 import { cancelJob } from "../desktop";
+import { exportPortableEffect, importPortableEffect, portableMaxBytes, portableSuffix } from "./portable";
 import "./studio.css";
 
 export type Still = { name: string; image: HTMLImageElement };
@@ -41,6 +43,8 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
   const [status, setStatus] = useState("Choose two images or try the sample pair.");
   const [working, setWorking] = useState(false);
   const [encoding, setEncoding] = useState(false);
+  const [presetIo, setPresetIo] = useState(false);
+  const presetFile = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | null>(null);
   const version = useRef({ A: 0, B: 0 });
   const preview = useRef<HTMLCanvasElement>(null);
@@ -135,8 +139,47 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
       setStatus(`Saved “${data.name}” in My Presets. No input images were saved.`);
     } catch (error) { setStatus(message(error)); }
   }
+  async function importPreset(file?: File) {
+    if (!file || presetIo || working) return;
+    if (file.size > portableMaxBytes) { setStatus("The preset file is too large."); return; }
+    setPresetIo(true);
+    try {
+      const imported = importPortableEffect(await file.text());
+      ++version.current.A; ++version.current.B;
+      setRecipe(imported);
+      // Never silently apply a shared recipe to the previous effect's media.
+      setStills({});
+      setSubject(undefined);
+      setFrame(0);
+      setPlaying(false);
+      setAdvanced(false);
+      setStatus(`Imported “${imported.name}”. Choose new images for A and B.`);
+    } catch (error) { setStatus(message(error)); }
+    finally { setPresetIo(false); }
+  }
+  async function exportPreset() {
+    if (presetIo || working) return;
+    setPresetIo(true);
+    try {
+      const data = snapshot(recipe), text = exportPortableEffect(data);
+      if (desktop) {
+        const saved = await invoke<string | null>("save_studio_effect_preset", { text });
+        setStatus(saved ? "Preset exported. No images or mattes were included." : "Export canceled.");
+      } else {
+        const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        const link = document.createElement("a");
+        const stem = data.name.replace(/[\\/:*?"<>|]/g, "_").replace(/[. ]+$/g, "") || "cutlane-effect";
+        link.href = url;
+        link.download = stem + portableSuffix;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        setStatus("Preset downloaded. No images or mattes were included.");
+      }
+    } catch (error) { setStatus(message(error)); }
+    finally { setPresetIo(false); }
+  }
   async function render() {
-    if (!stills.A || !stills.B || !hasPreview || !desktop || pending.current) return;
+    if (!stills.A || !stills.B || !hasPreview || !desktop || pending.current || presetIo) return;
     ++version.current.A; ++version.current.B;
     const controller = new AbortController();
     pending.current = controller;
@@ -151,9 +194,9 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
 
   return <main className="ps-studio" aria-label="Preset Studio">
     <header className="ps-header" data-tauri-drag-region>
-      <button onClick={close} disabled={working} aria-label="Leave Preset Studio"><ArrowLeft size={17} /></button>
+      <button onClick={close} disabled={working || presetIo} aria-label="Leave Preset Studio"><ArrowLeft size={17} /></button>
       <Blend size={19} /><strong>Preset Studio</strong><span className="ps-divider" /><span>Effects</span>
-      <div className="ps-spacer" /><WindowCaptionControls onClose={working ? undefined : close} />
+      <div className="ps-spacer" /><WindowCaptionControls onClose={working || presetIo ? undefined : close} />
     </header>
     <div className="ps-workspace">
       <aside className="ps-panel">
@@ -214,7 +257,13 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
           <option value="linear">Linear</option><option value="smooth">Ease in and out</option></select></label>}
         <h2>My Presets</h2>
         <p>Pack summary: 2 image slots, {recipe.reveal ? "1 subject rise and reveal" : "1 dissolve"}, no images or mattes.</p>
-        <button onClick={save} disabled={working || !recipe.name.trim()}><Save size={15} /> Save preset</button>
+        <button onClick={save} disabled={working || presetIo || !recipe.name.trim()}><Save size={15} /> Save preset</button>
+        <div className="ps-preset-file">
+          <button disabled={working || presetIo} onClick={() => presetFile.current?.click()}>Import preset</button>
+          <button disabled={working || presetIo || !recipe.name.trim()} onClick={() => void exportPreset()}>Export preset</button>
+          <input hidden ref={presetFile} type="file" accept=".json,application/json" aria-label="Preset file"
+            onChange={(event) => { void importPreset(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
+        </div>
         {vault.length > 0 && <select aria-label="Load saved effect" disabled={working} value="" onChange={(event) => {
           setRecipe(vault[Number(event.target.value)]); setFrame(0); setPlaying(false); setAdvanced(false);
         }}><option value="" disabled>Choose a saved effect</option>{vault.map((item, index) => <option key={item.name} value={index}>{item.name}</option>)}</select>}
@@ -222,7 +271,7 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
     </div>
     <footer className="ps-footer"><div role="status">{status}{!desktop && <small> MP4 rendering is available in the Windows desktop app.</small>}</div>
       {working && !encoding && <button onClick={cancel}>Cancel</button>}
-      <button className="ps-apply" disabled={!desktop || working || !hasPreview || !recipe.name.trim()} onClick={() => void render()}>
+      <button className="ps-apply" disabled={!desktop || working || presetIo || !hasPreview || !recipe.name.trim()} onClick={() => void render()}>
         <Film size={15} /> Render &amp; Apply
       </button>
     </footer>

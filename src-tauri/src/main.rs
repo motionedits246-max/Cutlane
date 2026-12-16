@@ -273,6 +273,7 @@ mod windows {
                 crate::editor::discard_studio_render,
                 crate::editor::cutout_studio_still,
                 crate::editor::start_cutout,
+                crate::editor::save_studio_effect_preset,
                 crate::editor::save_photo,
                 crate::editor::save_photo_project,
                 crate::editor::open_photo_project,
