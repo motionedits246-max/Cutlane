@@ -98,7 +98,9 @@ test("a rendered Studio clip survives project history reload and one Undo remove
 });
 
 test("Studio title stays editable, preserves Unicode and maps to bounded keyframes", async () => {
-  const { editableStudioTitle, initialStudioText } = await import(await moduleUrl("text-animation"));
+  const finish = await moduleUrl("title-finish");
+  const { editableStudioTitle, initialStudioText } = await import(await moduleUrl("text-animation",
+    (source) => source.replace('"./title-finish"', JSON.stringify(finish))));
   const text = "नमस्ते\nالعربية 👩‍💻";
   const result = editableStudioTitle({ ...initialStudioText, text, fill: { kind: "gradient", first: "#EEFF00", second: "#114477" } });
   assert.equal(result.assetId, undefined);
@@ -145,4 +147,44 @@ test("Studio Transition uses real spare source frames and changes only the live 
   assert.throws(() => applyStudioTransition({ ...project, clips: [a, { ...b, source: 0 }] }, "a", "b", recipe), /spare source/);
   assert.throws(() => applyStudioTransition({ ...project, clips: [a, { ...b, start: 2.5 }] }, "a", "b", recipe), /straight cut/);
   assert(!JSON.stringify(transitionSnapshot({ ...recipe, out: "not-in-file" })).includes("not-in-file"));
+});
+
+test("Studio finishing controls stay bounded and paint complete multilingual rows", async () => {
+  const { build } = await import("esbuild");
+  const { fileURLToPath } = await import("node:url");
+  const { outputFiles } = await build({ bundle: true, write: false, platform: "node", format: "esm",
+    stdin: { resolveDir: fileURLToPath(new URL("..", import.meta.url)), loader: "ts", contents: `
+      export { newClip, createTrack } from "./src/model";
+      export { editableStudioTitle, initialStudioText } from "./src/preset-studio/text-animation";
+      export { paintRichTitle, validRichTitle } from "./src/rich-title";
+    ` } });
+  const m = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`);
+  const text = "नमस्ते\nالعربية 👩‍💻";
+  const finish = { outline: { color: "#ff0000", weight: 8, path: "C:/not-part-of-preset.png" },
+    shadow: { color: "#111111", blur: 12, distance: 8 },
+    gradientStop: { color: "#00ff00", position: .4 } };
+  const recipe = { ...m.initialStudioText, text, fill: { kind: "gradient", first: "#abcdef", second: "#012345" },
+    finish, holdPulses: 2 };
+  const clip = { ...m.newClip(m.createTrack("text"), 0), ...m.editableStudioTitle(recipe) };
+  assert.equal(clip.textVisual.rich.appearance.outline.path, undefined);
+  assert.deepEqual(clip.keys.filter(k => k.opacity !== undefined).map(k => [k.at, k.opacity]),
+    [[0, 0], [.5, 100], [2.55, 100], [3, 0]]);
+  assert.deepEqual(clip.keys.filter(k => k.scale !== undefined).map(k => k.scale), [100, 106, 100, 106, 100]);
+  assert.ok(m.validRichTitle(JSON.parse(JSON.stringify(clip.textVisual.rich))));
+  assert.throws(() => m.editableStudioTitle({ ...recipe, holdPulses: 7 }));
+  assert.throws(() => m.editableStudioTitle({ ...recipe, finish: { shadow: { color: "#ffffff", blur: Infinity, distance: 1 } } }));
+  const strokes = [], fills = [], stops = [];
+  const ctx = {
+    canvas: { width: 720, height: 406 }, save() {}, restore() {}, translate() {}, rotate() {},
+    measureText: (text) => ({ width: text.length * 25 }),
+    createLinearGradient: () => ({ addColorStop: (...args) => stops.push(args) }),
+    strokeText: (row) => strokes.push([row, ctx.strokeStyle, ctx.shadowColor, ctx.direction, ctx.shadowOffsetY]),
+    fillText: (row) => fills.push([row, ctx.direction]),
+  };
+  m.paintRichTitle(ctx, clip, 1);
+  assert.deepEqual(fills, [["नमस्ते", "ltr"], ["العربية 👩‍💻", "rtl"]]);
+  assert.deepEqual(strokes.map(([row, outline, shadow, direction]) => [row, outline, shadow, direction]),
+    [["नमस्ते", "#ff0000", "#111111", "ltr"], ["العربية 👩‍💻", "#ff0000", "#111111", "rtl"]]);
+  assert.ok(strokes.every(row => row[4] > 0));
+  assert.deepEqual(stops.filter(([at]) => at === .4), [[.4, "#00ff00"], [.4, "#00ff00"]]);
 });

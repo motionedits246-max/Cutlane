@@ -1,6 +1,8 @@
 import type { Clip, Key, KeyChannel } from "../model";
 import type { BezierHandles } from "../transform-curves";
 
+import { insertHoldPulse, titleFinishSnapshot, type TitleFinish } from "./title-finish";
+
 export type StudioText = {
   version: 1;
   text: string;
@@ -12,6 +14,8 @@ export type StudioText = {
   outro: number;
   travel: number;
   curve: BezierHandles;
+  finish?: TitleFinish;
+  holdPulses?: number;
 };
 
 export const initialStudioText: StudioText = {
@@ -25,6 +29,7 @@ const channelCurve = (curve: BezierHandles): Partial<Record<KeyChannel, BezierHa
 /** Produces normal, editable Cutlane title fields. No prerendered video is inserted. */
 export function editableStudioTitle(document: StudioText): Partial<Clip> {
   const { version, seconds, text, size, font, fill, intro, outro, travel, curve } = document;
+  const finish = titleFinishSnapshot(document.finish);
   const color = (value: string) => /^#[a-fA-F0-9]{6}$/.test(value);
   const validCurve = curve.length === 4 && curve.every(Number.isFinite) &&
     curve[0] >= 0 && curve[0] <= 1 && curve[2] >= 0 && curve[2] <= 1 &&
@@ -48,10 +53,10 @@ export function editableStudioTitle(document: StudioText): Partial<Clip> {
   }
   return {
     label: text.trim().split("\n")[0].slice(0, 64), text, length: seconds, x: 0, y: 0,
-    fontSize: size, color: fill.first, keys,
+    fontSize: size, color: fill.first, keys: insertHoldPulse(keys, intro, tail, document.holdPulses ?? 0),
     textVisual: {
       ...(font !== "sans" && { font }), align: "center",
-      rich: { direction: "auto", path: "straight", spans: fill.kind === "gradient"
+      rich: { direction: "auto", path: "straight", appearance: finish, spans: fill.kind === "gradient"
         // The title can be reworded in the editor; keep the full-title fill.
         ? [{ from: 0, to: 6000, style: "Gradient", color: fill.first, accent: fill.second }] : [] },
     },

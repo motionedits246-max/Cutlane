@@ -2,10 +2,12 @@ import { opacityAt, poseAt, type Clip } from "./model";
 import { titleFont } from "./preset-text";
 import type { CanvasContext } from "./title-canvas";
 
+import { titleFinishSnapshot, type TitleFinish } from "./preset-studio/title-finish";
+
 export const decorations = ["Fill", "Stroke", "Shadow", "Glow", "Gradient"] as const;
 export type Decoration = typeof decorations[number];
 type Span = { from: number; to: number; style: Decoration; color: string; accent: string };
-export type RichTitle = { spans: Span[]; direction: "auto" | "ltr" | "rtl"; path: "straight" | "arch" | "wave" };
+export type RichTitle = { spans: Span[]; direction: "auto" | "ltr" | "rtl"; path: "straight" | "arch" | "wave"; appearance?: TitleFinish };
 export const defaultRichTitle: RichTitle = { spans: [], direction: "auto", path: "straight" };
 export const complexTitle = (value: string) => /[\u0300-\u036f\u0590-\u1fff\u2c00-\ud7ff\uf900-\ufdff\ufe70-\ufeff]|[\u{10000}-\u{10ffff}]/u.test(value);
 const rtl = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
@@ -13,6 +15,7 @@ const rtl = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaan
 export function validRichTitle(value: unknown): value is RichTitle {
   if (!value || typeof value !== "object") return false;
   const item = value as RichTitle;
+  try { titleFinishSnapshot(item.appearance); } catch { return false; }
   const color = (value: unknown) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
   return ["auto", "ltr", "rtl"].includes(item.direction) && ["straight", "arch", "wave"].includes(item.path) &&
     Array.isArray(item.spans) && item.spans.length <= 128 && item.spans.every((span, index) => !!span &&
@@ -39,12 +42,14 @@ export function styleTitleRange(rich: RichTitle, text: string, selection: Omit<S
   return { ...rich, spans: [...retained, { ...selection, ...range }].sort((a, b) => a.from - b.from) };
 }
 
-function letters(ctx: CanvasContext, text: string, x: number, y: number, size: number, ink: string, span?: Span, width?: number) {
+function letters(ctx: CanvasContext, text: string, x: number, y: number, size: number, ink: string, span?: Span, width?: number, appearance?: TitleFinish) {
   ctx.save();
   ctx.fillStyle = span?.color ?? ink;
   if (span?.style === "Gradient") {
     const fill = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
     fill.addColorStop(0, span.color);
+    const middle = appearance?.gradientStop;
+    if (middle) fill.addColorStop(middle.position, middle.color);
     fill.addColorStop(1, span.accent);
     ctx.fillStyle = fill;
   }
@@ -53,11 +58,19 @@ function letters(ctx: CanvasContext, text: string, x: number, y: number, size: n
     ctx.shadowBlur = size * (span.style === "Glow" ? .19 : .11);
     ctx.shadowOffsetY = span.style === "Shadow" ? size * .09 : 0;
   }
-  if (span?.style === "Stroke") {
-    ctx.strokeStyle = span.accent;
-    ctx.lineWidth = Math.max(.75, size * .085);
+  const shadow = appearance?.shadow;
+  if (shadow) {
+    ctx.shadowColor = shadow.color;
+    ctx.shadowBlur = size * shadow.blur / 100;
+    ctx.shadowOffsetY = size * shadow.distance / 100;
+  }
+  const outline = appearance?.outline;
+  if (outline || span?.style === "Stroke") {
+    ctx.strokeStyle = outline?.color ?? span?.accent ?? "#111113";
+    ctx.lineWidth = Math.max(.75, size * (outline ? outline.weight / 100 : .085));
     ctx.lineJoin = "round";
     ctx.strokeText(text, x, y, width);
+    if (shadow) ctx.shadowColor = "transparent";
   }
   ctx.fillText(text, x, y, width);
   ctx.restore();
@@ -107,7 +120,7 @@ export function paintRichTitle(ctx: CanvasContext, clip: Clip, at: number) {
         ctx.rotate(Math.atan2(waveform(u + .005) - waveform(u - .005), lineWidth * .01));
         ctx.textAlign = "center";
         const style = spans.find((span) => span.from <= base + glyph.index && span.to > base + glyph.index);
-        letters(ctx, glyph.segment, 0, 0, size, clip.color, style, Math.max(1, advance * lineWidth / measured));
+        letters(ctx, glyph.segment, 0, 0, size, clip.color, style, Math.max(1, advance * lineWidth / measured), rich.appearance);
         ctx.restore();
         left += advance;
       }
@@ -117,7 +130,13 @@ export function paintRichTitle(ctx: CanvasContext, clip: Clip, at: number) {
       const style = clip.textOutline ? "Stroke" : clip.textVisual?.style === "glow" || clip.textVisual?.style === "neon" ? "Glow"
         : clip.textVisual?.style === "shadow" ? "Shadow" : "Fill";
       letters(ctx, row, x, y, size, clip.color, { from: 0, to: row.length, style, color: clip.color,
-        accent: style === "Glow" ? clip.color : "#111113" }, lineWidth);
+        accent: style === "Glow" ? clip.color : "#111113" }, lineWidth, rich.appearance);
+      return;
+    }
+    // Whole-row styles need no range clip: preserve shaped text and paint
+    // outline/shadow outside the measured advance, including RTL rows.
+    if (rich.appearance && spans.length === 1 && spans[0].from <= base && spans[0].to >= offset - 1) {
+      letters(ctx, row, x, y, size, clip.color, spans[0], lineWidth, rich.appearance);
       return;
     }
     const edges = [...new Set([0, row.length, ...spans.flatMap(({ from, to }) => [Math.max(0, from - base), Math.min(row.length, to - base)])])]
@@ -133,7 +152,7 @@ export function paintRichTitle(ctx: CanvasContext, clip: Clip, at: number) {
       ctx.beginPath();
       ctx.rect(Math.min(prior, next), y - size, Math.abs(prior - next), 2 * size);
       ctx.clip();
-      letters(ctx, row, x, y, size, clip.color, style, lineWidth);
+      letters(ctx, row, x, y, size, clip.color, style, lineWidth, rich.appearance);
       ctx.restore();
     }
   });

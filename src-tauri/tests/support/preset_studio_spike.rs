@@ -153,7 +153,7 @@ fn studio_transition_stages_only_centered_cut_frames_without_changing_duration()
     let plate = |name: &str, color: &str| {
         let path = work.path().join(format!("{name}.png"));
         let rendered = media::quiet_cmd(&tools.ffmpeg)
-            .args(["-v", "error", "-f", "lavfi", "-i", &format!("color={color}:s=64x36"), "-frames:v", "1", "-threads", "1"])
+            .args(["-v", "error", "-f", "lavfi", "-i", &format!("color={color}:s=432x242"), "-frames:v", "1", "-threads", "1"])
             .arg(&path).output().unwrap();
         assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
         path
@@ -164,14 +164,14 @@ fn studio_transition_stages_only_centered_cut_frames_without_changing_duration()
     let mut b = clip("in", "video", "b", 0.5, 0.5);
     b["transition"] = json!({"from":"out","kind":"studio-dissolve","duration":0.25,"centered":true});
     let project: Project = serde_json::from_value(json!({
-        "version":1,"name":"Studio transition","width":64,"height":36,"fps":24,
+        "version":1,"name":"Studio transition","width":432,"height":242,"fps":24,
         "assets":[red,blue],"tracks":[track("video","video")],"clips":[a,b]
     })).unwrap();
     project.validate().unwrap();
     let plans = media::title_frame_plan(&project, None);
     assert_eq!(plans.len(), 1);
     assert_eq!((plans[0].clip_id.as_str(), plans[0].first, plans[0].count), ("in", 9, 6));
-    let mut stage = TitleStage::new(&plans, 64, 36).unwrap();
+    let mut stage = TitleStage::new(&plans, 432, 242).unwrap();
     let green = std::fs::read(plate("composite", "lime")).unwrap();
     let mut batch = (green.len() as u32).to_le_bytes().to_vec();
     batch.extend(green);
@@ -184,10 +184,41 @@ fn studio_transition_stages_only_centered_cut_frames_without_changing_duration()
         .args(["-an", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
         .output().unwrap();
     assert!(video.status.success(), "{}", String::from_utf8_lossy(&video.stderr));
-    let frame = 64 * 36 * 3;
+    let frame = 432 * 242 * 3;
     assert_eq!(video.stdout.len(), 24 * frame);
-    let p = |index, channel| video.stdout[index * frame + (18 * 64 + 32) * 3 + channel];
+    let p = |index, channel| video.stdout[index * frame + (121 * 432 + 216) * 3 + channel];
     assert!(p(8, 0) > 210);
     assert!(p(9, 1) > 210 && p(14, 1) > 210);
     assert!(p(15, 2) > 210);
+}
+
+#[test]
+fn studio_title_finish_and_hold_keys_survive_reopen_and_request_staging() {
+    let mut title = clip("studio-finish", "text", "unused", 0.0, 2.0);
+    title["assetId"] = Value::Null;
+    title["text"] = json!("नमस्ते العربية 👩‍💻");
+    let rich = json!({
+        "direction":"auto","path":"straight",
+        "appearance":{
+            "outline":{"color":"#ff0000","weight":8},
+            "shadow":{"color":"#111111","blur":12,"distance":8},
+            "gradientStop":{"color":"#00ff00","position":0.4}
+        },
+        "spans":[{"from":0,"to":6000,"style":"Gradient","color":"#abcdef","accent":"#012345"}]
+    });
+    title["textVisual"] = json!({"rich":rich});
+    title["keys"] = json!([{"at":0.5,"scale":100.0},{"at":1.0,"scale":106.0},{"at":1.5,"scale":100.0}]);
+    let project: Project = serde_json::from_value(json!({
+        "version":1,"name":"Title finish","width":720,"height":406,"fps":24,
+        "assets":[],"tracks":[track("text","text")],"clips":[title]
+    })).unwrap();
+    project.validate().unwrap();
+    let saved = serde_json::to_value(&project).unwrap();
+    assert_eq!(saved["clips"][0]["textVisual"]["rich"], rich);
+    assert_eq!(saved["clips"][0]["keys"][1]["scale"], json!(106.0));
+    let reopened: Project = serde_json::from_value(saved).unwrap();
+    let plans = media::title_frame_plan(&reopened, None);
+    assert_eq!(plans.len(), 1);
+    assert_eq!((plans[0].clip_id.as_str(), plans[0].first, plans[0].count),
+        ("studio-finish", 0, 48));
 }

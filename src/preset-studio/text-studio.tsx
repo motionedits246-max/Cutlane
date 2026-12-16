@@ -7,16 +7,19 @@ import { WindowCaptionControls } from "../window-chrome";
 import type { BezierHandles } from "../transform-curves";
 import { editableStudioTitle, initialStudioText, type StudioText } from "./text-animation";
 
+import { titleFinishSnapshot, type TitleFinish } from "./title-finish";
+
 const vault = "cutlane.preset-studio.titles.v1";
 const fps = 30;
 type SavedTitle = { name: string; document: StudioText };
 
 function snapshotTitle(document: StudioText): StudioText {
   editableStudioTitle(document);
-  const { version, text, seconds, font, size, fill, intro, outro, travel, curve } = document;
+  const { version, text, seconds, font, size, fill, intro, outro, travel, curve, holdPulses } = document;
+  const finish = titleFinishSnapshot(document.finish);
   return { version, text, seconds, font, size,
     fill: fill.kind === "solid" ? { kind: "solid", first: fill.first } : { kind: "gradient", first: fill.first, second: fill.second },
-    intro, outro, travel, curve: [...curve] };
+    intro, outro, travel, curve: [...curve], ...(finish && { finish }), ...(holdPulses && { holdPulses }) };
 }
 
 function readTitles(): SavedTitle[] {
@@ -52,7 +55,7 @@ export function TextStudio({ width, height, close, effects, apply }: {
   const w = Math.max(1, Math.round(720 * width / dimensions)), h = Math.max(1, Math.round(720 * height / dimensions));
   const clip = useMemo(() => {
     try {
-      const title = { ...newClip(createTrack("text"), 0), ...editableStudioTitle(doc) };
+      const title = { ...newClip(createTrack("text"), 0), ...editableStudioTitle(useImage ? { ...doc, finish: undefined } : doc) };
       if (useImage) title.textVisual = { ...title.textVisual, titleImage: { ...imageFit, assetId: "studio-preview" } };
       return title;
     }
@@ -110,7 +113,7 @@ export function TextStudio({ width, height, close, effects, apply }: {
     if (!clip || applying || preparing || (useImage && !photo)) return;
     setApplying(true);
     try {
-      const title = editableStudioTitle(doc);
+      const title = editableStudioTitle(useImage ? { ...doc, finish: undefined } : doc);
       if (useImage) title.textVisual = { ...title.textVisual, titleImage: { ...imageFit, assetId: "studio-preview" } };
       await apply(title, useImage ? photo?.file : undefined);
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
@@ -124,6 +127,9 @@ export function TextStudio({ width, height, close, effects, apply }: {
     if (index === "first") change("fill", { ...doc.fill, first: value });
     else if (doc.fill.kind === "gradient") change("fill", { ...doc.fill, second: value });
   };
+  const setFinish = <K extends keyof TitleFinish>(key: K, value: TitleFinish[K]) =>
+    setDoc((previous) => ({ ...previous, finish: { ...previous.finish, [key]: value } }));
+  const hold = Math.max(0, doc.seconds - doc.intro - doc.outro);
   const phase = (value: "intro" | "outro", input: number) =>
     change(value, Math.min(doc.seconds - doc[value === "intro" ? "outro" : "intro"], Math.max(0, input)));
   const save = () => {
@@ -176,7 +182,7 @@ export function TextStudio({ width, height, close, effects, apply }: {
           if (kind === "image") { setNotice("Choose a still to clip inside the glyphs."); return; }
           change("fill", kind === "gradient" ? { kind: "gradient", first: doc.fill.first, second: "#71D5E4" }
             : { kind: "solid", first: doc.fill.first });
-        }}><option value="solid">Solid color</option><option value="gradient">Two-color gradient</option>
+        }}><option value="solid">Solid color</option><option value="gradient">Gradient</option>
           <option value="image">Image inside text</option></select></label>
         {useImage ? <>
           <label className="ps-input"><Type size={16} /><span>Choose fill image<small>{photo?.file.name ?? "PNG, JPEG or WebP"}</small></span>
@@ -187,12 +193,41 @@ export function TextStudio({ width, height, close, effects, apply }: {
               max={key === "zoom" ? 300 : 100} value={imageFit[key]} onChange={(e) => setImageFit({ ...imageFit, [key]: Number(e.target.value) })} /></label>)}
         </> : <div className="ps-color-pair"><label>{doc.fill.kind === "solid" ? "Color" : "Top color"}<input type="color" value={doc.fill.first} onChange={(e) => color("first", e.target.value)} /></label>
           {doc.fill.kind === "gradient" && <label>Bottom color<input type="color" value={doc.fill.second} onChange={(e) => color("second", e.target.value)} /></label>}</div>}
+        {useImage ? <p>Outline and shadow are unavailable with image fills.</p> : <details className="ps-text-finish">
+          <summary>Outline, shadow and gradient</summary>
+          {doc.fill.kind === "gradient" && <>
+            <label><span>Middle gradient stop</span><input type="checkbox" checked={!!doc.finish?.gradientStop}
+              onChange={(e) => setFinish("gradientStop", e.target.checked ? { color: "#AFA7FF", position: .5 } : undefined)} /></label>
+            {doc.finish?.gradientStop && <><label>Middle color<input type="color" value={doc.finish.gradientStop.color}
+              onChange={(e) => setFinish("gradientStop", { ...doc.finish!.gradientStop!, color: e.target.value })} /></label>
+              <label>Stop position · {Math.round(doc.finish.gradientStop.position * 100)}%
+                <input type="range" min=".05" max=".95" step=".01" value={doc.finish.gradientStop.position}
+                  onChange={(e) => setFinish("gradientStop", { ...doc.finish!.gradientStop!, position: Number(e.target.value) })} /></label></>}
+          </>}
+          <label><span>Outline</span><input type="checkbox" checked={!!doc.finish?.outline}
+            onChange={(e) => setFinish("outline", e.target.checked ? { color: "#1F2937", weight: 8 } : undefined)} /></label>
+          {doc.finish?.outline && <><label>Outline color<input type="color" value={doc.finish.outline.color}
+            onChange={(e) => setFinish("outline", { ...doc.finish!.outline!, color: e.target.value })} /></label>
+            <label>Outline weight · {doc.finish.outline.weight}%<input type="range" min="1" max="15" value={doc.finish.outline.weight}
+              onChange={(e) => setFinish("outline", { ...doc.finish!.outline!, weight: Number(e.target.value) })} /></label></>}
+          <label><span>Shadow</span><input type="checkbox" checked={!!doc.finish?.shadow}
+            onChange={(e) => setFinish("shadow", e.target.checked ? { color: "#000000", blur: 12, distance: 10 } : undefined)} /></label>
+          {doc.finish?.shadow && <><label>Shadow color<input type="color" value={doc.finish.shadow.color}
+            onChange={(e) => setFinish("shadow", { ...doc.finish!.shadow!, color: e.target.value })} /></label>
+            {(["blur", "distance"] as const).map((key) => <label key={key}>Shadow {key} · {doc.finish!.shadow![key]}%
+              <input type="range" min="0" max={key === "blur" ? 40 : 25} value={doc.finish!.shadow![key]}
+                onChange={(e) => setFinish("shadow", { ...doc.finish!.shadow!, [key]: Number(e.target.value) })} /></label>)}</>}
+        </details>}
         <h2>Timing</h2>
         <label>Duration · {doc.seconds.toFixed(1)} s<input type="range" min="1" max="12" step=".1" value={doc.seconds}
           onChange={(e) => setDoc((old) => { const seconds = Number(e.target.value); const scale = Math.min(1, seconds / (old.intro + old.outro || 1));
             return { ...old, seconds, intro: old.intro * scale, outro: old.outro * scale }; })} /></label>
         <label>Intro<input aria-label="Intro duration" type="range" min="0" max={doc.seconds - doc.outro} step=".01" value={doc.intro} onChange={(e) => phase("intro", Number(e.target.value))} /></label>
         <label>Outro<input aria-label="Outro duration" type="range" min="0" max={doc.seconds - doc.intro} step=".01" value={doc.outro} onChange={(e) => phase("outro", Number(e.target.value))} /></label>
+        <label>Hold pulses · {hold < .25 ? 0 : doc.holdPulses ?? 0}<input type="range" min="0" max="6" step="1"
+          value={hold < .25 ? 0 : doc.holdPulses ?? 0} disabled={hold < .25}
+          onChange={(e) => change("holdPulses", Number(e.target.value))} /></label>
+        {hold < .25 && <p>Hold pulses need at least 0.25 s of hold time.</p>}
         <button aria-expanded={graph} onClick={() => setGraph(!graph)}>Edit curve</button>
         {graph && <div className="ps-text-curve">
           <svg role="img" aria-label="Title easing curve" viewBox="0 0 100 70">
