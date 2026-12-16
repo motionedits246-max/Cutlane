@@ -1,3 +1,4 @@
+import { applyStudioTransition, type StudioTransition } from "./preset-studio/transition-draft";
 import { makeStudioMotionKeys, type StudioMotion } from "./preset-studio/clip-motion-draft";
 import { placeStudioClip } from "./preset-studio/apply";
 import { PresetStudio } from "./preset-studio/studio";
@@ -1820,6 +1821,7 @@ function App() {
   const rootProject = history.current;
   const [home, setHome] = useState(true);
   const [studio, setStudio] = useState(false);
+  const [studioCut, setStudioCut] = useState<{ project: Project; a: Clip; b: Clip; epoch: number; address: string }>();
   const [studioMotion, setStudioMotion] = useState<{ project: Project; clip: Clip; epoch: number; address: string }>();
   const [language, setLanguage] = useState(readInterfaceLanguage);
   const [languagePack, setLanguagePack] = useState(readLanguagePack);
@@ -3617,6 +3619,13 @@ function App() {
       && lane?.kind === "video" && !lane.locked && !lane.hidden && !clip.compound && !clip.layoutCell &&
       !clip.motionParent && !clip.transformExpressions && !clip.retimeCurve && !clip.motions?.length && !clip.effects.includes("track-matte");
     setStudioMotion(target ? { project, clip, epoch: projectEpoch.current, address: timelineKey(activeAddress) } : undefined);
+    const cutPairsById = cutPairs(project);
+    const chosen = selectedIds.size === 2
+      ? project.clips.find((c) => selectedIds.has(c.id) && selectedIds.has(cutPairsById.get(c.id) ?? ""))
+      : selectedIds.size === 1 ? clip : undefined;
+    const preceding = chosen && project.clips.find((c) => c.id === cutPairsById.get(chosen.id));
+    setStudioCut(chosen && preceding && !home ? { project, a: preceding, b: chosen, epoch: projectEpoch.current,
+      address: timelineKey(activeAddress) } : undefined);
     setStudio(true);
   }
 
@@ -3635,6 +3644,19 @@ function App() {
     });
     setStudio(false);
     setNotice("Applied editable motion keyframes. Clip timing and audio are unchanged.");
+  }
+
+  function applyPresetStudioCut(recipe: StudioTransition) {
+    const target = studioCut;
+    if (!target || projectEpoch.current !== target.epoch || timelineKey(activeAddress) !== target.address ||
+        project.clips.find((c) => c.id === target.a.id) !== target.a || project.clips.find((c) => c.id === target.b.id) !== target.b) {
+      throw new Error("The selected cut changed. Reopen Preset Studio with the correct cut selected.");
+    }
+    applyStudioTransition(project, target.a.id, target.b.id, recipe);
+    commit((p) => p.clips.includes(target.a) && p.clips.includes(target.b)
+      ? applyStudioTransition(p, target.a.id, target.b.id, recipe) : p);
+    setStudio(false);
+    setNotice("Applied transition without changing either cut point or the audio timing.");
   }
 
   function applyStudioEffect(asset: Asset) {
@@ -8485,7 +8507,8 @@ function App() {
       {studio ? (
         <PresetStudio close={() => setStudio(false)} desktop={io.desktop}
           width={project.width} height={project.height} apply={applyStudioEffect} applyTitle={applyStudioTitle}
-          motionTarget={studioMotion} applyMotion={applyStudioMotion} />
+          motionTarget={studioMotion} applyMotion={applyStudioMotion}
+          transitionTarget={studioCut} applyTransition={applyPresetStudioCut} />
       ) : home ? (
         <Dashboard
           recent={recent}

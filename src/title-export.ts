@@ -81,7 +81,7 @@ export async function prepareExportTitles(project: Project, start: ExportStart) 
     const rasterSource=plan.raster && project.assets.find((asset)=>asset.id===item.clip.assetId);
     if (plan.raster && !rasterSource) throw new Error("The source for a frame effect is offline.");
     const sceneMode=!plan.raster && cutScene(item.cut?.kind);
-    const scene=sceneMode ? makeSceneReader(project,layers,item,720) : undefined;
+    const scene=sceneMode ? makeSceneReader(project,layers,item,sceneMode.startsWith("studio-") ? Math.max(project.width,project.height) : 720) : undefined;
     if(sceneMode && !scene) throw new Error("A transition source is offline.");
     const cell = item.clip.layoutCell;
     const raster = rasterSource ? makeFrameReader(rasterSource, project.assets,

@@ -144,3 +144,50 @@ fn studio_image_fill_survives_project_serialization_and_requires_canvas_frames()
     assert_eq!(plans.len(), 1);
     assert_eq!((plans[0].clip_id.as_str(), plans[0].first, plans[0].count), ("photo-title", 6, 24));
 }
+
+#[test]
+fn studio_transition_stages_only_centered_cut_frames_without_changing_duration() {
+    use media::title_stage::TitleStage;
+    let work = tempfile::tempdir().unwrap();
+    let tools = Ffmpeg::locate(None);
+    let plate = |name: &str, color: &str| {
+        let path = work.path().join(format!("{name}.png"));
+        let rendered = media::quiet_cmd(&tools.ffmpeg)
+            .args(["-v", "error", "-f", "lavfi", "-i", &format!("color={color}:s=64x36"), "-frames:v", "1", "-threads", "1"])
+            .arg(&path).output().unwrap();
+        assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+        path
+    };
+    let red = tools.probe(&plate("a", "red"), "a".into(), work.path()).unwrap();
+    let blue = tools.probe(&plate("b", "blue"), "b".into(), work.path()).unwrap();
+    let a = clip("out", "video", "a", 0.0, 0.5);
+    let mut b = clip("in", "video", "b", 0.5, 0.5);
+    b["transition"] = json!({"from":"out","kind":"studio-dissolve","duration":0.25,"centered":true});
+    let project: Project = serde_json::from_value(json!({
+        "version":1,"name":"Studio transition","width":64,"height":36,"fps":24,
+        "assets":[red,blue],"tracks":[track("video","video")],"clips":[a,b]
+    })).unwrap();
+    project.validate().unwrap();
+    let plans = media::title_frame_plan(&project, None);
+    assert_eq!(plans.len(), 1);
+    assert_eq!((plans[0].clip_id.as_str(), plans[0].first, plans[0].count), ("in", 9, 6));
+    let mut stage = TitleStage::new(&plans, 64, 36).unwrap();
+    let green = std::fs::read(plate("composite", "lime")).unwrap();
+    let mut batch = (green.len() as u32).to_le_bytes().to_vec();
+    batch.extend(green);
+    batch.resize(batch.len() + 4 * (plans[0].count - 1), 0);
+    stage.upload(plans[0].layer, 0, &batch).unwrap();
+    let out = work.path().join("studio-cut.mp4");
+    media::export_with_titles(&tools, &project, &out, "fast", None, &stage.frames().unwrap(),
+        &AtomicBool::new(false), |_| {}).unwrap();
+    let video = media::quiet_cmd(&tools.ffmpeg).args(["-v", "error", "-i"]).arg(&out)
+        .args(["-an", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+        .output().unwrap();
+    assert!(video.status.success(), "{}", String::from_utf8_lossy(&video.stderr));
+    let frame = 64 * 36 * 3;
+    assert_eq!(video.stdout.len(), 24 * frame);
+    let p = |index, channel| video.stdout[index * frame + (18 * 64 + 32) * 3 + channel];
+    assert!(p(8, 0) > 210);
+    assert!(p(9, 1) > 210 && p(14, 1) > 210);
+    assert!(p(15, 2) > 210);
+}

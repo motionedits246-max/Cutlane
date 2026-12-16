@@ -21,13 +21,14 @@ function makeCanvas(w:number,h:number) {
   return canvas.getContext("2d",{willReadFrequently:true})!;
 }
 
-function drawClip(output: Context, reader: ReturnType<typeof makeFrameReader>, entry: RenderClip, at: number) {
+function drawClip(output: Context, reader: ReturnType<typeof makeFrameReader>, entry: RenderClip, at: number, opaque = false) {
   const {clip}=entry;
   const {width:w,height:h}=output.canvas;
   const pose=poseAt(clip,at);
   const temp=reader.picture;
   const scale=pose.scale*animationScale(clip,at)/100;
   output.clearRect(0,0,w,h);
+  if (opaque) { output.fillStyle = "#000"; output.fillRect(0, 0, w, h); }
   output.save();
   output.translate(w*(.5+pose.x/100),h*(.5+pose.y/100));output.rotate(pose.rotation*Math.PI/180);
   output.scale(scale*(clip.flipX?-1:1),scale*(clip.flipY?-1:1));
@@ -114,8 +115,17 @@ export function makeSceneReader(project:Project,layers:RenderClip[],incoming:Ren
   if(!mode || !outgoing || !a || !b || !cut) return;
   const factor=Math.min(1,maxSize/Math.max(project.width,project.height));
   const w=Math.max(1,Math.round(project.width*factor)),h=Math.max(1,Math.round(project.height*factor));
-  const readerA=makeFrameReader(a,project.assets,w,h,project.fps,maxSize);
-  const readerB=makeFrameReader(b,project.assets,w,h,project.fps,maxSize);
+  const studio = mode.startsWith("studio-");
+  if (studio) {
+    // A later trim, relink, or duration edit must not silently turn missing handles into held frames.
+    const half = cut.duration / 2;
+    const outgoingEnd = outgoing.clip.source + (outgoing.clip.length + half) * outgoing.clip.rate;
+    const incomingStart = incoming.clip.source - half * incoming.clip.rate;
+    if ((a.kind === "video" && outgoingEnd > a.duration + 1e-6) ||
+        (b.kind === "video" && incomingStart < -1e-6)) return;
+  }
+  const readerA=makeFrameReader(a,project.assets,w,h,project.fps,maxSize,false,studio);
+  const readerB=makeFrameReader(b,project.assets,w,h,project.fps,maxSize,false,studio);
   const matte=project.assets.find(({id})=>id===cut.matteAsset);
   const matteReader=matte && matte.kind!=="audio"?makeFrameReader(matte,project.assets,w,h,project.fps,maxSize):undefined;
   const first=makeCanvas(w,h),second=makeCanvas(w,h),out=makeCanvas(w,h);
@@ -133,7 +143,7 @@ export function makeSceneReader(project:Project,layers:RenderClip[],incoming:Ren
     source.target=maskB?[.5+maskB.x/100,.5+maskB.y/100]:source.target;
   }
   async function renderAt(time:number) {
-    const p=(time-start)/cut!.duration;
+    const p=(time-start)/(studio ? Math.max(1, Math.round(cut!.duration * fps) - 1) / fps : cut!.duration);
     const [aAge,bAge]=sourceClocks(mode!,cut!,time,p,outgoing!,incoming,fps);
     if(!last && ["ghost","blast","impact"].includes(mode!)) {
       await readerA.paint(outgoing!.clip,Math.max(0,outgoing!.clip.length-1/fps));
@@ -154,10 +164,13 @@ export function makeSceneReader(project:Project,layers:RenderClip[],incoming:Ren
     }
     const soundtrack=outgoing!.clip.effects.some(effectStyleUsesAudio)||incoming.clip.effects.some(effectStyleUsesAudio)
       ? audioAt(project,layers,time):undefined;
-    const reads=[readerA.paint(outgoing!.clip,aAge,false,soundtrack,project.reduceClipMotion),readerB.paint(incoming.clip,bAge,false,soundtrack,project.reduceClipMotion)];
+    const reads=[
+      readerA.paint(outgoing!.clip,studio ? time-outgoing!.clip.start : aAge,false,soundtrack,project.reduceClipMotion,undefined,studio),
+      readerB.paint(incoming.clip,studio ? time-incoming.clip.start : bAge,false,soundtrack,project.reduceClipMotion,undefined,studio),
+    ];
     if(matteReader) reads.push(matteReader.paint({...incoming.clip,source:0,rate:1,fit:"cover",chromaKey:undefined,effects:[]},Math.max(0,time-start)));
     await Promise.all(reads);
-    drawClip(first,readerA,outgoing!,aAge);drawClip(second,readerB,incoming,bAge);
+    drawClip(first,readerA,outgoing!,aAge,studio);drawClip(second,readerB,incoming,bAge,studio);
     if(matteReader) source.depth=matteReader.picture.getContext("2d")!.getImageData(0,0,w,h);
     if(mode==="object" || mode==="target") source.anchor=sampleAnchor(cut!,aAge);
     source.last=last;

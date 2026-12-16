@@ -30,7 +30,7 @@ function waitForMedia(element: HTMLMediaElement, event: string, signal: AbortSig
   });
 }
 
-function reader(asset: Asset, signal: AbortSignal) {
+function reader(asset: Asset, signal: AbortSignal, attached = false) {
   const url = mediaUrl(asset.path);
   if (!url) throw new Error("Preset source media is offline.");
   if (asset.kind === "image") {
@@ -45,6 +45,12 @@ function reader(asset: Asset, signal: AbortSignal) {
   video.crossOrigin = "anonymous";
   const decoded = waitForMedia(video,"loadeddata",signal);
   video.src = url;
+  if (attached) {
+    // Chromium can defer decoded data for detached paused videos.
+    Object.assign(video.style, { position: "fixed", width: "1px", height: "1px", opacity: "0", pointerEvents: "none" });
+    video.setAttribute("aria-hidden", "true");
+    document.body.append(video);
+  }
   return {
     source: video,
     async seek(time: number) {
@@ -55,7 +61,7 @@ function reader(asset: Asset, signal: AbortSignal) {
       video.currentTime = target;
       await sought;
     },
-    dispose() { video.removeAttribute("src"); video.load(); },
+    dispose() { video.removeAttribute("src"); video.load(); video.remove(); },
   };
 }
 
@@ -81,9 +87,9 @@ function draw(ctx: Context, picture: HTMLImageElement | HTMLVideoElement | HTMLC
   paint((w-iw*scale)/2,(h-ih*scale)/2,iw*scale,ih*scale);
 }
 
-export function makeFrameReader(asset: Asset, assets: Asset[], width: number, height: number, fps: number, size: number, preview = false) {
+export function makeFrameReader(asset: Asset, assets: Asset[], width: number, height: number, fps: number, size: number, preview = false, attached = false) {
   const abort = new AbortController();
-  const primary = reader(asset,abort.signal);
+  const primary = reader(asset,abort.signal,attached);
   const mapReaders = new Map<string,ReturnType<typeof reader>>();
   const maps = new Map<string,ImageData>();
   const picture = document.createElement("canvas");
@@ -117,7 +123,7 @@ export function makeFrameReader(asset: Asset, assets: Asset[], width: number, he
 
   return {
     picture,
-    async paint(clip: Clip, time: number, prepareHistory = false, audio?:ProgramAudio, reduced=false, matte?: RenderClip) {
+    async paint(clip: Clip, time: number, prepareHistory = false, audio?:ProgramAudio, reduced=false, matte?: RenderClip, useSourceHandles=false) {
       const ids = clip.effects.filter(frameType);
       const mapEntries:[string,string|undefined][] = [
         ...ids.map((id):[string,string|undefined]=>[id,id === "track-matte" ? matte?.clip.assetId
@@ -129,7 +135,7 @@ export function makeFrameReader(asset: Asset, assets: Asset[], width: number, he
       for (const [id,input] of mapReaders) {
         if (!activeAssets.has(id)) { input.dispose(); mapReaders.delete(id); }
       }
-      time = Math.max(0,Math.min(time,clip.length-1/(fps*4)));
+      if (!useSourceHandles) time = Math.max(0,Math.min(time,clip.length-1/(fps*4)));
       if (prepareHistory && frameHistoryNeeded(ids) && (memory.previous.length === 0 || memory.at === undefined || time < memory.at || time-memory.at > .20)) {
         memory=resetMemory();
         for (let n=7;n>=1;n--) {

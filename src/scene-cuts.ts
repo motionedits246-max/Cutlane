@@ -65,6 +65,24 @@ export function createScenePainter(w:number,h:number) {
   return (ctx:Context,mode:string,p:number,outgoing:Picture,incoming:Picture,source:CutScene,time:number,fps:number)=>{
     ctx.clearRect(0,0,w,h);
     if(p<=0 || p>=1) {fill(ctx,p<=0?outgoing:incoming,w,h);return;}
+    if (mode === "studio-dissolve") {
+      fill(ctx,outgoing,w,h);
+      fill(ctx,incoming,w,h,1,.5,.5,p);
+      return;
+    }
+    if (mode === "studio-wipe") {
+      fill(ctx,outgoing,w,h);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0,0,p*w,h); ctx.clip();
+      fill(ctx,incoming,w,h);
+      ctx.restore();
+      return;
+    }
+    if (mode === "studio-push") {
+      ctx.drawImage(outgoing,-p*w,0,w,h);
+      ctx.drawImage(incoming,(1-p)*w,0,w,h);
+      return;
+    }
     if(paintStyle(ctx,mode,p,outgoing,incoming,w,h,source.options,time,fps)) return;
     const q=ease(p), intensity=Math.sin(Math.PI*p);
     const wave=source.audio;

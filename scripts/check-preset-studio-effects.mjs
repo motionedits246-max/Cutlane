@@ -127,3 +127,22 @@ test("Studio Clip Motion adds editable keys without changing timing or other cha
   assert.throws(() => makeStudioMotionKeys(clip, { ...recipe, effect: "zoom" }), /already has scale/);
   assert(!JSON.stringify(motionSnapshot({ ...recipe, source: "private.mp4" })).includes("private.mp4"));
 });
+
+test("Studio Transition uses real spare source frames and changes only the live cut", async () => {
+  const { initialStudioTransition: recipe, analyzeStudioCut, applyStudioTransition, transitionSnapshot } =
+    await import(await moduleUrl("transition-draft"));
+  const a = { id: "a", start: 0, length: 2, trackId: "v", assetId: "A", source: 0, rate: 2 };
+  const b = { id: "b", start: 2, length: 2, trackId: "v", assetId: "B", source: .2, rate: 1, volume: 73 };
+  const project = { fps: 30, tracks: [{ id: "v", kind: "video" }], clips: [a, b], assets: [
+    { id: "A", kind: "video", duration: 4.5, path: "out.webm" }, { id: "B", kind: "video", duration: 3, path: "in.webm" }] };
+  const info = analyzeStudioCut(project, "a", "b", recipe);
+  assert.equal(info.frames,12); assert.equal(info.shortened,true); assert.equal(info.at,2);
+  const next = applyStudioTransition(project, "a", "b", recipe);
+  assert.equal(next.clips[0], a);
+  const { transition, ...rest } = next.clips[1];
+  assert.deepEqual(rest,b);
+  assert.deepEqual(transition,{ from: "a", kind: "studio-dissolve", duration: .4, centered: true });
+  assert.throws(() => applyStudioTransition({ ...project, clips: [a, { ...b, source: 0 }] }, "a", "b", recipe), /spare source/);
+  assert.throws(() => applyStudioTransition({ ...project, clips: [a, { ...b, start: 2.5 }] }, "a", "b", recipe), /straight cut/);
+  assert(!JSON.stringify(transitionSnapshot({ ...recipe, out: "not-in-file" })).includes("not-in-file"));
+});

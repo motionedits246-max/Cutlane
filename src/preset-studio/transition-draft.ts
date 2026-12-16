@@ -28,10 +28,12 @@ export function analyzeStudioCut(project: Project, outgoingId: string, incomingI
   const lane = a && project.tracks.find((track) => track.id === a.trackId);
   if (!a || !b || a.trackId !== b.trackId || !lane || lane.kind !== "video" || lane.hidden || lane.locked ||
       Math.abs(a.start + a.length - b.start) > .002 || b.start <= a.start || a.length <= 0 || b.length <= 0 ||
-      a.compound || b.compound || a.retimeCurve || b.retimeCurve || b.transition && !b.transition.centered ||
+      [a, b].some((clip) => clip.compound || clip.layoutCell || clip.motionParent || clip.retimeCurve || clip.transformExpressions ||
+        clip.motions?.length || clip.effects?.length || clip.grades?.length || clip.cornerPin?.length || clip.masks?.some((m) => m.enabled)) ||
+      b.transition && !b.transition.centered ||
       project.clips.some((clip) => clip.id !== a.id && clip.id !== b.id && clip.trackId === lane.id &&
         clip.start < b.start + .002 && clip.start + clip.length > b.start - .002)) {
-    throw new Error("Choose a straight cut between adjacent clips on the same visible, unlocked track.");
+    throw new Error("Choose a straight cut between two simple picture clips on one visible, unlocked track.");
   }
   const mediaA = project.assets.find(({ id }) => id === a.assetId);
   const mediaB = project.assets.find(({ id }) => id === b.assetId);
@@ -53,6 +55,9 @@ export function applyStudioTransition(project: Project, outgoingId: string, inco
   if (plan.frames < 2) {
     throw new Error("Not enough spare source frames. Trim the outgoing clip’s end and incoming clip’s start, then close the gap.");
   }
-  const transition: CutTransition = { from: plan.a.id, kind: recipe.kind, duration: plan.seconds, centered: true };
+  const kinds: Record<StudioTransition["kind"], CutTransition["kind"]> = {
+    dissolve: "studio-dissolve", wipe: "studio-wipe", t041: "studio-push",
+  };
+  const transition: CutTransition = { from: plan.a.id, kind: kinds[recipe.kind], duration: plan.seconds, centered: true };
   return { ...project, clips: project.clips.map((c) => c.id === plan.b.id ? { ...c, transition } : c) };
 }

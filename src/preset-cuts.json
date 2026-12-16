@@ -1,4 +1,7 @@
 {
+  "studio-dissolve": {"name":"Studio Dissolve","duration":0.5,"mode":"field","rate":1,"power":0,"fade":"faces","scene":"studio-dissolve"},
+  "studio-wipe": {"name":"Studio Wipe","duration":0.5,"mode":"field","rate":1,"power":0,"fade":"faces","scene":"studio-wipe"},
+  "studio-push": {"name":"Studio Push","duration":0.5,"mode":"field","rate":1,"power":0,"fade":"faces","scene":"studio-push"},
   "t003": {
     "name": "Jump Cut",
     "duration": 0.27,
