@@ -1,3 +1,4 @@
+import { titleImageUrl } from "./title-photo-fill";
 import { compatibilityPreview } from "./preview-compatibility";
 import { MotionPath } from "./motion-path";
 import { resolveTrackMatte } from "./frame-reader";
@@ -1010,13 +1011,13 @@ export function Viewer({
                 const motion = visual?.animation;
                 const originalProfile = titleAnimation(motion?.id);
                 const shape = motion?.id === "vector-shape";
-                if (visual?.svg || visual?.lottie || visual?.rich || (originalProfile?.renderer === "canvas" && (!project.reduceTextMotion || shape)) ||
+                if (visual?.svg || visual?.lottie || visual?.rich || visual?.titleImage || (originalProfile?.renderer === "canvas" && (!project.reduceTextMotion || shape)) ||
                     (!motion && (visual?.autoFit || complexTitle(content)))) {
                   const editedTitle = preserveTransformScope(clip, { ...clip, text: content, textVisual: shape && project.reduceTextMotion
                     ? { ...visual, animation: { ...motion, strength: 0 } } : visual });
                   const layer = entries.find((entry) => entry.key === key);
                   return <div key={key} className="viewer-text-overlay" style={{ mixBlendMode: clip.blendMode }}>
-                    <TitlePreview clip={editedTitle} time={offset} width={project.width}
+                    <TitlePreview clip={editedTitle} imageUrl={titleImageUrl(editedTitle, project.assets)} time={offset} width={project.width}
                       height={project.height} timing={layer ? titleTiming(project,entries,layer) : {}} quality={quality} />
                     <div className={`viewer-title viewer-title-hit ${clip.caption ? "viewer-caption-title" : ""} ${focused ? "viewer-selected" : ""}`}
                       data-view-key={key} style={{

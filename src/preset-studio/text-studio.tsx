@@ -1,3 +1,4 @@
+import { decodeTitleImage, paintTitleImage, titleImageDefaults } from "../title-photo-fill";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Blend, Save, Type } from "lucide-react";
 import { createTrack, newClip, type Clip } from "../model";
@@ -29,10 +30,16 @@ function readTitles(): SavedTitle[] {
 }
 
 export function TextStudio({ width, height, close, effects, apply }: {
-  width: number; height: number; close: () => void; effects: () => void; apply: (fields: Partial<Clip>) => void;
+  width: number; height: number; close: () => void; effects: () => void; apply: (fields: Partial<Clip>, image?: File) => Promise<void>;
 }) {
   const [doc, setDoc] = useState(initialStudioText);
   const [name, setName] = useState("Animated title");
+  const [useImage, setUseImage] = useState(false);
+  const [photo, setPhoto] = useState<{ file: File; image: HTMLImageElement }>();
+  const [imageFit, setImageFit] = useState<{ x: number; y: number; zoom: number }>({ ...titleImageDefaults });
+  const [preparing, setPreparing] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const imageVersion = useRef(0);
   const [saved, setSaved] = useState(readTitles);
   const [notice, setNotice] = useState("Preview your title, then add it as editable text.");
   const [graph, setGraph] = useState(false);
@@ -44,9 +51,13 @@ export function TextStudio({ width, height, close, effects, apply }: {
   const dimensions = Math.max(1, width, height);
   const w = Math.max(1, Math.round(720 * width / dimensions)), h = Math.max(1, Math.round(720 * height / dimensions));
   const clip = useMemo(() => {
-    try { return { ...newClip(createTrack("text"), 0), ...editableStudioTitle(doc) }; }
+    try {
+      const title = { ...newClip(createTrack("text"), 0), ...editableStudioTitle(doc) };
+      if (useImage) title.textVisual = { ...title.textVisual, titleImage: { ...imageFit, assetId: "studio-preview" } };
+      return title;
+    }
     catch { return undefined; }
-  }, [doc]);
+  }, [doc, useImage, imageFit]);
 
   useEffect(() => {
     if (!playing) return;
@@ -66,12 +77,45 @@ export function TextStudio({ width, height, close, effects, apply }: {
     const paint = () => {
       if (!current) return;
       ctx.clearRect(0, 0, w, h);
-      if (clip) paintAdvancedTitle(ctx, clip, at);
+      if (clip && useImage && photo) paintTitleImage(ctx, clip, at, photo.image);
+      else if (clip && !useImage) paintAdvancedTitle(ctx, clip, at);
     };
     paint();
     void document.fonts.ready.then(paint);
     return () => { current = false; };
-  }, [clip, at, w, h]);
+  }, [clip, at, w, h, useImage, photo]);
+
+  async function pickImage(file?: File) {
+    if (!file || applying) return;
+    const version = ++imageVersion.current;
+    setPhoto(undefined);
+    setPreparing(false);
+    if (file.size > 20 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setNotice("Choose a PNG, JPEG or WebP under 20 MB.");
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreparing(true);
+    try {
+      const image = await decodeTitleImage(url);
+      if (version === imageVersion.current) { setPhoto({ file, image }); setNotice("Image clipped inside the text."); }
+    } catch (error) {
+      if (version === imageVersion.current) setNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      URL.revokeObjectURL(url);
+      if (version === imageVersion.current) setPreparing(false);
+    }
+  }
+  async function submit() {
+    if (!clip || applying || preparing || (useImage && !photo)) return;
+    setApplying(true);
+    try {
+      const title = editableStudioTitle(doc);
+      if (useImage) title.textVisual = { ...title.textVisual, titleImage: { ...imageFit, assetId: "studio-preview" } };
+      await apply(title, useImage ? photo?.file : undefined);
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+    finally { setApplying(false); }
+  }
 
   const change = <K extends keyof StudioText>(key: K, value: StudioText[K]) => {
     setDoc((prev) => ({ ...prev, [key]: value }));
@@ -100,10 +144,10 @@ export function TextStudio({ width, height, close, effects, apply }: {
 
   return <main className="ps-studio" aria-label="Preset Studio Text Animation">
     <header className="ps-header" data-tauri-drag-region>
-      <button onClick={close} aria-label="Leave Preset Studio"><ArrowLeft size={17} /></button>
+      <button onClick={close} disabled={applying} aria-label="Leave Preset Studio"><ArrowLeft size={17} /></button>
       <Blend size={19} /><strong>Preset Studio</strong><span className="ps-divider" />
-      <button onClick={effects}>Effects</button><span aria-current="page">Text Animation</span>
-      <div className="ps-spacer" /><WindowCaptionControls onClose={close} />
+      <button onClick={effects} disabled={applying}>Effects</button><span aria-current="page">Text Animation</span>
+      <div className="ps-spacer" /><WindowCaptionControls onClose={applying ? undefined : close} />
     </header>
     <div className="ps-workspace">
       <aside className="ps-panel">
@@ -126,11 +170,23 @@ export function TextStudio({ width, height, close, effects, apply }: {
       </section>
       <aside className="ps-panel ps-inspector">
         <h2>Appearance</h2>
-        <label>Fill<select value={doc.fill.kind} onChange={(event) => change("fill", event.target.value === "gradient"
-          ? { kind: "gradient", first: doc.fill.first, second: "#71D5E4" } : { kind: "solid", first: doc.fill.first })}>
-          <option value="solid">Solid color</option><option value="gradient">Two-color gradient</option></select></label>
-        <div className="ps-color-pair"><label>{doc.fill.kind === "solid" ? "Color" : "Top color"}<input type="color" value={doc.fill.first} onChange={(e) => color("first", e.target.value)} /></label>
-          {doc.fill.kind === "gradient" && <label>Bottom color<input type="color" value={doc.fill.second} onChange={(e) => color("second", e.target.value)} /></label>}</div>
+        <label>Fill<select disabled={applying} value={useImage ? "image" : doc.fill.kind} onChange={(event) => {
+          const kind = event.target.value;
+          setUseImage(kind === "image");
+          if (kind === "image") { setNotice("Choose a still to clip inside the glyphs."); return; }
+          change("fill", kind === "gradient" ? { kind: "gradient", first: doc.fill.first, second: "#71D5E4" }
+            : { kind: "solid", first: doc.fill.first });
+        }}><option value="solid">Solid color</option><option value="gradient">Two-color gradient</option>
+          <option value="image">Image inside text</option></select></label>
+        {useImage ? <>
+          <label className="ps-input"><Type size={16} /><span>Choose fill image<small>{photo?.file.name ?? "PNG, JPEG or WebP"}</small></span>
+            <input type="file" aria-label="Choose fill image" accept="image/png,image/jpeg,image/webp" disabled={applying}
+              onChange={(e) => { void pickImage(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} /></label>
+          {(["zoom", "x", "y"] as const).map((key) => <label key={key}>{key === "zoom" ? "Image zoom" : key === "x" ? "Image pan X" : "Image pan Y"}
+            <input type="range" aria-label={`Image ${key}`} disabled={applying} min={key === "zoom" ? 100 : -100}
+              max={key === "zoom" ? 300 : 100} value={imageFit[key]} onChange={(e) => setImageFit({ ...imageFit, [key]: Number(e.target.value) })} /></label>)}
+        </> : <div className="ps-color-pair"><label>{doc.fill.kind === "solid" ? "Color" : "Top color"}<input type="color" value={doc.fill.first} onChange={(e) => color("first", e.target.value)} /></label>
+          {doc.fill.kind === "gradient" && <label>Bottom color<input type="color" value={doc.fill.second} onChange={(e) => color("second", e.target.value)} /></label>}</div>}
         <h2>Timing</h2>
         <label>Duration · {doc.seconds.toFixed(1)} s<input type="range" min="1" max="12" step=".1" value={doc.seconds}
           onChange={(e) => setDoc((old) => { const seconds = Number(e.target.value); const scale = Math.min(1, seconds / (old.intro + old.outro || 1));
@@ -147,16 +203,17 @@ export function TextStudio({ width, height, close, effects, apply }: {
         </div>}
         <h2>My Text Presets</h2>
         <label>Preset name<input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <button disabled={!clip || !name.trim()} onClick={save}><Save size={15} /> Save title preset</button>
+        {useImage && <p>Image fills are saved in the project, not in the text preset library.</p>}
+        <button disabled={!clip || !name.trim() || useImage || applying} onClick={save}><Save size={15} /> Save title preset</button>
         {saved.length > 0 && <select aria-label="Load text preset" value="" onChange={(e) => {
           const picked = saved[Number(e.target.value)]; if (!picked) return;
-          setDoc(snapshotTitle(picked.document)); setName(picked.name); setFrame(18); setPlaying(false);
+          setUseImage(false); setDoc(snapshotTitle(picked.document)); setName(picked.name); setFrame(18); setPlaying(false);
           setNotice(`Loaded “${picked.name}”.`);
         }}><option value="" disabled>Choose a saved title</option>{saved.map((item, i) => <option key={item.name} value={i}>{item.name}</option>)}</select>}
       </aside>
     </div>
     <footer className="ps-footer"><div role="status">{notice}</div>
-      <button className="ps-apply" disabled={!clip} onClick={() => { if (clip) apply(editableStudioTitle(doc)); }}><Type size={15} /> Add editable title</button>
+      <button className="ps-apply" disabled={!clip || applying || preparing || (useImage && !photo)} onClick={() => void submit()}><Type size={15} /> Add editable title</button>
     </footer>
   </main>;
 }

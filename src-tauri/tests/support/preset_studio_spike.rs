@@ -124,3 +124,23 @@ fn preset_studio_encode_opaque_clip_with_exact_frame_count() {
     sample(2, [126, 30, 126]);
     sample(4, [12, 40, 240]);
 }
+
+#[test]
+fn studio_image_fill_survives_project_serialization_and_requires_canvas_frames() {
+    let mut title = clip("photo-title", "text", "unused", 0.25, 1.);
+    title["assetId"] = Value::Null;
+    title["text"] = json!("नमस्ते");
+    // No rich style is present; the image binding itself must request staging.
+    let fill = json!({"assetId":"still-source","x":24.0,"y":-11.0,"zoom":175.0});
+    title["textVisual"] = json!({"titleImage":fill});
+    let project: Project = serde_json::from_value(json!({
+        "version":1,"name":"Image title","width":320,"height":240,"fps":24,
+        "assets":[],"tracks":[track("text","text")],"clips":[title]
+    })).unwrap();
+    let saved = serde_json::to_value(&project).unwrap();
+    assert_eq!(saved["clips"][0]["textVisual"]["titleImage"], fill);
+    let reopened: Project = serde_json::from_value(saved).unwrap();
+    let plans = media::title_frame_plan(&reopened, None);
+    assert_eq!(plans.len(), 1);
+    assert_eq!((plans[0].clip_id.as_str(), plans[0].first, plans[0].count), ("photo-title", 6, 24));
+}

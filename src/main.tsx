@@ -3624,9 +3624,22 @@ function App() {
     setStudio(false);
   }
 
-  function applyStudioTitle(fields: Partial<Clip>) {
+  async function applyStudioTitle(fields: Partial<Clip>, image?: File) {
     const at = roundTime(Math.max(0, home ? 0 : position.current), project.fps);
-    placeOverlay("text", at, fields);
+    const epoch = projectEpoch.current;
+    let asset: Asset | undefined;
+    if (fields.textVisual?.titleImage) {
+      if (!image) throw new Error("Choose the image for this title first.");
+      asset = await prepareGeneratedAsset(image);
+      if (epoch !== projectEpoch.current) {
+        if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
+        throw new Error("The project changed while importing the title image.");
+      }
+      if (asset.kind !== "image") throw new Error("Title fills must be still images.");
+      fields = { ...fields, textVisual: { ...fields.textVisual,
+        titleImage: { ...fields.textVisual.titleImage, assetId: asset.id } } };
+    }
+    placeOverlay("text", at, fields, undefined, undefined, asset);
     setMode("Edit");
     setTab("Text");
     setHome(false);
@@ -5558,6 +5571,7 @@ function App() {
     properties: Partial<Clip>,
     target?: Track,
     before?: string,
+    importAsset?: Asset,
   ) {
     let lane =
       target ??
@@ -5587,7 +5601,8 @@ function App() {
       tracks = created.tracks;
     }
     const item = { ...newClip(lane, at), ...properties, length };
-    commit((p) => ({ ...p, tracks, clips: [...p.clips, item] }));
+    commit((p) => ({ ...p, tracks, clips: [...p.clips, item],
+      assets: importAsset ? [...p.assets, importAsset] : p.assets }));
     setClipSelection(item.id);
     setPlaying(false);
     position.current = at;

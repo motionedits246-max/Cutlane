@@ -1,3 +1,4 @@
+import { decodeTitleImage, paintTitleImage, titleImageUrl } from "./title-photo-fill";
 import { AI_FRAME_MAX_BASE64, type AiVisionFrame } from "./ai-vision";
 import { effectStyleUsesAudio } from "./effect-styles";
 import { makeFrameReader, resolveTrackMatte } from "./frame-reader";
@@ -61,10 +62,14 @@ function applyGrade(input: CanvasRenderingContext2D, buffer: CanvasRenderingCont
   }
 }
 
-function drawTitle(ctx: CanvasRenderingContext2D, entry: RenderClip, at: number, project: Project, layers: RenderClip[]) {
+async function drawTitle(ctx: CanvasRenderingContext2D, entry: RenderClip, at: number, project: Project, layers: RenderClip[]) {
   const { clip } = entry;
   const age = clamp(at - clip.start, 0, clip.length);
   const style = clip.textVisual;
+  if (style?.titleImage) {
+    paintTitleImage(ctx, clip, age, await decodeTitleImage(titleImageUrl(clip, project.assets)));
+    return true;
+  }
   if (style?.svg || style?.lottie) return false;
   if (style?.rich || style?.autoFit || style?.font?.startsWith("system:") || titleAnimation(style?.animation?.id)?.renderer === "canvas") {
     paintAdvancedTitle(ctx, clip, age, titleTiming(project, layers, entry));
@@ -106,7 +111,7 @@ export async function captureAiTimelineFrame(project: Project, requested: unknow
   for (const entry of visible) {
     signal?.throwIfAborted();
     if (entry.track.kind === "text") {
-      painted = drawTitle(output, entry, at, project, layers) || painted;
+      painted = (await drawTitle(output, entry, at, project, layers)) || painted;
       continue;
     }
     const { clip } = entry;

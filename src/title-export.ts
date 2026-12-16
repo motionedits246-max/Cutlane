@@ -1,3 +1,4 @@
+import { decodeTitleImage, paintTitleImage, titleImageUrl } from "./title-photo-fill";
 import { effectStyleUsesAudio } from "./effect-styles";
 import { makeSceneReader } from "./scene-reader";
 import { cutScene } from "./preset-cut-preview";
@@ -73,6 +74,8 @@ export async function prepareExportTitles(project: Project, start: ExportStart) 
     const item = layers.find(({ clip }) => clip.id === plan.clipId && Math.abs(clip.start-plan.origin) < .000001);
     if (!item) throw new Error("An animated preset is missing from the export timeline.");
     const timing = item.track.kind === "text" ? titleTiming(project,layers,item) : undefined;
+    const image = item.track.kind === "text" && item.clip.textVisual?.titleImage
+      ? await decodeTitleImage(titleImageUrl(item.clip, project.assets)) : undefined;
     const artwork = item.clip.textVisual?.svg ? await loadArtwork(item.clip.textVisual.svg, !!item.clip.textVisual.svgDraw) : undefined;
     const lottie = item.clip.textVisual?.lottie ? await loadLottie(item.clip.textVisual.lottie, Math.max(project.width, project.height)) : undefined;
     const rasterSource=plan.raster && project.assets.find((asset)=>asset.id===item.clip.assetId);
@@ -131,7 +134,8 @@ export async function prepareExportTitles(project: Project, start: ExportStart) 
           const title = shape && style?.animation ? { ...item.clip, textVisual: {
             ...style, animation: { ...style.animation, strength: 0 },
           } } : item.clip;
-          if (lottie) lottie.paint(ctx, title, Math.max(0, time));
+          if (image) paintTitleImage(ctx, title, Math.max(0, time), image);
+          else if (lottie) lottie.paint(ctx, title, Math.max(0, time));
           else if (artwork) paintArtwork(ctx, artwork, title, Math.max(0, time));
           else paintAdvancedTitle(ctx,title,Math.max(0,time),timing);
         }

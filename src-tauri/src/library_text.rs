@@ -17,6 +17,8 @@ pub(crate) struct Visual {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rich: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_image: Option<TitleImage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_fit: Option<TextBoxFit>,
     pub style: Option<String>,
     pub layout: Option<String>,
@@ -31,6 +33,15 @@ pub(crate) struct Visual {
     pub blur_in: Option<bool>,
     pub scroll_period: Option<f64>,
     pub count: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TitleImage {
+    pub asset_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
 }
 
 #[derive(Deserialize, Serialize)]

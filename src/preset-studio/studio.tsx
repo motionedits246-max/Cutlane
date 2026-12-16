@@ -28,7 +28,7 @@ function savedEffects(): Effect[] {
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 type StudioProps = { close: () => void; desktop: boolean; width: number; height: number; apply: (asset: Asset) => void };
-export function PresetStudio(props: StudioProps & { applyTitle: (fields: Partial<Clip>) => void }) {
+export function PresetStudio(props: StudioProps & { applyTitle: (fields: Partial<Clip>, image?: File) => Promise<void> }) {
   const [mode, setMode] = useState<"effects" | "text">("effects");
   const [visitedText, setVisitedText] = useState(false);
   return <>

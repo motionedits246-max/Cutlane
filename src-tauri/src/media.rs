@@ -1745,7 +1745,7 @@ fn project_layers(project: &Project) -> Vec<RenderLayer<'_>> {
 
 fn needs_title_frames(project: &Project, clip: &Clip, shape_plain_text: bool) -> bool {
     let style = clip.text_visual.as_ref();
-    if style.is_some_and(|style| style.svg.is_some() || style.rich.is_some() || style.lottie.is_some()
+    if style.is_some_and(|style| style.svg.is_some() || style.rich.is_some() || style.lottie.is_some() || style.title_image.is_some()
         || style.font.as_deref().is_some_and(|font| font.starts_with("system:"))) { return true; }
     match style.and_then(|style| style.animation.as_ref()) {
         None => style.is_some_and(|style| style.auto_fit.is_some()) || shape_plain_text && clip.text.as_deref().unwrap_or(&clip.label).chars().any(|ch|

@@ -1,3 +1,4 @@
+import type { TitleImageFill } from "./title-photo-fill";
 import type { CSSProperties } from "react";
 import type { Key } from "./model";
 import { validTitleAnimation, type TitleAnimation } from "./title-motion";
@@ -18,6 +19,7 @@ export type TextVisual = {
   lottie?: LottieGraphic;
   svgDraw?: number;
   rich?: RichTitle;
+  titleImage?: TitleImageFill;
   autoFit?: { width: number; height: number };
   style?: (typeof textStyles)[number];
   layout?: "headline";
@@ -87,6 +89,8 @@ export function validTextVisual(value: unknown): value is TextVisual {
   const variant = value as TextVisual;
   const color = (input?: string) => input === undefined || /^#[0-9a-f]{6}$/i.test(input);
   return (variant.style === undefined || textStyles.includes(variant.style))
+    // Project-local image bindings are not portable through the legacy clip preset format.
+    && variant.titleImage === undefined
     && (variant.rich === undefined || validRichTitle(variant.rich))
     && (variant.svg === undefined || typeof variant.svg === "string" && variant.svg.length <= 450_000)
     && (variant.svgDraw === undefined || Number.isFinite(variant.svgDraw) && variant.svgDraw >= 0 && variant.svgDraw <= 8)
