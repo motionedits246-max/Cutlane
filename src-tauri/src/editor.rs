@@ -2589,6 +2589,54 @@ pub async fn upload_title_frames(app: AppHandle, request: tauri::ipc::Request<'_
     }).await
 }
 
+/// Derive a still matte inside the local cutout worker without importing either image.
+#[tauri::command]
+pub async fn cutout_studio_still(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response> {
+    let id = request.headers().get("x-cutlane-job").and_then(|v| v.to_str().ok())
+        .ok_or("Missing Preset Studio job.")?.to_owned();
+    uuid::Uuid::parse_str(&id).map_err(str_error)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected a PNG for image B.".into());
+    };
+    if bytes.len() < 33 || bytes.len() > 20 * 1024 * 1024 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || &bytes[12..16] != b"IHDR" {
+        return Err("Image B must be a PNG smaller than 20 MB.".into());
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    if !(1..=2048).contains(&width) || !(1..=2048).contains(&height) {
+        return Err("Image B is too large to prepare a subject.".into());
+    }
+    let input = bytes.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let state = app.state::<EditorJobs>();
+        let mut active = state.0.lock().map_err(str_error)?;
+        if !active.is_empty() { return Err("Wait for the current background job to finish.".into()); }
+        active.insert(id.clone(), stop.clone());
+    }
+    worker(move || {
+        let result = (|| {
+            let work = tempfile::tempdir().map_err(str_error)?;
+            let source = work.path().join("plate.png");
+            let output = work.path().join("subject.png");
+            fs::write(&source, &input).map_err(str_error)?;
+            let tools = ffmpeg(&app);
+            let asset = tools.probe(&source, id.clone(), work.path())?;
+            if asset.kind != "image" { return Err("Image B is not a readable still image.".into()); }
+            let home = app.path().app_data_dir().map_err(str_error)?;
+            let (runtime, model) = crate::cutout::ensure_engine(&home.join("cutout-engine-v1"), &offline_flag(&app)?, &stop, |_, _| {})?;
+            let executable = std::env::current_exe().map_err(str_error)?;
+            crate::cutout::process(&tools, &asset, &output, &executable, &runtime, &model, &stop, |_, _| {})?;
+            if stop.load(Ordering::Relaxed) { return Err("Canceled".into()); }
+            let bytes = fs::read(output).map_err(str_error)?;
+            Ok(tauri::ipc::Response::new(bytes))
+        })();
+        if let Ok(mut active) = app.state::<EditorJobs>().0.lock() { active.remove(&id); }
+        result
+    }).await
+}
+
 #[tauri::command]
 pub fn start_cutout(app: AppHandle, id: String, asset: Asset) -> Result<()> {
     uuid::Uuid::parse_str(&id).map_err(str_error)?;

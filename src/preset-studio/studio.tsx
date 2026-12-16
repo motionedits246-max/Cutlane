@@ -3,7 +3,9 @@ import { ArrowLeft, Blend, Film, ImagePlus, Save } from "lucide-react";
 import { WindowCaptionControls } from "../window-chrome";
 import type { Asset } from "../model";
 import { effectRate, initialEffect, outputSize, snapshot, studioVaultKey, type Effect } from "./effect";
-import { imageFrom, paintEffect, renderEffect } from "./render-effect";
+import { extractSubject, imageFrom, paintEffect, renderEffect } from "./render-effect";
+import { defaultReveal } from "./reveal";
+import { cancelJob } from "../desktop";
 import "./studio.css";
 
 export type Still = { name: string; image: HTMLImageElement };
@@ -28,6 +30,10 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
 }) {
   const [recipe, setRecipe] = useState(initialEffect);
   const [stills, setStills] = useState<Partial<Record<"A" | "B", Still>>>({});
+  const [subject, setSubject] = useState<HTMLImageElement>();
+  const [cutoutJob, setCutoutJob] = useState<string>();
+  const cutoutId = useRef<string | undefined>(undefined);
+  const hasPreview = !!stills.A && !!stills.B && (!recipe.reveal || !!subject);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [advanced, setAdvanced] = useState(false);
@@ -43,7 +49,10 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
   const pw = Math.max(1, Math.round(640 * width / size));
   const ph = Math.max(1, Math.round(640 * height / size));
   const currentFrame = Math.min(frame, recipe.frames - 1);
-  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => () => {
+    pending.current?.abort();
+    if (cutoutId.current) void cancelJob(cutoutId.current).catch(() => {});
+  }, []);
   useEffect(() => {
     if (!playing) return;
     const start = performance.now();
@@ -57,15 +66,15 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
   useEffect(() => {
     const canvas = preview.current;
     if (!canvas) return;
-    if (!stills.A || !stills.B) {
+    if (!stills.A || !stills.B || (recipe.reveal && !subject)) {
       canvas.getContext("2d")?.clearRect(0, 0, pw, ph);
       return;
     }
     const buffer = (plate.current ??= document.createElement("canvas"));
     if (buffer.width !== pw || buffer.height !== ph) { buffer.width = pw; buffer.height = ph; }
-    try { paintEffect(canvas, buffer, stills.A.image, stills.B.image, recipe, currentFrame); }
+    try { paintEffect(canvas, buffer, stills.A.image, stills.B.image, recipe, currentFrame, subject); }
     catch (error) { setStatus(message(error)); }
-  }, [stills, recipe, currentFrame, pw, ph]);
+  }, [stills, recipe, currentFrame, subject, pw, ph]);
 
   async function pick(slot: "A" | "B", file?: File) {
     if (!file) return;
@@ -76,6 +85,7 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
       const image = await imageFrom(url);
       if (stamp === version.current[slot]) {
         setStills((old) => ({ ...old, [slot]: { name: file.name, image } }));
+        if (slot === "B") setSubject(undefined);
         setStatus(`Loaded image ${slot}.`);
       }
     } catch (error) { if (stamp === version.current[slot]) setStatus(message(error)); }
@@ -84,12 +94,37 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
   async function samples() {
     const va = ++version.current.A, vb = ++version.current.B;
     try {
-      const [a, b] = await Promise.all([demo("A"), demo("B")]);
+      const source = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><circle cx="430" cy="171" r="76" fill="#d4b4e0"/></svg>';
+      const [a, b, matte] = await Promise.all([demo("A"), demo("B"), imageFrom("data:image/svg+xml;charset=utf-8," + encodeURIComponent(source))]);
       if (va === version.current.A && vb === version.current.B) {
         setStills({ A: { name: "Sample A", image: a }, B: { name: "Sample B", image: b } });
-        setStatus("Sample images loaded. Scrub to preview the dissolve.");
+        setSubject(matte);
+        setStatus("Sample images loaded. Scrub to preview the effect.");
       }
     } catch (error) { setStatus(message(error)); }
+  }
+  async function prepareSubject() {
+    if (!stills.B || !desktop || pending.current) return;
+    const controller = new AbortController();
+    const id = crypto.randomUUID();
+    pending.current = controller;
+    cutoutId.current = id;
+    setCutoutJob(id);
+    setWorking(true);
+    setPlaying(false);
+    setStatus("Removing the background from image B locally. First use may download the model.");
+    try {
+      const image = await extractSubject(stills.B.image, id, controller.signal);
+      if (!controller.signal.aborted) {
+        setSubject(image);
+        setStatus("Subject ready. Scrub to preview the reveal.");
+      }
+    } catch (error) { setStatus(controller.signal.aborted ? "Cutout canceled." : message(error)); }
+    finally { cutoutId.current = undefined; setCutoutJob(undefined); pending.current = null; setWorking(false); }
+  }
+  function cancel() {
+    pending.current?.abort();
+    if (cutoutJob) void cancelJob(cutoutJob).catch(() => {});
   }
   function save() {
     try {
@@ -101,14 +136,14 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
     } catch (error) { setStatus(message(error)); }
   }
   async function render() {
-    if (!stills.A || !stills.B || !desktop || pending.current) return;
+    if (!stills.A || !stills.B || !hasPreview || !desktop || pending.current) return;
     ++version.current.A; ++version.current.B;
     const controller = new AbortController();
     pending.current = controller;
     setWorking(true); setPlaying(false);
     try {
       const asset = await renderEffect(snapshot(recipe), stills.A.image, stills.B.image, outputSize(width, height),
-        (progress) => { setStatus(progress); setEncoding(progress.startsWith("Encoding")); }, controller.signal);
+        (progress) => { setStatus(progress); setEncoding(progress.startsWith("Encoding")); }, controller.signal, subject);
       if (!controller.signal.aborted) apply(asset);
     } catch (error) { setStatus(controller.signal.aborted ? "Render canceled. No clips were added." : message(error)); }
     finally { pending.current = null; setWorking(false); setEncoding(false); }
@@ -133,13 +168,17 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
         </label>)}
         <button onClick={() => void samples()} disabled={working}>Use sample pair</button>
         <h2>Steps</h2>
-        <ol><li>Show image A</li><li>Dissolve to image B</li></ol>
+        {recipe.reveal ? <ol><li>Show image A</li><li>Raise subject from B</li><li>Reveal intact image B</li></ol>
+          : <ol><li>Show image A</li><li>Dissolve to image B</li></ol>}
+        {recipe.reveal && <button disabled={working || !stills.B || !desktop} onClick={() => void prepareSubject()}>
+          {subject ? "Refresh subject from B" : "Remove background from B"}
+        </button>}
       </aside>
       <section className="ps-view" aria-label="Preview">
         <div className="ps-screen"><canvas ref={preview} width={pw} height={ph} aria-label="A/B effect preview" />
-          {(!stills.A || !stills.B) && <p><Film size={22} /> Add both images to preview</p>}</div>
+          {!hasPreview && <p><Film size={22} />{stills.A && stills.B ? "Prepare the subject from image B" : "Add both images to preview"}</p>}</div>
         <div className="ps-transport">
-          <button onClick={() => { if (!playing) setFrame(0); setPlaying(!playing); }} disabled={working || !stills.A || !stills.B}>{playing ? "Pause" : "Play"}</button>
+          <button onClick={() => { if (!playing) setFrame(0); setPlaying(!playing); }} disabled={working || !hasPreview}>{playing ? "Pause" : "Play"}</button>
           <input type="range" aria-label="Preview frame" min={0} max={recipe.frames - 1} value={currentFrame}
             onChange={(event) => { setPlaying(false); setFrame(Number(event.target.value)); }} />
           <output>{currentFrame + 1} / {recipe.frames}</output>
@@ -147,27 +186,43 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
       </section>
       <aside className="ps-panel ps-inspector">
         <h2>Effect settings</h2>
+        <label>Effect<select disabled={working} value={recipe.reveal ? "reveal" : "dissolve"} onChange={(event) => {
+          const reveal = event.target.value === "reveal";
+          setRecipe({ ...recipe, name: recipe.name === "A/B dissolve" || recipe.name === "Rising subject" ? (reveal ? "Rising subject" : "A/B dissolve") : recipe.name,
+            reveal: reveal ? defaultReveal : undefined });
+          setPlaying(false); setFrame(0); setAdvanced(false);
+        }}><option value="dissolve">A/B dissolve</option><option value="reveal">Rising subject</option></select></label>
         <label>Preset name<input value={recipe.name} maxLength={64} disabled={working}
           onChange={(event) => setRecipe({ ...recipe, name: event.target.value })} /></label>
         <label>Duration · {(recipe.frames / effectRate).toFixed(1)} s<input type="range" min={30} max={150} step={3} value={recipe.frames}
           disabled={working} onChange={(event) => setRecipe({ ...recipe, frames: Number(event.target.value) })} /></label>
         {(["A", "B"] as const).map((slot) => <label key={slot}>Image {slot} fit<select disabled={working} value={recipe[`fit${slot}`]}
           onChange={(e) => setRecipe({ ...recipe, [`fit${slot}`]: e.target.value })}><option value="cover">Fill canvas</option><option value="contain">Fit inside</option></select></label>)}
-        <button onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>Edit curve</button>
-        {advanced && <label>Dissolve curve<select value={recipe.curve} disabled={working}
+        <button onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>{recipe.reveal ? "Edit reveal timing" : "Edit curve"}</button>
+        {advanced && recipe.reveal && (["riseStart", "riseEnd", "revealEnd"] as const).map((key, index) => {
+          const timing = recipe.reveal!;
+          const min = index === 0 ? 0 : index === 1 ? timing.riseStart + .02 : timing.riseEnd + .02;
+          const max = index === 0 ? timing.riseEnd - .02 : index === 1 ? timing.revealEnd - .02 : 1;
+          return <label key={key}>{["Start rise", "Finish rise", "Full B"][index]} · {Math.round(timing[key] * 100)}%
+            <input type="range" disabled={working} min={Math.round(min * 100)} max={Math.round(max * 100)}
+              value={Math.round(timing[key] * 100)}
+              onChange={(event) => setRecipe({ ...recipe, reveal: { ...timing, [key]: Number(event.target.value) / 100 } })} />
+          </label>;
+        })}
+        {advanced && !recipe.reveal && <label>Dissolve curve<select value={recipe.curve} disabled={working}
           onChange={(e) => setRecipe({ ...recipe, curve: e.target.value === "smooth" ? "smooth" : "linear" })}>
           <option value="linear">Linear</option><option value="smooth">Ease in and out</option></select></label>}
         <h2>My Presets</h2>
-        <p>Pack summary: 2 image slots, 1 dissolve, 0 included images.</p>
+        <p>Pack summary: 2 image slots, {recipe.reveal ? "1 subject rise and reveal" : "1 dissolve"}, no images or mattes.</p>
         <button onClick={save} disabled={working || !recipe.name.trim()}><Save size={15} /> Save preset</button>
         {vault.length > 0 && <select aria-label="Load saved effect" disabled={working} value="" onChange={(event) => {
-          setRecipe(vault[Number(event.target.value)]); setFrame(0); setPlaying(false);
+          setRecipe(vault[Number(event.target.value)]); setFrame(0); setPlaying(false); setAdvanced(false);
         }}><option value="" disabled>Choose a saved effect</option>{vault.map((item, index) => <option key={item.name} value={index}>{item.name}</option>)}</select>}
       </aside>
     </div>
     <footer className="ps-footer"><div role="status">{status}{!desktop && <small> MP4 rendering is available in the Windows desktop app.</small>}</div>
-      {working && !encoding && <button onClick={() => pending.current?.abort()}>Cancel</button>}
-      <button className="ps-apply" disabled={!desktop || working || !stills.A || !stills.B || !recipe.name.trim()} onClick={() => void render()}>
+      {working && !encoding && <button onClick={cancel}>Cancel</button>}
+      <button className="ps-apply" disabled={!desktop || working || !hasPreview || !recipe.name.trim()} onClick={() => void render()}>
         <Film size={15} /> Render &amp; Apply
       </button>
     </footer>

@@ -1,9 +1,10 @@
+import { revealPose } from "./reveal";
 import { invoke } from "@tauri-apps/api/core";
 import type { Asset } from "../model";
 import { effectRate, opacityB, placement, type Effect } from "./effect";
 
 export function paintEffect(canvas: HTMLCanvasElement, plate: HTMLCanvasElement, a: HTMLImageElement,
-  b: HTMLImageElement, recipe: Effect, frame: number) {
+  b: HTMLImageElement, recipe: Effect, frame: number, subject?: HTMLImageElement) {
   const { width, height } = canvas;
   const ctx = canvas.getContext("2d", { alpha: false }), next = plate.getContext("2d", { alpha: false });
   if (!ctx || !next) throw new Error("Canvas rendering is unavailable.");
@@ -11,8 +12,20 @@ export function paintEffect(canvas: HTMLCanvasElement, plate: HTMLCanvasElement,
   ctx.fillRect(0, 0, width, height);
   next.fillRect(0, 0, width, height);
   ctx.drawImage(a, ...placement(width, height, a.naturalWidth, a.naturalHeight, recipe.fitA));
-  next.drawImage(b, ...placement(width, height, b.naturalWidth, b.naturalHeight, recipe.fitB));
-  ctx.globalAlpha = opacityB(recipe, frame);
+  const rect = placement(width, height, b.naturalWidth, b.naturalHeight, recipe.fitB);
+  if (recipe.reveal) {
+    if (!subject) throw new Error("Prepare the subject from image B before rendering.");
+    const pose = revealPose(recipe.reveal, frame, recipe.frames);
+    if (pose.subject) {
+      // Both subject and intact B are registered to the same source rectangle.
+      ctx.drawImage(subject, rect[0], rect[1] + (height - rect[1]) * pose.offsetY, rect[2], rect[3]);
+    }
+    next.drawImage(b, ...rect);
+    ctx.globalAlpha = pose.fullB;
+  } else {
+    next.drawImage(b, ...rect);
+    ctx.globalAlpha = opacityB(recipe, frame);
+  }
   ctx.drawImage(plate, 0, 0);
   ctx.globalAlpha = 1;
 }
@@ -29,7 +42,7 @@ export function imageFrom(url: string) {
 }
 
 export async function renderEffect(recipe: Effect, a: HTMLImageElement, b: HTMLImageElement, size: { width: number; height: number },
-  progress: (message: string) => void, signal: AbortSignal) {
+  progress: (message: string) => void, signal: AbortSignal, subject?: HTMLImageElement) {
   const id = crypto.randomUUID();
   const canvas = Object.assign(document.createElement("canvas"), size);
   const plate = Object.assign(document.createElement("canvas"), size);
@@ -54,7 +67,7 @@ export async function renderEffect(recipe: Effect, a: HTMLImageElement, b: HTMLI
     }
     for (let frame = 0; frame < recipe.frames; frame++) {
       signal.throwIfAborted();
-      paintEffect(canvas, plate, a, b, recipe, frame);
+      paintEffect(canvas, plate, a, b, recipe, frame, subject);
       const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) =>
         value ? resolve(value) : reject(new Error("Could not encode this preset frame.")), "image/png"));
       const png = new Uint8Array(await blob.arrayBuffer());
@@ -70,4 +83,25 @@ export async function renderEffect(recipe: Effect, a: HTMLImageElement, b: HTMLI
     await invoke("discard_studio_render", { id }).catch(() => {});
     canvas.width = plate.width = 0;
   }
+}
+
+
+export async function extractSubject(image: HTMLImageElement, id: string, signal: AbortSignal) {
+  const k = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = Object.assign(document.createElement("canvas"), {
+    width: Math.max(1, Math.round(image.naturalWidth * k)), height: Math.max(1, Math.round(image.naturalHeight * k)),
+  });
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) throw new Error("Could not read image B.");
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((v) =>
+    v ? resolve(v) : reject(new Error("Could not prepare image B.")), "image/png"));
+  const bytes = await png.arrayBuffer();
+  canvas.width = canvas.height = 0;
+  signal.throwIfAborted();
+  const result = await invoke<ArrayBuffer>("cutout_studio_still", bytes, { headers: { "x-cutlane-job": id } });
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(new Blob([result], { type: "image/png" }));
+  try { return await imageFrom(url); }
+  finally { URL.revokeObjectURL(url); }
 }

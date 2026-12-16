@@ -11,7 +11,10 @@ async function moduleUrl(name, rewrite = (source) => source) {
   return `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`;
 }
 const stage = await moduleUrl("frame-spike");
-const fx = await import(await moduleUrl("effect", (s) => s.replace('"./frame-spike"', JSON.stringify(stage))));
+const resolveStage = (s) => s.replace('"./frame-spike"', JSON.stringify(stage));
+const revealModule = await moduleUrl("reveal", resolveStage);
+const { revealPose, revealPixel, defaultReveal } = await import(revealModule);
+const fx = await import(await moduleUrl("effect", (s) => resolveStage(s).replace('"./reveal"', JSON.stringify(revealModule))));
 
 test("saving a preset packs final settings only, in canonical order", () => {
   const a = fx.snapshot({ ...fx.initialEffect, name: " My dissolve ", undo: [{ operation: "cutout" }],
@@ -37,4 +40,17 @@ test("fit is centered and output dimensions are bounded for opaque MP4", () => {
   assert.deepEqual(fx.outputSize(1080, 1920), { width: 1080, height: 1920 });
   assert.throws(() => fx.outputSize(1920, 1081));
   assert.throws(() => fx.outputSize(1920, 1920));
+});
+
+
+test("reveal uses the same registered B, without double alpha at the handoff", () => {
+  const { reveal } = fx.snapshot({ ...fx.initialEffect, reveal: { ...defaultReveal, png: "not saved" } });
+  assert.deepEqual(reveal, defaultReveal);
+  assert.deepEqual(revealPose(reveal, 0, 101), { subject: false, offsetY: 1, fullB: 0 });
+  assert.deepEqual(revealPose(reveal, 62, 101), { subject: true, offsetY: 0, fullB: 0 });
+  assert.deepEqual(revealPose(reveal, 88, 101), { subject: false, offsetY: 0, fullB: 1 });
+  assert.ok(revealPose(reveal, 42, 101).offsetY > 0);
+  assert.equal(revealPixel(20, 220, .6, 0.5), 180);
+  for (const x of [0, .25, .5, .75, 1]) assert.equal(revealPixel(20, 220, 1, x), 220);
+  assert.throws(() => fx.snapshot({ ...fx.initialEffect, reveal: { ...reveal, riseEnd: .95 } }));
 });

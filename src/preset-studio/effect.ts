@@ -1,7 +1,9 @@
 import { frameProgress } from "./frame-spike";
 
+import { revealPose, type Reveal } from "./reveal";
+
 export type Fit = "cover" | "contain";
-export type Effect = { version: 1; name: string; frames: number; fitA: Fit; fitB: Fit; curve: "linear" | "smooth" };
+export type Effect = { version: 1; name: string; frames: number; fitA: Fit; fitB: Fit; curve: "linear" | "smooth"; reveal?: Reveal };
 export const effectRate = 30;
 export const initialEffect: Effect = { version: 1, name: "A/B dissolve", frames: 60, fitA: "cover", fitB: "cover", curve: "linear" };
 export const studioVaultKey = "cutlane.preset-studio.effects.v1";
@@ -16,7 +18,16 @@ export function snapshot(value: unknown): Effect {
     throw new Error("Unsupported Studio effect settings.");
   }
   // Canonical allowlist: never serialize bindings, previews, or undo history.
-  return { version: 1, name: v.name.trim(), frames: v.frames, fitA: v.fitA, fitB: v.fitB, curve: v.curve };
+  const recipe: Effect = { version: 1, name: v.name.trim(), frames: v.frames, fitA: v.fitA, fitB: v.fitB, curve: v.curve };
+  if (v.reveal !== undefined) {
+    if (!v.reveal || typeof v.reveal !== "object") throw new Error("Invalid reveal settings.");
+    const r = v.reveal as Reveal;
+    revealPose(r, 0, recipe.frames);
+    recipe.reveal = { riseStart: r.riseStart, riseEnd: r.riseEnd, revealEnd: r.revealEnd };
+    // The dissolve curve has no effect on this operation.
+    recipe.curve = "linear";
+  }
+  return recipe;
 }
 
 export function opacityB(recipe: Effect, frame: number) {
