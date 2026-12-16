@@ -100,6 +100,9 @@ jobs:
       - name: Test Photo Studio project round-trip
         run: node scripts/check-photo-editor.mjs
 
+      - name: Test Preset Studio snapshot and indexed dissolve
+        run: node --test scripts/check-preset-studio-effects.mjs
+
       - name: Check editor workflows and interface
         run: node scripts/check-ui-fixes.mjs
 

@@ -1,3 +1,5 @@
+import { placeStudioClip } from "./preset-studio/apply";
+import { PresetStudio } from "./preset-studio/studio";
 import { SocialJobs, SocialPublish } from "./social-publish";
 import { CameraLogTools } from "./camera-log-tools";
 import { compatibilityPreview, mayNeedPreviewCopy } from "./preview-compatibility";
@@ -1816,6 +1818,7 @@ function App() {
   }));
   const rootProject = history.current;
   const [home, setHome] = useState(true);
+  const [studio, setStudio] = useState(false);
   const [language, setLanguage] = useState(readInterfaceLanguage);
   const [languagePack, setLanguagePack] = useState(readLanguagePack);
   const chooseLanguage = (next: InterfaceLanguage) => { setInterfaceLanguage(next); setLanguage(next); };
@@ -2105,7 +2108,7 @@ function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "a") {
-        if (!home && mode !== "Photo") {
+        if (!studio && !home && mode !== "Photo") {
           e.preventDefault();
           setAiStudioOpen((v) => !v);
         }
@@ -2113,7 +2116,7 @@ function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [home, mode]);
+  }, [home, mode, studio]);
   const [aiConfig, setAiConfig] = useState<AiControlConfig>(() => loadAiControlConfig());
   const [cliProfileDraft, setCliProfileDraft] = useState<CliProfileDraft | null>(null);
   function offerAiCliProfile(args: Record<string, unknown>): string {
@@ -3604,7 +3607,25 @@ function App() {
       setRecover(snapshot);
     });
   }
+  function openPresetStudio() {
+    setPlaying(false);
+    setStudio(true);
+  }
+
+  function applyStudioEffect(asset: Asset) {
+    const at = home ? 0 : position.current;
+    const addedAt = Date.now();
+    commit((p) => placeStudioClip(p, asset, at, addedAt));
+    setMediaSelected(asset.id);
+    setTab("Media");
+    setMode("Edit");
+    setNotice(`Added "${asset.name}" to Media and the timeline. Undo removes both.`);
+    setHome(false);
+    setStudio(false);
+  }
+
   function launchTool(tool: HomeTool) {
+    if (tool === "Presets") { openPresetStudio(); return; }
     runTransition(() => {
       setHome(false);
       setMode(tool === "Photo" || tool === "Color" ? tool : "Edit");
@@ -8106,6 +8127,7 @@ function App() {
         event.metaKey ||
         dialog ||
         home ||
+        studio ||
         mode === "Photo"
       )
         return false;
@@ -8120,7 +8142,7 @@ function App() {
       return true;
     };
     function keydown(event: KeyboardEvent) {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || studio) return;
       if (event.key === "Tab") tabKbdFocus.current = true;
       if (event.key === "F6" && !event.ctrlKey && !event.metaKey && !event.altKey && !dialog && !home && mode !== "Photo") {
         const panels = Array.from(document.querySelectorAll<HTMLElement>("[data-editor-pane]"))
@@ -8410,7 +8432,10 @@ function App() {
         onChange={(event) => void browserFolderImport(event)}
       />
       <input type="file" ref={captionInput} accept=".srt,.vtt,text/vtt" className="hidden" onChange={(event) => void importCaptionFile(event)} />
-      {home ? (
+      {studio ? (
+        <PresetStudio close={() => setStudio(false)} desktop={io.desktop}
+          width={project.width} height={project.height} apply={applyStudioEffect} />
+      ) : home ? (
         <Dashboard
           recent={recent}
           drafts={drafts.map((item) => ({
@@ -8494,6 +8519,9 @@ function App() {
               </button>
               {fileMenu && (
                 <div className="menu file-menu">
+                  <button onClick={() => { setFileMenu(false); openPresetStudio(); }}>
+                    <Film /> Preset Studio
+                  </button>
                   <button onClick={newProject} title={`New project (${shortcuts.newProject})`}>
                     <SquarePlus /> New project
                   </button>

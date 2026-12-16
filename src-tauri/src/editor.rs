@@ -2494,6 +2494,81 @@ pub async fn start_export(
     Ok(Some(ExportStart { id, titles }))
 }
 
+// Preset Studio uses the same ordered, validated PNG staging as timeline export.
+#[tauri::command]
+pub fn begin_studio_render(app: AppHandle, id: String, width: u32, height: u32, count: usize) -> Result<()> {
+    uuid::Uuid::parse_str(&id).map_err(str_error)?;
+    if !(16..=1920).contains(&width) || !(16..=1920).contains(&height)
+        || width % 2 != 0 || height % 2 != 0 || width * height > 1920 * 1080 || !(30..=150).contains(&count) {
+        return Err("Preset Studio requires an even canvas up to 2.07 megapixels and 1–5 seconds.".into());
+    }
+    let jobs = app.state::<EditorJobs>();
+    let mut active = jobs.0.lock().map_err(str_error)?;
+    if !active.is_empty() {
+        return Err("Wait for the current background job to finish.".into());
+    }
+    let stages = app.state::<TitleExports>();
+    let mut stages = stages.0.lock().map_err(str_error)?;
+    let plan = TitleFramePlan {
+        layer: 0, clip_id: "preset-studio".into(), origin: 0.0, first: 0, count, raster: false,
+    };
+    let frames = TitleStage::new(&[plan], width, height)?;
+    stages.insert(id.clone(), FrameStage { job: format!("studio:{id}"), frames: Arc::new(Mutex::new(frames)) });
+    active.insert(format!("studio:{id}"), Arc::new(AtomicBool::new(false)));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn discard_studio_render(app: AppHandle, id: String) -> Result<()> {
+    let key = format!("studio:{id}");
+    let jobs = app.state::<EditorJobs>();
+    let mut active = jobs.0.lock().map_err(str_error)?;
+    let stages = app.state::<TitleExports>();
+    let mut staged = stages.0.lock().map_err(str_error)?;
+    if staged.get(&id).is_some_and(|stage| stage.job == key) {
+        staged.remove(&id);
+        active.remove(&key);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn finish_studio_render(app: AppHandle, id: String, name: String) -> Result<Asset> {
+    let key = format!("studio:{id}");
+    let stage = {
+        let stages = app.state::<TitleExports>();
+        let mut stages = stages.0.lock().map_err(str_error)?;
+        if !stages.get(&id).is_some_and(|stage| stage.job == key) {
+            return Err("Preset Studio render is not active.".into());
+        }
+        stages.remove(&id).ok_or("Preset Studio render is not active.")?
+    };
+    worker(move || {
+        let result = (|| {
+            let frames = stage.frames.lock().map_err(str_error)?.frames()?;
+            let input = frames.get(&0).ok_or("No Studio frames arrived.")?;
+            let asset_id = uuid::Uuid::new_v4().to_string();
+            let output = generated_media(&app, &format!("{asset_id}.mp4"))?;
+            let tools = ffmpeg(&app);
+            let encode = (|| {
+                crate::media::title_stage::encode_studio_mp4(&tools, input, &output)?;
+                let mut asset = tools.probe(&output, asset_id, &cache(&app)?)?;
+                if asset.kind != "video" || !asset.duration.is_finite() || asset.duration <= 0.0 {
+                    return Err("Preset Studio did not produce a readable MP4.".into());
+                }
+                asset.name = format!("{}.mp4", safe_name(&name));
+                allow(&app, &output)?;
+                allow_asset(&app, &asset);
+                Ok(asset)
+            })();
+            if encode.is_err() { let _ = fs::remove_file(&output); }
+            encode
+        })();
+        if let Ok(mut active) = app.state::<EditorJobs>().0.lock() { active.remove(&key); }
+        result
+    }).await
+}
+
 #[tauri::command]
 pub async fn upload_title_frames(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<()> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {

@@ -92,3 +92,35 @@ fn preset_studio_indexed_frames_survive_native_stage_and_export() {
     close(pixel(6, 480, 810), [0, 0, 0], 14);
     close(pixel(7, 480, 270), [0, 0, 0], 14);
 }
+
+
+#[test]
+fn preset_studio_encode_opaque_clip_with_exact_frame_count() {
+    use media::title_stage::{encode_studio_mp4, TitleStage};
+    use std::{fs, path::PathBuf, process::Command};
+    let work = tempfile::tempdir().unwrap();
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scripts/check-preset-studio-spike.mjs");
+    let generator = Command::new("node").arg(script).arg(work.path()).output().unwrap();
+    assert!(generator.status.success(), "{}", String::from_utf8_lossy(&generator.stderr));
+
+    let plan = media::TitleFramePlan { layer: 0, clip_id: "studio".into(), origin: 0.0, first: 0, count: 5, raster: false };
+    let mut stage = TitleStage::new(&[plan], 1920, 1080).unwrap();
+    stage.upload(0, 0, &fs::read(work.path().join("part0.batch")).unwrap()).unwrap();
+    stage.upload(0, 2, &fs::read(work.path().join("part1.batch")).unwrap()).unwrap();
+    let output = work.path().join("studio.mp4");
+    let tools = Ffmpeg::locate(None);
+    encode_studio_mp4(&tools, &stage.frames().unwrap()[&0], &output).unwrap();
+    let video = media::quiet_cmd(&tools.ffmpeg).args(["-v", "error", "-i"]).arg(&output)
+        .args(["-an", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+        .output().unwrap();
+    assert!(video.status.success(), "{}", String::from_utf8_lossy(&video.stderr));
+    let frame = 1920 * 1080 * 3;
+    assert_eq!(video.stdout.len(), 5 * frame);
+    let sample = |index: usize, rgb: [u8; 3]| {
+        let offset = index * frame + (270 * 1920 + 480) * 3;
+        assert!(video.stdout[offset..offset+3].iter().copied().zip(rgb).all(|(actual, expected)| actual.abs_diff(expected) < 24));
+    };
+    sample(0, [240, 20, 12]);
+    sample(2, [126, 30, 126]);
+    sample(4, [12, 40, 240]);
+}

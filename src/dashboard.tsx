@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Keyboard,
   LayoutGrid,
+  Layers3,
   List,
   Plus,
   Pencil,
@@ -37,10 +38,11 @@ export type Recent = {
   cover?: string;
   pinned?: boolean;
 };
-export type HomeTool = "Photo" | "Cutout" | "Motion" | "Color";
+export type HomeTool = "Photo" | "Cutout" | "Motion" | "Color" | "Presets";
 type Destination = "home" | "tools" | "projects";
 
 const homeTools = [
+  { id: "Presets", label: "Preset Studio", detail: "Create reusable effects from two images", icon: Layers3, art: "motion" },
   { id: "Photo", label: "Photo editor", detail: "Crop and refine still images", icon: ImageIcon, art: "photo" },
   { id: "Motion", label: "Motion graphics", detail: "Animate titles and clips", icon: Sparkles, art: "motion" },
   { id: "Color", label: "Color grading", detail: "Shape the look of your footage", icon: SlidersHorizontal, art: "color" },

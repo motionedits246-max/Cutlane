@@ -104,3 +104,16 @@ impl TitleStage {
         Ok(())
     }
 }
+
+/// Encode a complete, zero-indexed Studio sequence to a standalone opaque clip.
+pub fn encode_studio_mp4(tools: &super::Ffmpeg, frames: &PreparedTitle, output: &std::path::Path) -> Result<(), String> {
+    if frames.first != 0 { return Err("Preset Studio render must start at frame zero.".into()); }
+    let response = super::quiet_cmd(&tools.ffmpeg)
+        .args(["-nostdin", "-v", "error", "-framerate", "30", "-start_number", "0", "-i"])
+        .arg(&frames.path)
+        .args(["-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", "-n"])
+        .arg(output).output().map_err(str_error)?;
+    if !response.status.success() { return Err(super::error_tail(&response.stderr)); }
+    Ok(())
+}
