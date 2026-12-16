@@ -1,0 +1,78 @@
+<!doctype html><meta charset="utf-8"><title>Preset Studio mock</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{background:#07080b;color:#e8ebf0;font:13px system-ui,"Segoe UI",sans-serif;width:1414px;padding:24px}
+h2{font-size:15px;margin:0 0 10px;color:#8fd8de}.win{width:1366px;height:740px;background:#0f1116;border:1px solid #2a2f3a;border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.bar{height:44px;background:#161a22;border-bottom:1px solid #2a2f3a;display:flex;align-items:center;gap:10px;padding:0 12px}.sp{flex:1}.muted{color:#7d8594}
+.b{padding:6px 11px;border:1px solid #2a2f3a;border-radius:6px;white-space:nowrap}.pri{background:#00bfc9;border-color:#00bfc9;color:#061416;font-weight:700}.on{background:#1b2c46;border-color:#4f8cff}
+.seg{display:flex;border:1px solid #2a2f3a;border-radius:8px;overflow:hidden}.seg span{padding:6px 14px;color:#aab1bd}.seg .a{background:#1b2c46;color:#fff}
+.body{flex:1;display:flex;min-height:0}.left{width:300px;border-right:1px solid #2a2f3a;padding:12px;display:flex;flex-direction:column;gap:10px}
+.mid{flex:1;display:flex;flex-direction:column}.right{width:310px;border-left:1px solid #2a2f3a;padding:12px;display:flex;flex-direction:column;gap:12px;background:#13161d}
+.lab{font-size:11px;letter-spacing:.06em;color:#7d8594;text-transform:uppercase}
+.slot{border:1px dashed #3a4150;border-radius:8px;height:64px;display:flex;align-items:center;gap:10px;padding:8px;background:#12151b}
+.thumb{width:72px;height:46px;border-radius:5px}.ta{background:linear-gradient(135deg,#3a1c1c,#a33)}.tb{background:linear-gradient(160deg,#17324a,#4f8cff)}
+.step{border:1px solid #2a2f3a;border-radius:8px;padding:9px 10px;display:flex;align-items:center;gap:9px;background:#14181f}.step.sel{border-color:#00bfc9;background:#102226}
+.n{width:20px;height:20px;border-radius:50%;background:#222833;display:grid;place-items:center;font-size:11px;color:#aab1bd}.sel .n{background:#00bfc9;color:#061416}
+.view{flex:1;margin:14px 14px 8px;background:#050608;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:18px;position:relative}
+.frame{width:300px;height:190px;border-radius:6px;position:relative;overflow:hidden;border:1px solid #2a2f3a}.f0{background:linear-gradient(135deg,#3a1c1c,#a33)}
+.f1{background:linear-gradient(135deg,#3a1c1c,#a33)}.f1:after{content:"";position:absolute;left:92px;bottom:-30px;width:110px;height:150px;border-radius:55px 55px 8px 8px;background:#e8c9a6;opacity:.95}
+.f2{background:linear-gradient(160deg,#17324a,#4f8cff)}.f2:after{content:"";position:absolute;left:92px;bottom:0;width:110px;height:150px;border-radius:55px 55px 8px 8px;background:#e8c9a6}
+.cap{position:absolute;bottom:-22px;left:0;right:0;text-align:center;color:#7d8594;font-size:12px}.arrow{color:#5b6472;font-size:20px}
+.tl{height:190px;border-top:1px solid #2a2f3a;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.ruler{display:flex;justify-content:space-between;color:#7d8594;font-size:11px;margin-left:150px}
+.row{display:flex;align-items:center;height:28px}.row .nm{width:150px;color:#aab1bd}.track{flex:1;position:relative;height:22px;background:#12151b;border-radius:5px}
+.bar2{position:absolute;top:2px;height:18px;border-radius:4px;background:#1f6f78;border:1px solid #2fc4d0}.head{position:absolute;left:46%;top:-6px;bottom:-6px;width:2px;background:#f45d6d}
+.f{display:flex;flex-direction:column;gap:5px}.field{border:1px solid #2a2f3a;border-radius:7px;padding:8px 10px;background:#0f1116;display:flex;justify-content:space-between}
+.slider{height:4px;background:#2a2f3a;border-radius:3px;position:relative}.slider i{position:absolute;left:0;top:0;bottom:0;width:60%;background:#00bfc9;border-radius:3px}
+.pub{display:flex;align-items:center;gap:8px;color:#aab1bd}.tg{width:30px;height:16px;border-radius:9px;background:#00bfc9;position:relative}.tg:after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#061416}
+.cards{display:flex;gap:24px;margin-top:22px}.card{width:660px}.card .box{border:1px solid #2a2f3a;border-radius:10px;padding:14px;background:#13161d;display:flex;flex-direction:column;gap:9px;height:250px}
+.chip{border:1px solid #2a2f3a;border-radius:20px;padding:4px 10px;color:#aab1bd;font-size:12px}.ok{color:#34d399}
+</style>
+<h2>1. Preset Studio, Effects mode: "Rising reveal" (two inputs)</h2>
+<div class="win">
+ <div class="bar"><span class="b">&#8962; Home</span><strong>Preset Studio</strong><span class="seg"><span class="a">Effects</span><span>Text</span><span>Transitions</span><span>Clip motion</span></span><span class="sp"></span><span class="muted">Rising reveal &middot; <span class="ok">Saved draft</span></span><span class="b">&#8630;</span><span class="b">&#8631;</span><span class="b">Export file</span><span class="b pri">Save preset</span><span class="muted">&#8212; &#9633; &#10005;</span></div>
+ <div class="body">
+  <div class="left">
+   <div class="lab">Inputs (test media only)</div>
+   <div class="slot"><div class="thumb ta"></div><div><strong>A</strong> &middot; Starting scene<br><span class="muted">Drop image or video</span></div></div>
+   <div class="slot"><div class="thumb tb"></div><div><strong>B</strong> &middot; Person photo<br><span class="muted">Drop image or video</span></div></div>
+   <div class="lab" style="margin-top:6px">Steps &nbsp;<span class="muted" style="text-transform:none;letter-spacing:0">(this is what gets saved)</span></div>
+   <div class="step"><span class="n">1</span>Show A</div>
+   <div class="step"><span class="n">2</span>Fade in B (full photo)</div>
+   <div class="step sel"><span class="n">3</span>Person from B rises from bottom</div>
+   <div class="b" style="text-align:center;color:#8fd8de">+ Add step &#9662;</div>
+  </div>
+  <div class="mid">
+   <div class="view">
+    <div class="frame f0"><span class="cap">Start (0.0 s)</span></div><span class="arrow">&#8594;</span>
+    <div class="frame f1"><span class="cap">Middle (1.6 s)</span></div><span class="arrow">&#8594;</span>
+    <div class="frame f2"><span class="cap">End (3.0 s)</span></div>
+   </div>
+   <div style="display:flex;justify-content:center;gap:10px;padding:14px 0 6px"><span class="b">&#9198;</span><span class="b pri">&#9654; Play</span><span class="b">&#9197;</span><span class="b">Loop</span><span class="b">Before / after</span><span class="b">Preview 540p &#9662;</span></div>
+   <div class="tl">
+    <div class="ruler"><span>0s</span><span>1s</span><span>2s</span><span>3s</span></div>
+    <div class="row"><span class="nm">1 &nbsp;Show A</span><div class="track"><div class="bar2" style="left:0;width:100%;opacity:.5"></div></div></div>
+    <div class="row"><span class="nm">2 &nbsp;Fade in B</span><div class="track"><div class="bar2" style="left:62%;width:26%"></div></div></div>
+    <div class="row"><span class="nm" style="color:#8fd8de">3 &nbsp;Person rises</span><div class="track"><div class="bar2" style="left:12%;width:50%;background:#12868f"></div><div class="head"></div></div></div>
+   </div>
+  </div>
+  <div class="right">
+   <div class="lab">Step 3 &middot; Person from B rises</div>
+   <div class="f"><span class="muted">Comes from</span><div class="field">Bottom <span>&#9662;</span></div></div>
+   <div class="f"><span class="muted">Starts at / ends at</span><div class="field">0.4 s <span>&rarr;</span> 1.9 s</div></div>
+   <div class="f"><span class="muted">Speed curve</span><div class="field" style="white-space:nowrap">Ease out <span class="b" style="padding:2px 8px">Edit curve</span></div></div>
+   <div class="f"><span class="muted">Edge softness</span><div class="slider"><i></i></div></div>
+   <div class="lab" style="margin-top:4px">Let the person using this preset change</div>
+   <div class="pub"><span class="tg"></span>Rise height</div><div class="pub"><span class="tg"></span>Speed</div><div class="pub"><span class="tg" style="background:#2a2f3a"></span>Edge softness</div>
+  </div>
+ </div>
+</div>
+<div class="cards">
+ <div class="card"><h2>2. Add step menu (plain words, no code)</h2><div class="box"><div class="lab">Place</div><div class="chip" style="width:fit-content">Show input &nbsp;&middot;&nbsp; Fade in / out &nbsp;&middot;&nbsp; Slide in &nbsp;&middot;&nbsp; Zoom &nbsp;&middot;&nbsp; Spin</div>
+  <div class="lab">Cut out</div><div class="chip" style="width:fit-content">Remove background of an input &nbsp;&middot;&nbsp; Use a ready-made cutout</div>
+  <div class="lab">Look</div><div class="chip" style="width:fit-content">Blur &nbsp;&middot;&nbsp; Color tint &nbsp;&middot;&nbsp; Glow &nbsp;&middot;&nbsp; Mask shape</div>
+  <div class="lab">Text (Text mode)</div><div class="chip" style="width:fit-content">Gradient fill &nbsp;&middot;&nbsp; Image inside letters &nbsp;&middot;&nbsp; Word by word</div></div></div>
+ <div class="card"><h2>3. Using the saved preset in the editor</h2><div class="box"><strong>Rising reveal</strong><span class="muted">My presets &middot; Effects</span>
+  <div class="slot"><div class="thumb" style="background:#2a2f3a"></div><div><strong>A</strong> &middot; pick a clip or photo</div></div>
+  <div class="slot"><div class="thumb" style="background:#2a2f3a"></div><div><strong>B</strong> &middot; pick a clip or photo</div></div>
+  <div class="row" style="gap:10px"><span class="b">Preview</span><span class="b pri">Apply to timeline</span><span class="muted">Background is removed again from your new B.</span></div></div></div>
+</div>
