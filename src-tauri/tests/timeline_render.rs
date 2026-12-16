@@ -2285,3 +2285,6 @@ fn mp4_embeds_cea708_as_a53_video_data() {
         assert!(content.contains("Cutlane 708") && content.contains("Second row"), "{content}\n{}", String::from_utf8_lossy(&decode.stdout));
     }
 }
+
+#[path = "support/preset_studio_spike.rs"]
+mod preset_studio_spike;
