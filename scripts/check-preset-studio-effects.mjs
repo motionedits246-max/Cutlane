@@ -96,3 +96,17 @@ test("a rendered Studio clip survives project history reload and one Undo remove
   assert.deepEqual(undone.current.assets, []);
   assert.equal(m.redoEdit(undone).current.assets[0].id, asset.id);
 });
+
+test("Studio title stays editable, preserves Unicode and maps to bounded keyframes", async () => {
+  const { editableStudioTitle, initialStudioText } = await import(await moduleUrl("text-animation"));
+  const text = "नमस्ते\nالعربية 👩‍💻";
+  const result = editableStudioTitle({ ...initialStudioText, text, fill: { kind: "gradient", first: "#EEFF00", second: "#114477" } });
+  assert.equal(result.assetId, undefined);
+  assert.equal(result.text, text);
+  assert.equal(result.textVisual.rich.spans[0].to, 6000);
+  assert.equal(result.textVisual.rich.spans[0].style, "Gradient");
+  assert.deepEqual(result.keys.map((k) => [k.at, k.opacity]), [[0, 0], [.5, 100], [2.55, 100], [3, 0]]);
+  assert.deepEqual(editableStudioTitle({ ...initialStudioText, seconds: 1, intro: .5, outro: .5 }).keys.map(k => k.at), [0, .5, 1]);
+  assert.throws(() => editableStudioTitle({ ...initialStudioText, font: "unsupported" }));
+  assert.throws(() => editableStudioTitle({ ...initialStudioText, curve: [NaN, 0, 1, 1] }));
+});

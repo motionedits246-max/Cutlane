@@ -32,3 +32,11 @@
 
 .ps-preset-file { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
 .ps-preset-file button { min-width:0; line-height:1.2; }
+
+
+.ps-studio textarea { resize:vertical; min-width:0; color:inherit; background:#232932; border:1px solid #3a444f; border-radius:6px; padding:7px; }
+.ps-color-pair { display:flex; gap:12px; }
+.ps-color-pair input[type=color] { width:58px; height:32px; padding:3px !important; cursor:pointer; }
+.ps-text-curve svg { width:100%; max-height:74px; display:block; background:#11161c; border:1px solid #3a444f; border-radius:5px; }
+.ps-text-curve path { fill:none; stroke:#65d6dc; stroke-width:2.5; }
+.ps-text-curve-handles { display:grid; grid-template-columns:1fr 1fr; gap:5px; margin:5px 0; }

@@ -34,7 +34,7 @@ export function editableStudioTitle(document: StudioText): Partial<Clip> {
       !Number.isFinite(size) || size < 3 || size > 30 ||
       !Number.isFinite(travel) || travel < 0 || travel > 35 || !color(fill.first) ||
       !(fill.kind === "solid" || (fill.kind === "gradient" && color(fill.second))) ||
-      !Number.isFinite(intro) || !Number.isFinite(outro) || intro < 0 || outro < 0 || intro + outro > seconds ||
+      !Number.isFinite(intro) || !Number.isFinite(outro) || intro < 0 || outro < 0 || intro + outro > seconds + .000001 ||
       !validCurve) throw new Error("Invalid Text Animation settings.");
 
   const keys: Key[] = intro > 0
@@ -42,7 +42,7 @@ export function editableStudioTitle(document: StudioText): Partial<Clip> {
     : [{ at: 0, y: 0, opacity: 100 }];
   const tail = seconds - outro;
   if (outro > 0) {
-    if (tail > keys.at(-1)!.at) keys.push({ at: tail, y: 0, opacity: 100 });
+    if (tail > keys.at(-1)!.at + .000001) keys.push({ at: tail, y: 0, opacity: 100 });
     keys.at(-1)!.curves = channelCurve(curve);
     keys.push({ at: seconds, y: -travel, opacity: 0 });
   }
@@ -52,7 +52,8 @@ export function editableStudioTitle(document: StudioText): Partial<Clip> {
     textVisual: {
       ...(font !== "sans" && { font }), align: "center",
       rich: { direction: "auto", path: "straight", spans: fill.kind === "gradient"
-        ? [{ from: 0, to: text.length, style: "Gradient", color: fill.first, accent: fill.second }] : [] },
+        // The title can be reworded in the editor; keep the full-title fill.
+        ? [{ from: 0, to: 6000, style: "Gradient", color: fill.first, accent: fill.second }] : [] },
     },
   };
 }

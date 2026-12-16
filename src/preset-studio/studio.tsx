@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Blend, Film, ImagePlus, Save } from "lucide-react";
 import { WindowCaptionControls } from "../window-chrome";
-import type { Asset } from "../model";
+import type { Asset, Clip } from "../model";
+import { TextStudio } from "./text-studio";
 import { effectRate, initialEffect, outputSize, snapshot, studioVaultKey, type Effect } from "./effect";
 import { extractSubject, imageFrom, paintEffect, renderEffect } from "./render-effect";
 import { defaultReveal } from "./reveal";
@@ -26,13 +27,23 @@ function savedEffects(): Effect[] {
 }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function PresetStudio({ close, desktop, width, height, apply }: {
-  close: () => void; desktop: boolean; width: number; height: number;
-  apply: (asset: Asset) => void;
-}) {
+type StudioProps = { close: () => void; desktop: boolean; width: number; height: number; apply: (asset: Asset) => void };
+export function PresetStudio(props: StudioProps & { applyTitle: (fields: Partial<Clip>) => void }) {
+  const [mode, setMode] = useState<"effects" | "text">("effects");
+  const [visitedText, setVisitedText] = useState(false);
+  return <>
+    <div hidden={mode !== "effects"}><EffectStudio {...props} text={() => { setVisitedText(true); setMode("text"); }} /></div>
+    {visitedText && <div hidden={mode !== "text"}><TextStudio width={props.width} height={props.height} close={props.close}
+      effects={() => setMode("effects")} apply={props.applyTitle} /></div>}
+  </>;
+}
+
+function EffectStudio({ close, desktop, width, height, apply, text }: StudioProps & { text: () => void }) {
   const [recipe, setRecipe] = useState(initialEffect);
   const [stills, setStills] = useState<Partial<Record<"A" | "B", Still>>>({});
-  const [subject, setSubject] = useState<HTMLImageElement>();
+  const [subjectResult, setSubject] = useState<{ source: HTMLImageElement; image: HTMLImageElement }>();
+  const currentB = useRef<HTMLImageElement | undefined>(undefined);
+  const subject = subjectResult?.source === stills.B?.image ? subjectResult?.image : undefined;
   const [cutoutJob, setCutoutJob] = useState<string>();
   const cutoutId = useRef<string | undefined>(undefined);
   const hasPreview = !!stills.A && !!stills.B && (!recipe.reveal || !!subject);
@@ -89,7 +100,7 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
       const image = await imageFrom(url);
       if (stamp === version.current[slot]) {
         setStills((old) => ({ ...old, [slot]: { name: file.name, image } }));
-        if (slot === "B") setSubject(undefined);
+        if (slot === "B") { currentB.current = image; setSubject(undefined); }
         setStatus(`Loaded image ${slot}.`);
       }
     } catch (error) { if (stamp === version.current[slot]) setStatus(message(error)); }
@@ -102,13 +113,15 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
       const [a, b, matte] = await Promise.all([demo("A"), demo("B"), imageFrom("data:image/svg+xml;charset=utf-8," + encodeURIComponent(source))]);
       if (va === version.current.A && vb === version.current.B) {
         setStills({ A: { name: "Sample A", image: a }, B: { name: "Sample B", image: b } });
-        setSubject(matte);
+        currentB.current = b;
+        setSubject({ source: b, image: matte });
         setStatus("Sample images loaded. Scrub to preview the effect.");
       }
     } catch (error) { setStatus(message(error)); }
   }
   async function prepareSubject() {
     if (!stills.B || !desktop || pending.current) return;
+    const source = stills.B.image;
     const controller = new AbortController();
     const id = crypto.randomUUID();
     pending.current = controller;
@@ -118,10 +131,12 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
     setPlaying(false);
     setStatus("Removing the background from image B locally. First use may download the model.");
     try {
-      const image = await extractSubject(stills.B.image, id, controller.signal);
-      if (!controller.signal.aborted) {
-        setSubject(image);
+      const image = await extractSubject(source, id, controller.signal);
+      if (!controller.signal.aborted && currentB.current === source) {
+        setSubject({ source, image });
         setStatus("Subject ready. Scrub to preview the reveal.");
+      } else if (!controller.signal.aborted) {
+        setStatus("Image B changed. Remove its background to prepare the new subject.");
       }
     } catch (error) { setStatus(controller.signal.aborted ? "Cutout canceled." : message(error)); }
     finally { cutoutId.current = undefined; setCutoutJob(undefined); pending.current = null; setWorking(false); }
@@ -149,6 +164,7 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
       setRecipe(imported);
       // Never silently apply a shared recipe to the previous effect's media.
       setStills({});
+      currentB.current = undefined;
       setSubject(undefined);
       setFrame(0);
       setPlaying(false);
@@ -195,7 +211,7 @@ export function PresetStudio({ close, desktop, width, height, apply }: {
   return <main className="ps-studio" aria-label="Preset Studio">
     <header className="ps-header" data-tauri-drag-region>
       <button onClick={close} disabled={working || presetIo} aria-label="Leave Preset Studio"><ArrowLeft size={17} /></button>
-      <Blend size={19} /><strong>Preset Studio</strong><span className="ps-divider" /><span>Effects</span>
+      <Blend size={19} /><strong>Preset Studio</strong><span className="ps-divider" /><span aria-current="page">Effects</span><button disabled={working || presetIo} onClick={text}>Text Animation</button>
       <div className="ps-spacer" /><WindowCaptionControls onClose={working || presetIo ? undefined : close} />
     </header>
     <div className="ps-workspace">

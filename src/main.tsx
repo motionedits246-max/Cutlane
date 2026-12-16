@@ -3624,6 +3624,16 @@ function App() {
     setStudio(false);
   }
 
+  function applyStudioTitle(fields: Partial<Clip>) {
+    const at = roundTime(Math.max(0, home ? 0 : position.current), project.fps);
+    placeOverlay("text", at, fields);
+    setMode("Edit");
+    setTab("Text");
+    setHome(false);
+    setStudio(false);
+    setNotice("Added an editable animated title to the timeline.");
+  }
+
   function launchTool(tool: HomeTool) {
     if (tool === "Presets") { openPresetStudio(); return; }
     runTransition(() => {
@@ -8434,7 +8444,7 @@ function App() {
       <input type="file" ref={captionInput} accept=".srt,.vtt,text/vtt" className="hidden" onChange={(event) => void importCaptionFile(event)} />
       {studio ? (
         <PresetStudio close={() => setStudio(false)} desktop={io.desktop}
-          width={project.width} height={project.height} apply={applyStudioEffect} />
+          width={project.width} height={project.height} apply={applyStudioEffect} applyTitle={applyStudioTitle} />
       ) : home ? (
         <Dashboard
           recent={recent}

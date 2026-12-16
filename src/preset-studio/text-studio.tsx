@@ -1,0 +1,162 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Blend, Save, Type } from "lucide-react";
+import { createTrack, newClip, type Clip } from "../model";
+import { paintAdvancedTitle } from "../title-canvas";
+import { WindowCaptionControls } from "../window-chrome";
+import type { BezierHandles } from "../transform-curves";
+import { editableStudioTitle, initialStudioText, type StudioText } from "./text-animation";
+
+const vault = "cutlane.preset-studio.titles.v1";
+const fps = 30;
+type SavedTitle = { name: string; document: StudioText };
+
+function snapshotTitle(document: StudioText): StudioText {
+  editableStudioTitle(document);
+  const { version, text, seconds, font, size, fill, intro, outro, travel, curve } = document;
+  return { version, text, seconds, font, size,
+    fill: fill.kind === "solid" ? { kind: "solid", first: fill.first } : { kind: "gradient", first: fill.first, second: fill.second },
+    intro, outro, travel, curve: [...curve] };
+}
+
+function readTitles(): SavedTitle[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(vault) ?? "[]");
+    return Array.isArray(parsed) ? parsed.slice(0, 40).flatMap((item) => {
+      try { return typeof item.name === "string" && item.name.trim() && item.name.length <= 60
+        ? [{ name: item.name, document: snapshotTitle(item.document) }] : []; } catch { return []; }
+    }) : [];
+  } catch { return []; }
+}
+
+export function TextStudio({ width, height, close, effects, apply }: {
+  width: number; height: number; close: () => void; effects: () => void; apply: (fields: Partial<Clip>) => void;
+}) {
+  const [doc, setDoc] = useState(initialStudioText);
+  const [name, setName] = useState("Animated title");
+  const [saved, setSaved] = useState(readTitles);
+  const [notice, setNotice] = useState("Preview your title, then add it as editable text.");
+  const [graph, setGraph] = useState(false);
+  const [frame, setFrame] = useState(18);
+  const [playing, setPlaying] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const frames = Math.ceil(doc.seconds * fps);
+  const at = Math.min(frame, frames - 1) / fps;
+  const dimensions = Math.max(1, width, height);
+  const w = Math.max(1, Math.round(720 * width / dimensions)), h = Math.max(1, Math.round(720 * height / dimensions));
+  const clip = useMemo(() => {
+    try { return { ...newClip(createTrack("text"), 0), ...editableStudioTitle(doc) }; }
+    catch { return undefined; }
+  }, [doc]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const started = performance.now();
+    const timer = window.setInterval(() => {
+      const next = Math.floor((performance.now() - started) / (1000 / fps));
+      setFrame(Math.min(next, frames - 1));
+      if (next >= frames - 1) setPlaying(false);
+    }, 1000 / fps);
+    return () => window.clearInterval(timer);
+  }, [frames, playing]);
+
+  useEffect(() => {
+    const ctx = canvas.current?.getContext("2d");
+    if (!ctx) return;
+    let current = true;
+    const paint = () => {
+      if (!current) return;
+      ctx.clearRect(0, 0, w, h);
+      if (clip) paintAdvancedTitle(ctx, clip, at);
+    };
+    paint();
+    void document.fonts.ready.then(paint);
+    return () => { current = false; };
+  }, [clip, at, w, h]);
+
+  const change = <K extends keyof StudioText>(key: K, value: StudioText[K]) => {
+    setDoc((prev) => ({ ...prev, [key]: value }));
+  };
+  const color = (index: "first" | "second", value: string) => {
+    if (index === "first") change("fill", { ...doc.fill, first: value });
+    else if (doc.fill.kind === "gradient") change("fill", { ...doc.fill, second: value });
+  };
+  const phase = (value: "intro" | "outro", input: number) =>
+    change(value, Math.min(doc.seconds - doc[value === "intro" ? "outro" : "intro"], Math.max(0, input)));
+  const save = () => {
+    try {
+      if (!name.trim()) throw new Error("Name this text preset first.");
+      const item = { name: name.trim(), document: snapshotTitle(doc) };
+      const next = [item, ...saved.filter((r) => r.name !== item.name)].slice(0, 40);
+      localStorage.setItem(vault, JSON.stringify(next));
+      setSaved(next);
+      setNotice(`Saved “${item.name}” in My Text Presets.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+  };
+  const setCurve = (index: number, value: number) => {
+    const curve: BezierHandles = [...doc.curve];
+    curve[index] = value;
+    change("curve", curve);
+  };
+
+  return <main className="ps-studio" aria-label="Preset Studio Text Animation">
+    <header className="ps-header" data-tauri-drag-region>
+      <button onClick={close} aria-label="Leave Preset Studio"><ArrowLeft size={17} /></button>
+      <Blend size={19} /><strong>Preset Studio</strong><span className="ps-divider" />
+      <button onClick={effects}>Effects</button><span aria-current="page">Text Animation</span>
+      <div className="ps-spacer" /><WindowCaptionControls onClose={close} />
+    </header>
+    <div className="ps-workspace">
+      <aside className="ps-panel">
+        <h2>Title</h2>
+        <label>Text<textarea rows={4} maxLength={1000} value={doc.text} onChange={(event) => change("text", event.target.value)} /></label>
+        <label>Font<select value={doc.font} onChange={(event) => change("font", event.target.value as StudioText["font"])}>
+          <option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label>
+        <label>Size · {doc.size}%<input type="range" min="3" max="30" value={doc.size} onChange={(event) => change("size", Number(event.target.value))} /></label>
+        <h2>Steps</h2>
+        <ol><li>Intro · {doc.intro.toFixed(2)} s</li><li>Hold · {Math.max(0, doc.seconds - doc.intro - doc.outro).toFixed(2)} s</li><li>Outro · {doc.outro.toFixed(2)} s</li></ol>
+      </aside>
+      <section className="ps-view" aria-label="Title preview">
+        <div className="ps-screen ps-title-screen"><canvas ref={canvas} width={w} height={h} aria-label="Animated title preview" /></div>
+        <div className="ps-transport">
+          <button disabled={!clip} onClick={() => { if (!playing) setFrame(0); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</button>
+          <input type="range" aria-label="Title frame" min={0} max={frames - 1} value={Math.min(frame, frames - 1)}
+            onChange={(event) => { setPlaying(false); setFrame(Number(event.target.value)); }} />
+          <output>{at.toFixed(2)} s</output>
+        </div>
+      </section>
+      <aside className="ps-panel ps-inspector">
+        <h2>Appearance</h2>
+        <label>Fill<select value={doc.fill.kind} onChange={(event) => change("fill", event.target.value === "gradient"
+          ? { kind: "gradient", first: doc.fill.first, second: "#71D5E4" } : { kind: "solid", first: doc.fill.first })}>
+          <option value="solid">Solid color</option><option value="gradient">Two-color gradient</option></select></label>
+        <div className="ps-color-pair"><label>{doc.fill.kind === "solid" ? "Color" : "Top color"}<input type="color" value={doc.fill.first} onChange={(e) => color("first", e.target.value)} /></label>
+          {doc.fill.kind === "gradient" && <label>Bottom color<input type="color" value={doc.fill.second} onChange={(e) => color("second", e.target.value)} /></label>}</div>
+        <h2>Timing</h2>
+        <label>Duration · {doc.seconds.toFixed(1)} s<input type="range" min="1" max="12" step=".1" value={doc.seconds}
+          onChange={(e) => setDoc((old) => { const seconds = Number(e.target.value); const scale = Math.min(1, seconds / (old.intro + old.outro || 1));
+            return { ...old, seconds, intro: old.intro * scale, outro: old.outro * scale }; })} /></label>
+        <label>Intro<input aria-label="Intro duration" type="range" min="0" max={doc.seconds - doc.outro} step=".01" value={doc.intro} onChange={(e) => phase("intro", Number(e.target.value))} /></label>
+        <label>Outro<input aria-label="Outro duration" type="range" min="0" max={doc.seconds - doc.intro} step=".01" value={doc.outro} onChange={(e) => phase("outro", Number(e.target.value))} /></label>
+        <button aria-expanded={graph} onClick={() => setGraph(!graph)}>Edit curve</button>
+        {graph && <div className="ps-text-curve">
+          <svg role="img" aria-label="Title easing curve" viewBox="0 0 100 70">
+            <path d={`M0 66 C${doc.curve[0] * 100} ${66 - doc.curve[1] * 62} ${doc.curve[2] * 100} ${66 - doc.curve[3] * 62} 100 4`} />
+          </svg>
+          <div className="ps-text-curve-handles">{["X1", "Y1", "X2", "Y2"].map((label, i) =>
+            <label key={label}>{label}<input aria-label={label} type="range" min="0" max="1" step=".01" value={doc.curve[i]} onChange={(e) => setCurve(i, Number(e.target.value))} /></label>)}</div>
+        </div>}
+        <h2>My Text Presets</h2>
+        <label>Preset name<input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <button disabled={!clip || !name.trim()} onClick={save}><Save size={15} /> Save title preset</button>
+        {saved.length > 0 && <select aria-label="Load text preset" value="" onChange={(e) => {
+          const picked = saved[Number(e.target.value)]; if (!picked) return;
+          setDoc(snapshotTitle(picked.document)); setName(picked.name); setFrame(18); setPlaying(false);
+          setNotice(`Loaded “${picked.name}”.`);
+        }}><option value="" disabled>Choose a saved title</option>{saved.map((item, i) => <option key={item.name} value={i}>{item.name}</option>)}</select>}
+      </aside>
+    </div>
+    <footer className="ps-footer"><div role="status">{notice}</div>
+      <button className="ps-apply" disabled={!clip} onClick={() => { if (clip) apply(editableStudioTitle(doc)); }}><Type size={15} /> Add editable title</button>
+    </footer>
+  </main>;
+}
