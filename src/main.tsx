@@ -4,6 +4,9 @@ import { placeStudioClip } from "./preset-studio/apply";
 import { PresetStudio } from "./preset-studio/studio";
 import { decodeStudioAssetXml, encodeStudioAssetXml, MAX_STUDIO_ASSET_BYTES, MAX_STUDIO_ASSET_XML_BYTES } from "./preset-studio/studio-asset-xml";
 import { MAX_STUDIO_SOURCES, studioSources } from "./preset-studio/editor-session";
+import { CompactActions } from "./preset-studio/compact-actions";
+import type { Effect as StudioEffect } from "./preset-studio/effect";
+import { importPortableEffect, portableMaxBytes } from "./preset-studio/portable";
 import "./preset-studio/editor.css";
 import { SocialJobs, SocialPublish } from "./social-publish";
 import { CameraLogTools } from "./camera-log-tools";
@@ -242,6 +245,8 @@ import {
   Crosshair,
   Diamond,
   Download,
+  Upload,
+  Ellipsis,
   RotateCcw,
   RotateCw,
   Film,
@@ -1825,6 +1830,9 @@ function App() {
   const studioParent = useRef<EditorSession | undefined>(undefined);
   const studioDraft = useRef<EditorSession | undefined>(undefined);
   const studioXmlInput = useRef<HTMLInputElement>(null);
+  const effectPresetInput = useRef<HTMLInputElement>(null);
+  const timelineXmlInput = useRef<HTMLInputElement>(null);
+  const [starterRecipe, setStarterRecipe] = useState<StudioEffect>();
   const [studioEditor, setStudioEditor] = useState(false);
   const [history, setRawHistory] = useState<HistoryState>(() => ({
     past: [],
@@ -3694,7 +3702,8 @@ function App() {
     setNotice("Preset Studio draft is kept for this session.");
   }
 
-  function openPresetStarters() {
+  function openPresetStarters(recipe?: StudioEffect) {
+    setStarterRecipe(recipe);
     setPlaying(false);
     const lane = clip && project.tracks.find((t) => t.id === clip.trackId);
     const input = clip && project.assets.find((a) => a.id === clip.assetId);
@@ -4795,14 +4804,27 @@ function App() {
     else for (const asset of imported) URL.revokeObjectURL(asset.path);
   }
 
+  async function importEditorEffectPreset(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || busy || home || mode === "Photo") return;
+    const epoch = projectEpoch.current;
+    await withBusy("Importing effect preset", async () => {
+      if (file.size > portableMaxBytes) throw new Error("The preset file is too large.");
+      const recipe = importPortableEffect(await file.text());
+      if (epoch === projectEpoch.current) openPresetStarters(recipe);
+    });
+  }
+
   async function importStudioXml(input: HTMLInputElement) {
     const file = input.files?.[0];
     input.value = "";
-    if (!file || busy || !studioParent.current) return;
+    if (!file || busy || home || mode === "Photo") return;
+    const epoch = projectEpoch.current;
     await withBusy("Importing Cutlane Assets XML", async () => {
       if (file.size > MAX_STUDIO_ASSET_XML_BYTES) throw new Error("This Cutlane Assets XML file is too large.");
       const items = decodeStudioAssetXml(await file.text());
-      if (items.length + studioSourceMedia.length > MAX_STUDIO_SOURCES) throw new Error("Not enough source slots. Remove media or import into an empty Studio.");
+      if (studioParent.current && items.length + studioSourceMedia.length > MAX_STUDIO_SOURCES) throw new Error("Not enough source slots. Remove media or import into an empty Studio.");
       const prepared: Asset[] = [];
       try {
         // Stage everything before changing the timeline or the Media panel.
@@ -4813,17 +4835,21 @@ function App() {
         }
         throw error;
       }
+      if (projectEpoch.current !== epoch) {
+        for (const asset of prepared) if (!io.desktop) URL.revokeObjectURL(asset.path);
+        return;
+      }
       addAssets(prepared);
       setNotice(`Imported ${prepared.length} source file(s) into Media. Drag them onto the timeline to begin.`);
     });
   }
 
-  async function exportStudioXml() {
-    if (busy || !studioParent.current || !studioSourceMedia.length) return;
+  async function exportStudioXml(assets: readonly Asset[]) {
+    if (busy || !assets.length || assets.length > MAX_STUDIO_SOURCES || home || mode === "Photo") return;
     await withBusy("Exporting Cutlane Assets XML", async () => {
       const files: File[] = [];
       let remaining = MAX_STUDIO_ASSET_BYTES;
-      for (const asset of studioSourceMedia) {
+      for (const asset of assets) {
         if (asset.kind === "audio" || /^https?:\/\//i.test(asset.path)) {
           throw new Error("Cutlane Assets XML supports local images and videos only.");
         }
@@ -8715,9 +8741,13 @@ function App() {
       />
       <input type="file" ref={studioXmlInput} accept=".xml,application/xml,text/xml" className="hidden"
         aria-label="Choose Cutlane Assets XML" onChange={(event) => void importStudioXml(event.currentTarget)} />
+      <input type="file" ref={effectPresetInput} accept=".json,application/json" className="hidden"
+        aria-label="Choose Cutlane effect preset" onChange={(event) => void importEditorEffectPreset(event.currentTarget)} />
+      <input type="file" ref={timelineXmlInput} accept=".fcpxml" className="hidden"
+        aria-label="Choose Final Cut timeline XML" onChange={(event) => void importEditList(event.currentTarget)} />
       <input type="file" ref={captionInput} accept=".srt,.vtt,text/vtt" className="hidden" onChange={(event) => void importCaptionFile(event)} />
       {studio ? (
-        <PresetStudio close={() => setStudio(false)} desktop={io.desktop}
+        <PresetStudio close={() => setStudio(false)} desktop={io.desktop} initialRecipe={starterRecipe}
           width={project.width} height={project.height} apply={applyStudioEffect} applyTitle={applyStudioTitle}
           motionTarget={studioMotion} applyMotion={applyStudioMotion}
           transitionTarget={studioCut} applyTransition={applyPresetStudioCut} />
@@ -8967,14 +8997,6 @@ function App() {
                     </span>
                     {renderPaneControls("library")}
                   </div>
-              {studioEditor && mode === "Edit" && <div className="studio-editor-assets" aria-label="Studio media exchange">
-                <div><strong>Source media</strong><span>{studioSourceMedia.length} / {MAX_STUDIO_SOURCES}</span></div>
-                <p>Drag media onto the timeline to edit.</p>
-                <div>
-                  <button className="subtle" disabled={!!busy || studioSourceMedia.length >= MAX_STUDIO_SOURCES} onClick={() => studioXmlInput.current?.click()}>Import assets XML</button>
-                  <button className="subtle" disabled={!!busy || !studioSourceMedia.length} onClick={() => void exportStudioXml()}>Export assets XML</button>
-                </div>
-              </div>}
               {pluginPanel?.panel.slot === "library" ? renderPlugin("library") : mode === "Color" ? (
                 <ColorClipsPanel
                   project={project}
@@ -9094,21 +9116,31 @@ function App() {
                           <option value="all">All media</option><option value="video">Video</option><option value="image">Images</option><option value="audio">Audio</option>
                           {!!missingMedia.size && <option value="missing">Missing files</option>}
                         </Select>}
-                        <button
-                          className="primary compact-import-btn"
-                          title={`Import media (${shortcuts.importMedia})`} onClick={importMedia}
-                          disabled={!!busy || !!importProgress}
-                        >
-                          <Plus size={14} /> Import
-                        </button>
-                        {!studioEditor && <button
-                          className="subtle"
-                          title={t("Import folder with subfolders")}
-                          onClick={importFolder}
-                          disabled={!!busy || !!importProgress}
-                        >
-                          <FolderPlus size={14} />
-                        </button>}
+                        <CompactActions label="Import media and presets" icon={<Download size={15} />} primary actions={[
+                          { label: "Media files…", icon: <Film size={15} />, run: importMedia,
+                            disabled: !!busy || !!importProgress || (studioEditor && studioSourceMedia.length >= MAX_STUDIO_SOURCES) },
+                          ...(!studioEditor ? [{ label: "Media folder…", icon: <FolderPlus size={15} />, run: importFolder,
+                            disabled: !!busy || !!importProgress }] : []),
+                          { label: "Assets XML…", icon: <Brackets size={15} />, run: () => studioXmlInput.current?.click(),
+                            disabled: !!busy || (studioEditor && studioSourceMedia.length >= MAX_STUDIO_SOURCES) },
+                          { label: "Effect preset (.json)…", icon: <Sparkles size={15} />, run: () => effectPresetInput.current?.click(), disabled: !!busy },
+                          ...(!studioEditor ? [{ label: "Timeline XML (.fcpxml)…", icon: <Workflow size={15} />,
+                            run: () => timelineXmlInput.current?.click(), disabled: !!busy }] : []),
+                        ]} />
+                        <CompactActions label="Export media and presets" icon={<Upload size={15} />} actions={[
+                          ...(studioSourceMedia.length > 0 && studioSourceMedia.length <= MAX_STUDIO_SOURCES ? [{
+                            label: studioSourceMedia.length === 1 ? "Asset XML" : "Both assets as XML",
+                            icon: <Brackets size={15} />, run: () => void exportStudioXml(studioSourceMedia),
+                            disabled: !!busy || studioSourceMedia.some((asset) => asset.kind === "audio"),
+                          }] : []),
+                          ...(!studioEditor && studioSourceMedia.length > MAX_STUDIO_SOURCES ? [{
+                            label: "Selected asset as XML", icon: <Brackets size={15} />, disabled: !!busy || !selectedAsset || selectedAsset.kind === "audio",
+                            run: () => { if (selectedAsset) void exportStudioXml([selectedAsset]); },
+                          }] : []),
+                          { label: "Effect preset workspace…", icon: <Sparkles size={15} />, run: () => openPresetStarters(), disabled: !!busy },
+                          ...(!studioEditor ? [{ label: "Timeline XML (.fcpxml)", icon: <Workflow size={15} />,
+                            run: () => exportEditList("fcpxml"), disabled: !!busy || !project.clips.length }] : []),
+                        ]} />
                       </>
                     ) : null}
                   </div>
@@ -9368,25 +9400,42 @@ function App() {
                         })()}
                         {selectedAsset && (
                           <div className="media-metadata" aria-label="Media metadata">
-                            <strong title={selectedAsset.name}>{selectedAsset.name}</strong>
+                            <div className="studio-asset-info">
+                              <strong title={selectedAsset.name}>{selectedAsset.name}</strong>
+                              {studioEditor && <CompactActions label="More actions for selected media" icon={<Ellipsis size={15} />} actions={[
+                                { label: "Remove from Studio Media", icon: <Trash2 size={15} />, disabled: !!busy,
+                                  run: () => removeUnusedStudioAsset(selectedAsset.id) },
+                                ...(io.desktop ? [{ label: "Relink selected media…", icon: <FolderOpen size={15} />, disabled: !!busy, run: relink }] : []),
+                                ...(io.desktop && selectedAsset.kind === "video" && !selectedAsset.alphaVideo ? [{
+                                  label: selectedAsset.optimized ? "Use optimized media" : "Create optimized media", icon: <Gauge size={15} />,
+                                  disabled: !!busy || !!proxyBuilding, run: optimizeMedia,
+                                }] : []),
+                                ...(io.desktop && selectedAsset.kind === "video" ? [{
+                                  label: selectedAsset.proxy ? "Preview proxy ready" : "Create 540p preview proxy", icon: <MonitorPlay size={15} />,
+                                  disabled: !!busy || !!proxyBuilding || !!selectedAsset.proxy, run: proxy,
+                                }] : []),
+                                ...(io.desktop && missingMedia.size > 0 ? [{
+                                  label: "Relink missing media from folder…", icon: <FolderOpen size={15} />,
+                                  disabled: !!busy, run: relinkMediaFolder,
+                                }] : []),
+                              ]} />}
+                            </div>
                             <span>{mediaMetadata(selectedAsset, project.fps)}</span>
                             <AssetOrganizationControls asset={selectedAsset} bins={bins}
                               update={(delta) => organizeAsset(selectedAsset.id, delta)} />
-                            {studioEditor && <button className="subtle" disabled={!!busy}
-                              onClick={() => removeUnusedStudioAsset(selectedAsset.id)}>Remove from Studio Media</button>}
-                            {io.desktop && selectedAsset.kind === "video" && !selectedAsset.alphaVideo &&
+                            {!studioEditor && io.desktop && selectedAsset.kind === "video" && !selectedAsset.alphaVideo &&
                               <button className="subtle" disabled={!!busy || !!proxyBuilding} onClick={optimizeMedia}
                                 title="Create a full-resolution H.264 editing copy. Exports use the original.">
                                 {selectedAsset.optimized ? "Use optimized media" : "Create optimized media"}
                               </button>}
                           </div>
                         )}
-                        {io.desktop && missingMedia.size > 0 && (
+                        {!studioEditor && io.desktop && missingMedia.size > 0 && (
                           <button className="proxy-button wide" disabled={!!busy} onClick={relinkMediaFolder}>
                             <FolderOpen size={14} /> Relink missing media from folder
                           </button>
                         )}
-                        {selectedAsset && io.desktop && (
+                        {!studioEditor && selectedAsset && io.desktop && (
                           <button
                             className="proxy-button wide"
                             disabled={!!busy}
@@ -9395,7 +9444,7 @@ function App() {
                             <FolderOpen size={14} /> Relink selected media
                           </button>
                         )}
-                        {selectedAsset?.kind === "video" && (
+                        {!studioEditor && selectedAsset?.kind === "video" && (
                           <button
                             className="proxy-button wide"
                             disabled={!!busy || !!proxyBuilding || !!selectedAsset.proxy}

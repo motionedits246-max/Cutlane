@@ -31,7 +31,7 @@ function savedEffects(): Effect[] {
 }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-type StudioProps = { close: () => void; desktop: boolean; width: number; height: number; apply: (asset: Asset) => void };
+type StudioProps = { initialRecipe?: Effect; close: () => void; desktop: boolean; width: number; height: number; apply: (asset: Asset) => void };
 export function PresetStudio(props: StudioProps & {
   applyTitle: (fields: Partial<Clip>, image?: File) => Promise<void>;
   motionTarget?: MotionTarget;
@@ -53,8 +53,8 @@ export function PresetStudio(props: StudioProps & {
   </>;
 }
 
-function EffectStudio({ close, desktop, width, height, apply, text, motion, transitions }: StudioProps & { text: () => void; motion: () => void; transitions: () => void }) {
-  const [recipe, setRecipe] = useState(initialEffect);
+function EffectStudio({ initialRecipe, close, desktop, width, height, apply, text, motion, transitions }: StudioProps & { text: () => void; motion: () => void; transitions: () => void }) {
+  const [recipe, setRecipe] = useState(() => initialRecipe ?? initialEffect);
   const [stills, setStills] = useState<Partial<Record<"A" | "B", Still>>>({});
   const [subjectResult, setSubject] = useState<{ source: HTMLImageElement; image: HTMLImageElement }>();
   const currentB = useRef<HTMLImageElement | undefined>(undefined);
@@ -66,7 +66,7 @@ function EffectStudio({ close, desktop, width, height, apply, text, motion, tran
   const [playing, setPlaying] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [vault, setVault] = useState(savedEffects);
-  const [status, setStatus] = useState("Choose two images or try the sample pair.");
+  const [status, setStatus] = useState(() => initialRecipe ? `Imported “${initialRecipe.name}”. Choose new images for A and B.` : "Choose two images or try the sample pair.");
   const [working, setWorking] = useState(false);
   const [encoding, setEncoding] = useState(false);
   const [presetIo, setPresetIo] = useState(false);
