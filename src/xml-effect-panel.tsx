@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { CodeXml, Copy, Eye, Download, FileUp, Pencil, Plus, Trash2, WandSparkles, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { XML_EFFECT_AI_PROMPT, XML_EFFECT_EXAMPLE, XML_EFFECT_EXAMPLES, XML_EFFECT_KINDS, XML_EFFECT_MAX_BYTES, parseXmlEffectPreset, type XmlEffectKind, type XmlEffectPreset } from "./xml-effect-preset";
@@ -157,9 +158,9 @@ export function XmlEffectPanel({ blockedReason, apply, openTextThemes }: {
         onChange={(event) => setDraft({ ...draft, xml: event.currentTarget.value })} />
       <div className="xml-effect-actions">
         {!draft.id && <>
-          <select aria-label="XML example type" value={example} onChange={(event) => setExample(event.currentTarget.value as XmlEffectKind)}>
+          <Select aria-label="XML example type" value={example} onChange={(value) => setExample(value as XmlEffectKind)}>
             {XML_EFFECT_KINDS.map((kind) => <option key={kind} value={kind}>{kindLabel[kind]}</option>)}
-          </select>
+          </Select>
           <button type="button" className="subtle" disabled={!!draft.xml.trim()} onClick={() => setDraft({ xml: XML_EFFECT_EXAMPLES[example] })}><CodeXml size={14} /> Use example</button>
         </>}
         <button type="button" className="subtle" onClick={() => { setDraft(undefined); setStatus(undefined); }}><X size={14} /> Cancel</button>

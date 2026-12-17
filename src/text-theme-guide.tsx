@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { BookOpen, Braces, Clipboard, Eye, FileCode2, ListChecks, Sparkles, Type } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { XML_EFFECT_AI_PROMPT, XML_EFFECT_EXAMPLES, XML_EFFECT_KINDS, type XmlEffectKind } from "./xml-effect-preset";
@@ -129,9 +130,9 @@ export function TextThemeGuide({ t = identity }: { t?: (label: string) => string
       </section>
       <div className="ttg-example-controls">
         <label htmlFor={`${id}-kind`}>{t("Choose an effect example")}</label>
-        <select id={`${id}-kind`} value={kind} onChange={(event) => setKind(event.currentTarget.value as XmlEffectKind)}>
+        <Select id={`${id}-kind`} value={kind} onChange={(value) => setKind(value as XmlEffectKind)}>
           {XML_EFFECT_KINDS.map((key) => <option key={key} value={key}>{t(exampleInfo[key].name)}</option>)}
-        </select>
+        </Select>
         <span>{t(exampleInfo[kind].target)}</span>
       </div>
       <CodeExample key="effect" source={XML_EFFECT_EXAMPLES[kind]} title={t("Preset XML")} prompt={XML_EFFECT_AI_PROMPT} t={t} />

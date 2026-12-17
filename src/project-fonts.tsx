@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { useEffect, useState } from "react";
 import { desktop, downloadGoogleFont, systemFontFamilies } from "./desktop";
 
@@ -102,9 +103,9 @@ export function ProjectFonts({ fonts, add, remove, failures, localOnly }: {
         }} /></label>
     {desktop && <div className="field">
       <label>Google Fonts
-        <select value={family} disabled={busy || localOnly} onChange={(event) => setFamily(event.currentTarget.value as GoogleFont)}>
+        <Select aria-label="Font family" value={family} disabled={busy || localOnly} onChange={(value) => setFamily(value as GoogleFont)}>
           {Object.entries(googleFonts).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
+        </Select>
       </label>
       <button type="button" disabled={busy || localOnly || fonts.length >= 8} onClick={() => void download()}>
         Download to this project

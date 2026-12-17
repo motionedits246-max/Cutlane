@@ -12001,20 +12001,20 @@ function App() {
                   </label>
                   <label className="field">
                     <span>Track height</span>
-                    <select name="trackHeight" defaultValue={editingTrack.height ?? ""}>
+                    <Select aria-label="Track height" name="trackHeight" defaultValue={editingTrack.height ?? ""}>
                       <option value="">Default</option>
                       <option value={30}>Compact</option>
                       <option value={56}>Medium</option>
                       <option value={88}>Large</option>
                       <option value={128}>Extra large</option>
-                    </select>
+                    </Select>
                   </label>
                   {(editingTrack.kind === "audio" || editingTrack.kind === "video") && <label className="field">
                     <span>Default audio role</span>
-                    <select name="audioRole" defaultValue={editingTrack.audioRole ?? ""}>
+                    <Select aria-label="Audio role" name="audioRole" defaultValue={editingTrack.audioRole ?? ""}>
                       <option value="">Unassigned</option>
                       {Object.entries(audioRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
+                    </Select>
                   </label>}
                   <label className="field-check"><input name="rippleOnTrack" type="checkbox"
                     defaultChecked={editingTrack.ripple !== false} /> Include this track in ripple deletions and drag trims</label>
@@ -12190,10 +12190,10 @@ function App() {
                 }}>
                   <label className="field"><span>Reduction strength (%)</span>
                     <input name="strength" type="number" min={1} max={100} defaultValue={75} required /></label>
-                  <label className="field"><span>Room decay time</span><select name="decay" defaultValue={700}>
+                  <label className="field"><span>Room decay time</span><Select aria-label="Room decay time" name="decay" defaultValue={700}>
                     <option value="350">Short (350 ms)</option><option value="700">Medium (700 ms)</option>
                     <option value="1100">Long (1.1 s)</option>
-                  </select></label>
+                  </Select></label>
                   <p className="quiet">Creates a restored audio copy and keeps the source available in the media bin.</p>
                   <button className="primary" type="submit" disabled={!!busy || activeJob}>{busy || "Reduce room reverb"}</button>
                   {!!notice && <p className="error" role="alert">{notice}</p>}
@@ -12534,19 +12534,19 @@ function App() {
                   void stabilizeSelected(clip, pluginAsset, Number(options.get("strength")), Number(options.get("crop")), Number(options.get("skew")), options.has("auto-skew"),
                     options.get("method") === "warp" ? Number(options.get("smoothing")) : undefined, options.has("zoom"));
                 }}>
-                  <label className="field"><span>{t("Stabilization method")}</span><select name="method" defaultValue="warp">
+                  <label className="field"><span>{t("Stabilization method")}</span><Select aria-label="Stabilization method" name="method" defaultValue="warp">
                     <option value="warp">{t("Warp and smooth")}</option><option value="rigid">{t("Rigid stabilization")}</option>
-                  </select></label>
+                  </Select></label>
                   <label className="field"><span>{t("Warp smoothing (seconds)")}</span>
                     <input type="number" name="smoothing" defaultValue={0.6} min={0.1} max={2} step={0.1} required /></label>
                   <label className="field-check"><input type="checkbox" name="zoom" defaultChecked /> {t("Zoom cropped warp to the original frame size")}</label>
-                  <label className="field"><span>Motion search</span><select name="strength" defaultValue="16">
+                  <label className="field"><span>Motion search</span><Select aria-label="Motion search" name="strength" defaultValue="16">
                     <option value="8">Small movement</option><option value="16">Medium movement</option><option value="32">Large movement</option>
-                  </select></label>
-                  <label className="field"><span>Edge crop</span><select name="crop" defaultValue="4">
+                  </Select></label>
+                  <label className="field"><span>Edge crop</span><Select aria-label="Edge crop" name="crop" defaultValue="4">
                     <option value="0">0%</option><option value="4">4%</option><option value="8">8%</option>
                     <option value="12">12%</option><option value="16">16%</option>
-                  </select></label>
+                  </Select></label>
                   <label className="field-check"><input type="checkbox" name="auto-skew" /> Analyze rolling-shutter skew across the clip</label>
                   <label className="field"><span>Manual skew correction (°)</span>
                     <input type="number" name="skew" defaultValue={0} min={-15} max={15} step={0.5} required /></label>

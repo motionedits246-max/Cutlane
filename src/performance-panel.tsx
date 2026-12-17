@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { useEffect, useState } from "react";
 import * as io from "./desktop";
 import type { Asset } from "./model";
@@ -97,9 +98,9 @@ export function PerformancePanel({ dropped, fps, budget, changeBudget }: {
       <div><dt>Frames dropped</dt><dd>{dropped}</dd></div>
     </dl>
     <label className="field"><span>Preview memory budget</span>
-      <select aria-label="Preview memory budget" value={budget} onChange={(event) => changeBudget(Number(event.target.value))}>
+      <Select aria-label="Preview memory budget" value={budget} onChange={(value) => changeBudget(Number(value))}>
         <option value={0}>Automatic</option><option value={128}>128 MB</option><option value={256}>256 MB</option><option value={512}>512 MB</option>
-      </select>
+      </Select>
     </label>
     <h3>Measured frame effects</h3>
     {!costs.length && <p className="quiet">Play or scrub a clip with a frame effect to measure it.</p>}

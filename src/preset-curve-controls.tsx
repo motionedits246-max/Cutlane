@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { maxPresetKeys, validPresetCurve, type PresetKey } from "./preset-curve";
 
 export function PresetCurveControls({ value, length, change }: {
@@ -41,11 +42,11 @@ export function PresetCurveControls({ value, length, change }: {
           <output>{Math.round(key.value * 100)}%</output>
         </label>
         {index < keys.length - 1 && <label className="field">Curve to next key
-          <select value={key.ease} onChange={(event) => edit(index, { ease: event.currentTarget.value as PresetKey["ease"] })}>
+          <Select aria-label="Keyframe easing" value={key.ease} onChange={(value) => edit(index, { ease: value as PresetKey["ease"] })}>
             <option value="linear">Linear</option>
             <option value="smooth">Smooth</option>
             <option value="hold">Hold</option>
-          </select>
+          </Select>
         </label>}
         <button type="button" onClick={() => {
           const remaining = keys.filter((_, i) => i !== index);

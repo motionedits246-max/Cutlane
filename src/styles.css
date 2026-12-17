@@ -2166,6 +2166,17 @@ p {
   background: #24262d;
   font-weight: 400;
 }
+.select-trigger > svg { flex: none; }
+.select-form-value {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.select-field-error { color: #f5a2a5; }
 .select-trigger[aria-expanded="true"] {
   border-color: var(--gold);
 }
@@ -4210,7 +4221,7 @@ button.home-create:is(:hover, :focus-visible):not(:disabled) {
 .audio-source-dock.is-targeted {
   border-color: #63b5a7;
 }
-.audio-dock-actions select {
+.audio-dock-actions .select-trigger {
   height: 24px;
   max-width: 96px;
   padding: 0 5px;
@@ -4369,7 +4380,7 @@ button.home-create:is(:hover, :focus-visible):not(:disabled) {
 .source-marks { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .source-marks span, .source-tools small { font-variant-numeric: tabular-nums; font-size: 10px; }
 .source-edit summary { cursor: pointer; }
-.source-edit select { display: block; margin: 4px 0; max-width: 100%; }
+.source-edit .select-trigger { display: flex; margin: 4px 0; max-width: 100%; }
 .source-edit button + button { margin-left: 4px; }
 .timecode > button { background: transparent; border: 0; min-height: 21px; padding: 0 2px; color: var(--gold); font: inherit; font-weight: 600; }
 .media-metadata { display: grid; gap: 5px; padding: 8px; margin: 8px 0; border: 1px solid var(--edge); border-radius: 6px; }
@@ -4715,7 +4726,7 @@ button.clip-volume-key { pointer-events: auto; cursor: move; touch-action: none;
 [data-contrast="high"] :is(.app, .pane, .preferences, .editor-search) {
   border-color: var(--edge);
 }
-[data-contrast="high"] :is(button, input, textarea, select, [role="button"]):focus-visible {
+[data-contrast="high"] :is(button, input, textarea, [role="button"]):focus-visible {
   outline: 3px solid #fff;
   outline-offset: -3px;
 }
@@ -5029,7 +5040,7 @@ button.clip-volume-key { pointer-events: auto; cursor: move; touch-action: none;
 .source-edit-menu .field {
   grid-template-columns: 82px minmax(0, 1fr);
 }
-.source-edit-menu select {
+.source-edit-menu .select-trigger {
   width: 100%;
   height: 26px;
   border-radius: 5px;
@@ -5875,24 +5886,33 @@ input[type="checkbox"].capcut-switch:checked::after {
 /* --- Tabbed Settings Modal (Bugs 2 & 6 & 10) --- */
 .modal:has(.settings-modal-shell) {
   width: min(860px, 94vw);
-  max-height: min(88vh, 720px);
+  height: min(88vh, 720px);
+  height: min(88dvh, 720px);
+  max-height: none;
   display: flex;
   flex-direction: column;
-}
-.modal:has(.settings-modal-shell) .modal-body {
-  padding: 0;
   overflow: hidden;
+}
+.modal:has(.settings-modal-shell) > header {
+  flex: none;
+}
+.modal:has(.settings-modal-shell) > .modal-body {
+  flex: 1 1 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 .settings-modal-shell {
+  flex: 1 1 0;
   display: grid;
-  grid-template-columns: 205px minmax(0, 1fr);
-  min-height: 460px;
-  max-height: min(76vh, 640px);
+  grid-template-columns: clamp(125px, 24vw, 205px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
 }
 .settings-nav {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -5901,6 +5921,7 @@ input[type="checkbox"].capcut-switch:checked::after {
   border-right: 1px solid #252933;
 }
 .settings-nav button {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -5935,8 +5956,12 @@ input[type="checkbox"].capcut-switch:checked::after {
   min-height: 0;
 }
 .settings-scroll {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
   padding: 16px 20px;
   display: grid;
   gap: 14px;
@@ -5974,8 +5999,7 @@ input[type="checkbox"].capcut-switch:checked::after {
   flex: 1 1 auto;
 }
 .settings-row > input,
-.settings-row > .select-wrap,
-.settings-row > select {
+.settings-row > .select-wrap {
   width: 220px;
   max-width: 56%;
   flex: none;

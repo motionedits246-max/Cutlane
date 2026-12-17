@@ -18,7 +18,10 @@ type Choice = {
 };
 
 export function Select({
-  value,
+  value: controlledValue,
+  defaultValue,
+  name,
+  required,
   onChange,
   children,
   menuMinWidth = 132,
@@ -30,8 +33,11 @@ export function Select({
   title: buttonTitle,
   "aria-label": label,
 }: {
-  value: string | number;
-  onChange: (value: string) => void;
+  value?: string | number;
+  defaultValue?: string | number;
+  name?: string;
+  required?: boolean;
+  onChange?: (value: string) => void;
   children: ReactNode;
   menuMinWidth?: number;
   disabled?: boolean;
@@ -48,6 +54,9 @@ export function Select({
       ...element.props,
       value: String(element.props.value ?? element.props.children),
     }));
+  const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue);
+  const value = controlledValue ?? uncontrolledValue ?? options.find((option) => !option.disabled)?.value;
+  const [invalid, setInvalid] = useState(false);
   const selected = options.findIndex(
     (option) => option.value === String(value),
   );
@@ -56,6 +65,18 @@ export function Select({
   const id = useId();
   const [open, setOpen] = useState<ReturnType<typeof position>>();
   const [active, setActive] = useState(selected);
+
+  useEffect(() => {
+    if (!name && !required) return;
+    const form = trigger.current?.form;
+    function reset() {
+      setUncontrolledValue(defaultValue);
+      setInvalid(false);
+      setOpen(undefined);
+    }
+    form?.addEventListener("reset", reset);
+    return () => form?.removeEventListener("reset", reset);
+  }, [defaultValue, name, required]);
 
   useEffect(() => {
     if (!open) return;
@@ -132,7 +153,9 @@ export function Select({
     const option = options[index];
     if (!option || option.disabled) return;
     setOpen(undefined);
-    onChange(option.value);
+    if (controlledValue === undefined) setUncontrolledValue(option.value);
+    if (option.value !== "") setInvalid(false);
+    onChange?.(option.value);
     trigger.current?.focus();
   }
 
@@ -198,6 +221,9 @@ export function Select({
         title={buttonTitle}
         aria-label={label}
         aria-expanded={!!open}
+        aria-required={required || undefined}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? `${id}-error` : undefined}
         aria-controls={open ? id : undefined}
         aria-activedescendant={
           open && active >= 0 ? `${id}-${active}` : undefined
@@ -211,12 +237,29 @@ export function Select({
         </span>
         <ChevronDown size={13} />
       </button>
+      {(name || required) && <input
+        type={required ? "text" : "hidden"}
+        className={required ? "select-form-value" : undefined}
+        name={name}
+        value={value ?? ""}
+        disabled={disabled}
+        required={required}
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={() => {}}
+        onInvalid={(event) => {
+          event.preventDefault();
+          setInvalid(true);
+          trigger.current?.focus();
+        }}
+      />}
+      {invalid && <span id={`${id}-error`} className="select-field-error" role="alert">Choose an option.</span>}
       {open &&
         createPortal(
           <div
             className="select-options"
             role="listbox"
-            aria-label={label}
+            aria-label={label ?? buttonTitle ?? "Options"}
             ref={list}
             id={id}
             style={open}

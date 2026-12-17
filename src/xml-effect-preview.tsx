@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { resumePreviewAudio } from "./audio-mix";
 import { useEffect, useMemo, useState } from "react";
 import { Pause, Play } from "lucide-react";
@@ -121,9 +122,9 @@ export function XmlEffectPreview({ xml }: { xml: string }) {
 
   return <section className="xml-sample" aria-label="Sample effect preview">
     <div className="xml-effect-actions xml-preview-header">
-      <label>Sample <select aria-label="Preview sample" value={sample} onChange={(event) => setSample(event.currentTarget.value)}>
+      <label>Sample <Select aria-label="Preview sample" value={sample} onChange={(value) => setSample(value)}>
         {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
-      </select></label>
+      </Select></label>
       {!isSound && <button type="button" className="subtle" aria-pressed={before} onClick={() => setBefore(!before)} disabled={!result.project}>
         {before ? "Show effect" : "Show original"}
       </button>}

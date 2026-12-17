@@ -327,3 +327,4 @@ await import("./check-xml-audio-recipe.mjs");
 await import("./check-text-theme-motion.mjs");
 await import("./check-text-theme-format.mjs");
 await import("./check-caption-theme-recipes.mjs");
+await import("./check-custom-dropdowns.mjs");

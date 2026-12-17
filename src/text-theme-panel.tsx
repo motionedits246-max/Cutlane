@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, CodeXml, Copy, FileUp, Play, Pause, Save, Trash2 } from "lucide-react";
 import { emptyProject, newClip, type Clip } from "./model";
@@ -185,13 +186,13 @@ export function TextThemePanel({mode, count, countSelected=0, apply, addTitle, o
       <button type="button" className="subtle" onClick={()=>fileInput.current?.click()}><FileUp size={14}/> Import HTML / XML</button>
       <input ref={fileInput} type="file" hidden aria-label="Import theme file" accept=".html,.htm,.xml,.txt,text/html,application/xml,text/plain"
         onChange={(event)=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";void importTheme(file);}}/>
-      {!!saved.length&&<select aria-label="Saved themes" value={builtin?"":selectedId??""} onChange={(event)=>{
-        const item=saved.find(({id})=>id===event.currentTarget.value);
+      {!!saved.length&&<Select aria-label="Saved themes" value={builtin?"":selectedId??""} onChange={(value)=>{
+        const item=saved.find(({id})=>id===value);
         if(item){setBuiltin(undefined);setSelectedId(item.id);setName(item.name);setCode(item.code);setStatus(undefined);}
       }}>
         <option value="">Saved themes</option>
         {saved.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
-      </select>}
+      </Select>}
     </div>
     {mode==="title"&&<label className="theme-title-text">Preview / new title text
       <input value={titleText} maxLength={1000} onChange={(event)=>setTitleText(event.currentTarget.value)}/>
@@ -228,10 +229,10 @@ export function TextThemePanel({mode, count, countSelected=0, apply, addTitle, o
       }}>Clear auto-caption theme</button>}
     </div>}
     <div className="theme-actions theme-apply">
-      {mode==="caption"&&<select aria-label="Caption theme scope" value={scope} onChange={(event)=>setScope(event.currentTarget.value as "all"|"selected")}>
+      {mode==="caption"&&<Select aria-label="Caption theme scope" value={scope} onChange={(value)=>setScope(value as "all"|"selected")}>
         <option value="all">All unlocked caption clips</option>
         <option value="selected">Selected caption clips</option>
-      </select>}
+      </Select>}
       <button type="button" className="primary" disabled={!targets||!!validation.error} onClick={()=>{
         try{report(apply(choice,scope));}catch(error){report(errorText(error),true);}
       }}>Apply theme{targets>0&&mode==="caption"?` · ${targets}`:""}</button>
