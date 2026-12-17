@@ -1,7 +1,11 @@
+import { TextThemePanel, applyTextThemeChoice, readAutoCaptionTheme, type TextThemeChoice } from "./text-theme-panel";
+import { applyCaptionThemeToProject } from "./caption-theme-recipes";
 import { decodeStudioAssetXml, encodeStudioAssetXml, MAX_STUDIO_ASSET_BYTES, MAX_STUDIO_ASSET_XML_BYTES } from "./media-asset-xml";
 import { CompactActions } from "./compact-actions";
 import { XmlEffectPanel } from "./xml-effect-panel";
-import { applyXmlEffectPreset } from "./xml-effect-preset";
+import { applyXmlEffectPreset, type XmlEffectPreset } from "./xml-effect-preset";
+import { applyXmlAudioSettings, placeXmlSound, renderXmlSound } from "./xml-audio-recipe";
+import { applyXmlTransition } from "./xml-transition-recipe";
 import { SocialJobs, SocialPublish } from "./social-publish";
 import { CameraLogTools } from "./camera-log-tools";
 import { compatibilityPreview, mayNeedPreviewCopy } from "./preview-compatibility";
@@ -487,6 +491,8 @@ type Dialog =
   | "title-workflows"
   | "thumbnail-maker"
   | "caption-format"
+  | "caption-themes"
+  | "text-themes"
   | "review-comments"
   | "review-share"
   | "social-publish"
@@ -573,6 +579,8 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "title-workflows": "Title and caption tools",
   "thumbnail-maker": "Thumbnail maker",
   "caption-format": "Format captions",
+  "caption-themes": "Caption themes",
+  "text-themes": "Text themes",
   "smart-bins": "Scan media for smart bins",
   "person-tags": "Tag and find people",
   "face-matches": "Find similar faces",
@@ -704,17 +712,18 @@ type PluginJob = {
   epoch: number;
   anchor: number;
   clip?: Clip;
+  captionTheme?: TextThemeChoice;
   worker?: Worker;
 };
 
 type PluginCaptionInsert =
-  | { status: "added"; root: Project; added: number }
+  | { status: "added"; root: Project; added: number; themeError?: string }
   | { status: "empty"; root: Project; added: 0 }
   | { status: "invalidated"; root: Project; added: 0; reason: string };
 
 function insertPluginCaptions(
   root: Project,
-  job: Pick<PluginJob, "address" | "anchor" | "clip">,
+  job: Pick<PluginJob, "address" | "anchor" | "clip" | "captionTheme">,
   captions: Caption[],
 ): PluginCaptionInsert {
   if ((job.address.sequence && !root.sequences?.some(({ id }) => id === job.address.sequence)) ||
@@ -741,11 +750,27 @@ function insertPluginCaptions(
         : "The clip was edited while auto captions ran. Added 0 captions — rerun Auto captions on the updated clip.",
     };
   }
-  const nextView = addCaptionClips(view, captions, job.anchor, requested);
+  let nextView = addCaptionClips(view, captions, job.anchor, requested);
   const added = nextView.clips.length - view.clips.length;
   if (added <= 0) return { status: "empty", root, added: 0 };
+  let themeError: string | undefined;
+  if (job.captionTheme) {
+    try {
+      const previous = new Set(view.clips.map(({ id }) => id));
+      const fresh = new Set(nextView.clips.filter(({ id }) => !previous.has(id)).map(({ id }) => id));
+      nextView = applyCaptionThemeToProject(nextView, applyTextThemeChoice("caption", job.captionTheme), fresh);
+    } catch (error) {
+      // A theme must not make the transcript disappear, even for a very long cue.
+      themeError = errorMessage(error);
+    }
+  }
   const nextRoot = changeTimeline(root, job.address, () => nextView);
-  return { status: "added", root: nextRoot, added };
+  return { status: "added", root: nextRoot, added, themeError };
+}
+
+function canUseTitleTheme(clip: Clip) {
+  return typeof clip.text === "string" && !clip.textVisual?.svg && !clip.textVisual?.lottie &&
+    !["vector-shape", "animated-background", "timeline-generator"].includes(clip.textVisual?.animation?.id ?? "");
 }
 
 function homeCover(p: Project) {
@@ -2070,6 +2095,8 @@ function App() {
   const [cutoutForClip, setCutoutForClip] = useState<Record<string, string>>({});
   const cutoutRequests = useRef(new Map<string, { clip: string; asset: string; address: TimelineAddress; epoch: number; replacement?: BackgroundPlacement }>());
   const projectEpoch = useRef(0);
+  const xmlSoundJob = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => xmlSoundJob.current?.abort(), []);
   const [localOnly, setLocalOnly] = useState(localOnlyEnabled);
   const [socialExport, setSocialExport] = useState("");
   const [changingLocalOnly, setChangingLocalOnly] = useState(false);
@@ -2459,6 +2486,10 @@ function App() {
     if (playing || home || mode === "Photo" || showingSource) audioPreviewHub.pause();
   }, [playing, home, mode, showingSource]);
   const timelineCaptions = useMemo(() => captionClips(project), [project]);
+  const styleableCaptions = useMemo(() => {
+    const unlocked = new Set(project.tracks.filter((track) => track.kind === "text" && !track.locked).map(({ id }) => id));
+    return timelineCaptions.filter((item) => unlocked.has(item.trackId) && !item.textVisual?.svg && !item.textVisual?.lottie);
+  }, [project.tracks, timelineCaptions]);
   const exportSelection = useMemo(() => exportScope === "selected" ? selectedExport(project, selectedIds) : undefined,
     [exportScope, project, selectedIds]);
   const exportSource = exportSelection ?? project;
@@ -3667,6 +3698,60 @@ function App() {
       return { ...asset, duration };
     }
     return asset;
+  }
+
+  function xmlEffectTarget(preset: XmlEffectPreset): string | undefined {
+    if (busy) return "Finish the current editor operation first.";
+    if (preset.kind === "sound") return xmlSoundJob.current ? "A sound is already being generated." : undefined;
+    if (preset.kind === "transition") {
+      return selectedIds.size === 2 ? undefined : "Select two adjacent clips on the same video track.";
+    }
+    if (preset.kind === "clip") return eligibleXmlClip ? undefined : "Select one unlocked video or image clip.";
+    const track = clip && project.tracks.find((item) => item.id === clip.trackId);
+    const asset = clip && project.assets.find((item) => item.id === clip.assetId);
+    if (preset.kind === "text") {
+      return selectedIds.size === 1 && !isLocked && track?.kind === "text" && clip?.text !== undefined
+        ? undefined : "Select one unlocked title clip.";
+    }
+    return selectedIds.size === 1 && !isLocked && !clip?.compound && !clip?.sequenceId && asset?.audio
+      && (track?.kind === "audio" || track?.kind === "video") ? undefined : "Select one unlocked clip with audio.";
+  }
+
+  async function applyEditorXmlEffect(preset: XmlEffectPreset) {
+    const reason = xmlEffectTarget(preset);
+    if (reason) throw new Error(reason);
+    if (preset.kind === "sound") {
+      const job = new AbortController();
+      xmlSoundJob.current = job;
+      const epoch = projectEpoch.current;
+      const scope = latestAiScope.current;
+      const at = position.current;
+      const isCurrent = () => !job.signal.aborted && epoch === projectEpoch.current
+        && scope.key !== null && latestAiScope.current === scope;
+      try {
+        const file = await renderXmlSound({ ...preset.sound, title: preset.name }, job.signal);
+        if (!isCurrent()) throw new Error("The project or timeline changed. No sound was added.");
+        const asset = await prepareGeneratedAsset(file);
+        if (!isCurrent()) {
+          if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
+          throw new Error("The project or timeline changed. No sound was added.");
+        }
+        const organized: Asset = { ...asset, organization: { addedAt: Date.now(), ...asset.organization } };
+        comparePresetEdit(() => commit((current) => isCurrent() ? placeXmlSound(current, organized, preset.sound, at) : current));
+        setMediaSelected(organized.id);
+        return;
+      } finally {
+        if (xmlSoundJob.current === job) xmlSoundJob.current = undefined;
+      }
+    }
+    if (preset.kind === "transition") {
+      const next = applyXmlTransition(project, [...selectedIds], preset.transition);
+      comparePresetEdit(() => commit(() => next));
+      return;
+    }
+    if (!clip) throw new Error("Select a target clip first.");
+    const updated = preset.kind === "audio" ? applyXmlAudioSettings(clip, preset.audio) : applyXmlEffectPreset(preset, clip);
+    if (updated !== clip) comparePresetEdit(() => commit((p) => ({ ...p, clips: p.clips.map((item) => item.id === updated.id ? updated : item) })));
   }
 
   async function importPhotoIntoVideo(file: File, epoch: number, fromPhotoStudio: boolean) {
@@ -7526,6 +7611,7 @@ function App() {
       epoch: projectEpoch.current,
       anchor: targetClip.start,
       clip: targetClip,
+      captionTheme: readAutoCaptionTheme(),
     };
     transcriptJobs.current.set(id, {
       epoch: projectEpoch.current,
@@ -7697,7 +7783,7 @@ function App() {
         finishCaptionJob(id, { state: "done", progress: 1, detail: `${plan.added} ${unit} parsed` });
       } else {
         finishCaptionJob(id, { state: "done", progress: 1, detail: `${plan.added} ${unit} added` });
-        setNotice(`Added ${plan.added} timed ${unit} to the timeline.`);
+        setNotice(`Added ${plan.added} timed ${unit} to the timeline.${plan.themeError ? ` The theme was skipped: ${plan.themeError}` : ""}`);
       }
       return;
     }
@@ -8892,11 +8978,7 @@ function App() {
                   )}
                   <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}${tab === "Captions" || tab === "Adjustment" ? " resource-form-content" : ""}`}>
                     {tab === "Presets" ? (
-                      <XmlEffectPanel canApply={!!eligibleXmlClip && !busy} apply={(preset) => {
-                        if (!eligibleXmlClip || busy) throw new Error("Select one unlocked video or image clip to apply the preset.");
-                        const updated = applyXmlEffectPreset(preset, eligibleXmlClip);
-                        comparePresetEdit(() => commit((p) => ({ ...p, clips: p.clips.map((item) => item.id === updated.id ? updated : item) })));
-                      }} />
+                      <XmlEffectPanel blockedReason={xmlEffectTarget} apply={applyEditorXmlEffect} openTextThemes={() => setDialog("text-themes")} />
                     ) : tab === "Media" || tab === "Audio" ? (
                       <>
                         <LibraryControls filters={libraryScope} setFilters={setLibraryFilter} bins={bins} smartTags={smartTags}
@@ -9219,6 +9301,9 @@ function App() {
                               <AudioLines size={14} /> <span>Speech &amp; pause editing</span>
                             </button>
                           )}
+                          <button type="button" className="subtle wide" onClick={() => setDialog("caption-themes")}>
+                            <Sparkles size={14} /> <span>Caption themes</span>
+                          </button>
                           <button type="button" className="subtle wide" onClick={() => { setNotice(""); setDialog("subtitle-editor"); }}>
                             <Type size={14} /> <span>Subtitle track editor</span>
                           </button>
@@ -10996,7 +11081,8 @@ function App() {
         >
           <section
             ref={modal}
-            className={dialog === "transcript-assembly" ? "modal transcript-assembly-modal" : dialog === "keyframe-graph" ? "modal keyframe-graph-modal" : "modal"}
+            className={dialog === "transcript-assembly" ? "modal transcript-assembly-modal" : dialog === "keyframe-graph" ? "modal keyframe-graph-modal"
+              : dialog === "caption-themes" || dialog === "text-themes" ? "modal text-theme-modal" : "modal"}
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
@@ -11607,6 +11693,34 @@ function App() {
                   <label className="field">Import subtitles<input type="file" accept=".csv,text/csv" onChange={(event) => void importCaptionFile(event)} /></label>
                   {notice && <p role="status">{notice}</p>}
                 </div>
+              ) : dialog === "caption-themes" ? (
+                <TextThemePanel key="caption" mode="caption" count={styleableCaptions.length}
+                  countSelected={styleableCaptions.filter((item) => selectedIds.has(item.id)).length}
+                  openGuide={() => openSettingsModal("xml-guide")} apply={(choice, scope) => {
+                    const ids = new Set(styleableCaptions.filter((item) => scope === "all" || selectedIds.has(item.id)).map(({ id }) => id));
+                    if (!ids.size) throw new Error("Select an unlocked caption or choose All unlocked caption clips.");
+                    const next = applyCaptionThemeToProject(project, applyTextThemeChoice("caption", choice), ids);
+                    if (next === project) return "Those captions already use these styles.";
+                    comparePresetEdit(() => commit(() => next));
+                    return `Styled ${ids.size} ${ids.size === 1 ? "caption" : "captions"}. Words and timing unchanged.`;
+                  }} />
+              ) : dialog === "text-themes" ? (
+                <TextThemePanel key="title" mode="title"
+                  count={clip && selectedIds.size === 1 && !isLocked && canUseTitleTheme(clip) && !timelineCaptions.some(({ id }) => id === clip.id) ? 1 : 0}
+                  openGuide={() => openSettingsModal("xml-guide")} addTitle={(choice, text) => {
+                    const at = roundTime(position.current, project.fps);
+                    const seed = { ...newClip(createTrack("text"), at), length: titleLength, text, y: 0, fontSize: 8 };
+                    const styled = applyTextThemeChoice("title", choice)(seed);
+                    const { id: _id, trackId: _track, start: _start, ...fields } = styled;
+                    comparePresetEdit(() => placeOverlay("text", at, fields));
+                    return "Added an editable title at the playhead.";
+                  }} apply={(choice) => {
+                    if (!clip || selectedIds.size !== 1 || isLocked || !canUseTitleTheme(clip)
+                        || timelineCaptions.some(({ id }) => id === clip.id)) throw new Error("Choose one unlocked text title.");
+                    const edited = applyTextThemeChoice("title", choice)(clip);
+                    comparePresetEdit(() => commit((p) => ({ ...p, clips: p.clips.map((item) => item.id === clip.id ? edited : item) })));
+                    return "Title theme applied. Its styling and motion are editable.";
+                  }} />
               ) : dialog === "caption-format" ? (
                 <CaptionFormatting project={project} selection={selectedIds} apply={(next) => { commit(() => next); setDialog(null); }} />
               ) : dialog === "caption-check" ? (
@@ -11710,6 +11824,7 @@ function App() {
                   <button className="subtle" onClick={() => setDialog("caption-check")}>Check subtitles</button>
                   <button className="subtle" disabled={!timelineCaptions.length} onClick={() => setDialog("subtitle-editor")}>Edit subtitle tracks</button>
                   <button className="subtle" disabled={!timelineCaptions.length} onClick={() => setDialog("caption-format")}>Format captions</button>
+                  <button className="subtle" onClick={() => setDialog("caption-themes")}>Caption themes</button>
                   <small className="minor-copy">Caption files use the active timeline. Imports start at the playhead.</small>
                   {notice && <p role="status">{notice}</p>}
                 </div>
@@ -11886,20 +12001,20 @@ function App() {
                   </label>
                   <label className="field">
                     <span>Track height</span>
-                    <select name="trackHeight" defaultValue={editingTrack.height ?? ""}>
+                    <Select aria-label="Track height" name="trackHeight" defaultValue={editingTrack.height ?? ""}>
                       <option value="">Default</option>
                       <option value={30}>Compact</option>
                       <option value={56}>Medium</option>
                       <option value={88}>Large</option>
                       <option value={128}>Extra large</option>
-                    </select>
+                    </Select>
                   </label>
                   {(editingTrack.kind === "audio" || editingTrack.kind === "video") && <label className="field">
                     <span>Default audio role</span>
-                    <select name="audioRole" defaultValue={editingTrack.audioRole ?? ""}>
+                    <Select aria-label="Audio role" name="audioRole" defaultValue={editingTrack.audioRole ?? ""}>
                       <option value="">Unassigned</option>
                       {Object.entries(audioRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
+                    </Select>
                   </label>}
                   <label className="field-check"><input name="rippleOnTrack" type="checkbox"
                     defaultChecked={editingTrack.ripple !== false} /> Include this track in ripple deletions and drag trims</label>
@@ -12075,10 +12190,10 @@ function App() {
                 }}>
                   <label className="field"><span>Reduction strength (%)</span>
                     <input name="strength" type="number" min={1} max={100} defaultValue={75} required /></label>
-                  <label className="field"><span>Room decay time</span><select name="decay" defaultValue={700}>
+                  <label className="field"><span>Room decay time</span><Select aria-label="Room decay time" name="decay" defaultValue={700}>
                     <option value="350">Short (350 ms)</option><option value="700">Medium (700 ms)</option>
                     <option value="1100">Long (1.1 s)</option>
-                  </select></label>
+                  </Select></label>
                   <p className="quiet">Creates a restored audio copy and keeps the source available in the media bin.</p>
                   <button className="primary" type="submit" disabled={!!busy || activeJob}>{busy || "Reduce room reverb"}</button>
                   {!!notice && <p className="error" role="alert">{notice}</p>}
@@ -12419,19 +12534,19 @@ function App() {
                   void stabilizeSelected(clip, pluginAsset, Number(options.get("strength")), Number(options.get("crop")), Number(options.get("skew")), options.has("auto-skew"),
                     options.get("method") === "warp" ? Number(options.get("smoothing")) : undefined, options.has("zoom"));
                 }}>
-                  <label className="field"><span>{t("Stabilization method")}</span><select name="method" defaultValue="warp">
+                  <label className="field"><span>{t("Stabilization method")}</span><Select aria-label="Stabilization method" name="method" defaultValue="warp">
                     <option value="warp">{t("Warp and smooth")}</option><option value="rigid">{t("Rigid stabilization")}</option>
-                  </select></label>
+                  </Select></label>
                   <label className="field"><span>{t("Warp smoothing (seconds)")}</span>
                     <input type="number" name="smoothing" defaultValue={0.6} min={0.1} max={2} step={0.1} required /></label>
                   <label className="field-check"><input type="checkbox" name="zoom" defaultChecked /> {t("Zoom cropped warp to the original frame size")}</label>
-                  <label className="field"><span>Motion search</span><select name="strength" defaultValue="16">
+                  <label className="field"><span>Motion search</span><Select aria-label="Motion search" name="strength" defaultValue="16">
                     <option value="8">Small movement</option><option value="16">Medium movement</option><option value="32">Large movement</option>
-                  </select></label>
-                  <label className="field"><span>Edge crop</span><select name="crop" defaultValue="4">
+                  </Select></label>
+                  <label className="field"><span>Edge crop</span><Select aria-label="Edge crop" name="crop" defaultValue="4">
                     <option value="0">0%</option><option value="4">4%</option><option value="8">8%</option>
                     <option value="12">12%</option><option value="16">16%</option>
-                  </select></label>
+                  </Select></label>
                   <label className="field-check"><input type="checkbox" name="auto-skew" /> Analyze rolling-shutter skew across the clip</label>
                   <label className="field"><span>Manual skew correction (°)</span>
                     <input type="number" name="skew" defaultValue={0} min={-15} max={15} step={0.5} required /></label>

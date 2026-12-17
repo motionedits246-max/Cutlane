@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import {
   Brackets,
   ChevronLeft,
@@ -349,41 +350,41 @@ export function SourceViewer({
                 <div className="source-edit-menu">
                   <label className="field">
                     <span>Track</span>
-                    <select
+                    <Select
                       aria-label="Source edit target"
                       value={target.id}
-                      onChange={(event) => setTargetId(event.currentTarget.value)}
+                      onChange={(value) => setTargetId(value)}
                     >
                       {tracks.map(({ id, name }) => (
                         <option key={id} value={id}>
                           {name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   {audioTracks.length > 0 && (
                     <label className="field">
                       <span>Source audio</span>
-                      <select value={audioTarget?.id ?? ""} onChange={(event) => setAudioId(event.currentTarget.value)}>
+                      <Select aria-label="Source audio" value={audioTarget?.id ?? ""} onChange={(value) => setAudioId(value)}>
                         <option value="">Keep with picture</option>
                         {audioTracks.map(({ id, name }) => (
                           <option key={id} value={id}>
                             {name}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                   )}
                   {audioTarget && (
                     <label className="field">
                       <span>Channels</span>
-                      <select
+                      <Select aria-label="Source audio channels"
                         value={channel}
-                        onChange={(event) =>
+                        onChange={(value) =>
                           setChannel(
-                            event.currentTarget.value === "left"
+                            value === "left"
                               ? "left"
-                              : event.currentTarget.value === "right"
+                              : value === "right"
                                 ? "right"
                                 : "stereo",
                           )
@@ -392,7 +393,7 @@ export function SourceViewer({
                         <option value="stereo">Original</option>
                         <option value="left">Left</option>
                         <option value="right">Right</option>
-                      </select>
+                      </Select>
                     </label>
                   )}
                   <div className="property-tools">
@@ -421,11 +422,11 @@ export function SourceViewer({
                     <label className="field">
                       <span>Subclip</span>
                       <div className="source-subclip-row">
-                        <select
+                        <Select
                           aria-label="Saved subclip"
                           value={named}
-                          onChange={(event) => {
-                            const id = event.target.value;
+                          onChange={(value) => {
+                            const id = value;
                             setNamed(id);
                             loadSubclip(asset.sourceRanges?.find((item) => item.id === id));
                           }}
@@ -436,7 +437,7 @@ export function SourceViewer({
                               {item.name}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                         {named && (
                           <button
                             type="button"

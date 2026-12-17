@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { useState } from "react";
 import { clamp, keyChannels, poseAt, type Clip, type Key, type KeyChannel } from "./model";
 
@@ -40,9 +41,9 @@ export function TransformPresetControls({ clip, change }: { clip: Clip; change: 
       <output>{speed.toFixed(2)}×</output>
     </label>
     <label className="field">Keep this pose fixed
-      <select value={anchor} onChange={(event) => setAnchor(event.currentTarget.value as typeof anchor)}>
+      <Select aria-label="Scale anchor" value={anchor} onChange={(value) => setAnchor(value as typeof anchor)}>
         <option value="first">First pose</option><option value="last">Last pose</option>
-      </select>
+      </Select>
     </label>
     <button type="button" disabled={strength === 100 && speed === 1} onClick={() => {
       change(retuneTransformPreset(clip, strength, speed, anchor));

@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { useState } from "react";
 import {
   captureGradeStill, importReferenceStill, matchColorLevels, readGradeGallery, writeGradeGallery,
@@ -80,10 +81,10 @@ export function GradeGallery({ clip, asset, time, fps, locked, apply }: {
       }} />
     </label>
     {entries.length > 0 && <label className="field">Saved grade or still
-      <select value={selected ?? ""} onChange={(event) => setSelected(event.currentTarget.value)} disabled={busy}>
+      <Select aria-label="Grade look" value={selected ?? ""} onChange={(value) => setSelected(value)} disabled={busy}>
         <option value="" disabled>Choose reference</option>
         {entries.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-      </select>
+      </Select>
     </label>}
     {reference && <div className="job-actions">
       <button disabled={busy} onClick={() => {

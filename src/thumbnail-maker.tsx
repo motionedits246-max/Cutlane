@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { useState } from "react";
 import { createTrack, newClip, type Asset, type Clip, type Project } from "./model";
 import { vectorOverlay, type VectorPreset } from "./vector-shapes";
@@ -54,9 +55,9 @@ export function ThumbnailMaker({ preview, timecode, available, busy, make }: {
       <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={90} />
     </label>
     <label className="field"><span>Sticker</span>
-      <select value={sticker} onChange={(event) => setSticker(event.target.value as ThumbnailOptions["sticker"])}>
+      <Select aria-label="Thumbnail sticker" value={sticker} onChange={(value) => setSticker(value as ThumbnailOptions["sticker"])}>
         <option value="">None</option><option>Arrow</option><option>Pointer</option><option>Highlight box</option>
-      </select>
+      </Select>
     </label>
     <fieldset className="export-variants">
       <legend>PNG layouts</legend>

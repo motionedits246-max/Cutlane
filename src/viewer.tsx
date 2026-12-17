@@ -459,7 +459,7 @@ function Stream({
       fadeOut > 0 ? fadeCurve((clip.length - offset) / fadeOut, clip.audioFadeCurve) : 1,
     );
     const level = holding ? 0 : clamp((clip.volume / 100) * gain, 0, 2);
-    applyPreviewStrip(element, level * mixLeft, level * mixRight, asset.audio, clip.audioStrip?.channel);
+    applyPreviewStrip(element, level * mixLeft, level * mixRight, asset.audio, clip.audioStrip?.channel, clip.audioStrip?.fx?.preset);
     if (moving && element.paused) void element.play().catch(() => {});
     if (!moving && !element.paused) element.pause();
   }

@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { useState } from "react";
 import { publishYouTube, type PublishedVideo } from "./desktop";
 
@@ -35,17 +36,17 @@ export function YouTubePublish({ id, projectTitle, offline }: { id: string; proj
     <fieldset className="editor-form youtube-fields" disabled={pending || offline || !!result}>
       <label className="field">Title<input name="title" required maxLength={100} defaultValue={projectTitle.slice(0, 100)} /></label>
       <label className="field">Description<textarea name="description" rows={4} maxLength={5000} /></label>
-      <label className="field">Visibility<select value={visibility} onChange={(event) => setVisibility(event.target.value)}>
+      <label className="field">Visibility<Select aria-label="Visibility" value={visibility} onChange={(value) => setVisibility(value)}>
         <option value="private">Private</option>
         <option value="unlisted">Unlisted</option>
         <option value="public">Public</option>
-      </select></label>
+      </Select></label>
       {visibility === "private" && <label className="field">Schedule in this computer’s time zone<input name="schedule" type="datetime-local" /></label>}
-      <label className="field">Audience<select name="audience" required defaultValue="">
+      <label className="field">Audience<Select aria-label="Audience" name="audience" required defaultValue="">
         <option value="" disabled>Choose an audience</option>
         <option value="general">General audience</option>
         <option value="kids">Made for kids</option>
-      </select></label>
+      </Select></label>
       <p>Choose your Google Desktop OAuth client JSON, then authorize Cutlane in your browser. Google restricts uploads from unaudited API projects to private visibility.</p>
       <button className="primary" type="submit">Authorize and upload MP4</button>
     </fieldset>

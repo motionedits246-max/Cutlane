@@ -1,3 +1,4 @@
+import { Select } from "./select";
 import { useEffect, useRef, useState } from "react";
 import * as io from "./desktop";
 import { YouTubePublish } from "./youtube-publish";
@@ -20,10 +21,10 @@ export function SocialPublish({ id, projectTitle, offline }: { id: string; proje
   const [platform, setPlatform] = useState<io.SocialProvider | "youtube">("youtube");
   return <div className="editor-form">
     <label className="field">Platform
-      <select value={platform} onChange={(event) => setPlatform(event.currentTarget.value as typeof platform)}>
+      <Select aria-label="Publishing platform" value={platform} onChange={(value) => setPlatform(value as typeof platform)}>
         <option value="youtube">YouTube</option>
         {Object.entries(platforms).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select>
+      </Select>
     </label>
     {platform === "youtube" ? <YouTubePublish id={id} projectTitle={projectTitle} offline={offline} />
       : <DirectPost key={platform} provider={platform} id={id} projectTitle={projectTitle} offline={offline} />}
@@ -104,10 +105,10 @@ function DirectPost({ provider, id, projectTitle, offline }: {
     <label className="field">Description<textarea name="description" rows={3} maxLength={3000} /></label>
     {tiktok && <>
       <label className="field">Visibility
-        <select name="privacy" defaultValue="" required>
+        <Select aria-label="Post visibility" name="privacy" defaultValue="" required>
           <option value="" disabled>Choose who can view this post</option>
           {creator.privacyOptions.map((value) => <option key={value} value={value}>{privacyLabels[value]}</option>)}
-        </select>
+        </Select>
       </label>
       {creator.maxSeconds && <p className="minor-copy">This account accepts videos up to {creator.maxSeconds} seconds.</p>}
       {[["comments", "Allow comments", creator.commentDisabled], ["duet", "Allow duets", creator.duetDisabled],
