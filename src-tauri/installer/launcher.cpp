@@ -23,7 +23,7 @@ constexpr wchar_t windowClass[] = L"CutlaneSetup";
 constexpr int windowWidth = 804;
 constexpr int windowHeight = 566;
 constexpr UINT finishedMessage = WM_APP + 1;
-constexpr UINT_PTR progressTimer = 1;
+constexpr UINT_PTR setupTimer = 1;
 enum Control : int { locationId = 101, browseId, installId, shortcutId, minimizeId, closeId };
 enum class Stage { ready, installing, complete, failed };
 
@@ -478,9 +478,6 @@ struct Setup {
         EnableWindow(close, FALSE);
         SetWindowTextW(install, confirmRemoval ? L"Uninstalling…" : updating ? L"Updating…"
             : maintenance ? L"Repairing…" : L"Installing…");
-        carouselStarted = GetTickCount64();
-        shownBanner = {0, 0, 1.0f};
-        SetTimer(window, progressTimer, 33, nullptr);
         redraw();
         try {
             std::thread([this] {
@@ -494,8 +491,6 @@ struct Setup {
     }
 
     void finish(DWORD code) {
-        KillTimer(window, progressTimer);
-        shownBanner = {0, 0, 1.0f};
         stage = code ? Stage::failed : Stage::complete;
         if (!code) message = confirmRemoval ? L"Cutlane has been uninstalled. Projects and drafts were kept."
             : updating ? L"Cutlane has been updated"
@@ -593,6 +588,9 @@ LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) {
         state->close = control(L"Close", closeId, windowWidth - 40, 0, 40, 37);
         if (state->updating) ShowWindow(state->browse, SW_HIDE);
         EnableWindow(state->browse, !state->updating && (!state->maintenance || state->canUninstall));
+        // One clock for the visible setup window, independent of payload progress.
+        state->carouselStarted = GetTickCount64();
+        SetTimer(window, setupTimer, 33, nullptr);
         return 0;
     }
     case WM_DRAWITEM:
@@ -645,18 +643,17 @@ LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) {
         }
         break;
     case WM_TIMER: {
-        if (w != progressTimer || state->stage != Stage::installing) return 0;
-        if (!state->confirmRemoval) {
-            const auto frame = carouselFrame(GetTickCount64() - state->carouselStarted, state->fadeBanners);
-            auto& shown = state->shownBanner;
-            if (frame.from != shown.from || frame.to != shown.to || frame.alpha != shown.alpha) {
-                shown = frame;
-                if (!IsIconic(window)) {
-                    const auto bounds = state->rect(16, 50, 772, 346);
-                    InvalidateRect(window, &bounds, FALSE);
-                }
+        if (w != setupTimer) break;
+        const auto frame = carouselFrame(GetTickCount64() - state->carouselStarted, state->fadeBanners);
+        auto& shown = state->shownBanner;
+        if (frame.from != shown.from || frame.to != shown.to || frame.alpha != shown.alpha) {
+            shown = frame;
+            if (!IsIconic(window)) {
+                const auto bounds = state->rect(16, 50, 772, 346);
+                InvalidateRect(window, &bounds, FALSE);
             }
         }
+        if (state->stage != Stage::installing) return 0;
         const int current = state->progress.load();
         if (current != state->shownProgress) {
             state->shownProgress = current;
@@ -678,7 +675,10 @@ LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) {
     case WM_CLOSE:
         if (state->stage != Stage::installing) DestroyWindow(window);
         return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_DESTROY:
+        KillTimer(window, setupTimer);
+        PostQuitMessage(0);
+        return 0;
     }
     return DefWindowProcW(window, msg, w, l);
 }

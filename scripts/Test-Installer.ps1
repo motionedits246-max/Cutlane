@@ -76,7 +76,7 @@ function Close-Setup($setup) {
     if (-not $setup.Process.WaitForExit(10000)) { throw 'The setup window did not close.' }
 }
 
-function Save-SetupPreview($setup, [string] $path) {
+function Get-SetupBitmap($setup) {
     $bounds = New-Object CutlaneSetupTest+Rect
     if (-not [CutlaneSetupTest]::GetWindowRect($setup.Window, [ref]$bounds)) {
         throw 'Cannot read the setup window bounds.'
@@ -92,8 +92,45 @@ function Save-SetupPreview($setup, [string] $path) {
                 }
             } finally { $graphics.ReleaseHdc($dc) }
         } finally { $graphics.Dispose() }
+        return $bitmap
+    } catch {
+        $bitmap.Dispose()
+        throw
+    }
+}
+
+function Save-SetupPreview($setup, [string] $path) {
+    $bitmap = Get-SetupBitmap $setup
+    try {
         $bitmap.Save([System.IO.Path]::GetFullPath($path), [System.Drawing.Imaging.ImageFormat]::Png)
     } finally { $bitmap.Dispose() }
+}
+
+function Get-BannerFingerprint($setup) {
+    $bitmap = Get-SetupBitmap $setup
+    try {
+        # Sample well inside the banner, away from labels, controls and the progress bar.
+        $pixels = foreach ($x in @(0.18, 0.38, 0.62, 0.83)) {
+            foreach ($y in @(0.22, 0.42, 0.60)) {
+                $bitmap.GetPixel([int]($x * $bitmap.Width), [int]($y * $bitmap.Height)).ToArgb()
+            }
+        }
+        return ($pixels -join ',')
+    } finally { $bitmap.Dispose() }
+}
+
+function Assert-SetupBannerRotates($setup, [string] $stage) {
+    $first = Get-BannerFingerprint $setup
+    $deadline = [DateTime]::UtcNow.AddSeconds(9)
+    do {
+        Start-Sleep -Milliseconds 330
+        if ($setup.Process.HasExited) { throw "Setup closed while checking the banner $stage." }
+        if ((Get-BannerFingerprint $setup) -ne $first) {
+            Write-Host "Verified the live installer banner rotates $stage."
+            return
+        }
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "The live installer banner did not rotate $stage."
 }
 
 $carousel = Start-Process -FilePath (Resolve-Path -LiteralPath $Installer).Path -ArgumentList '/CHECK-CAROUSEL' -PassThru
@@ -110,8 +147,12 @@ try {
     Wait-SetupButton $setup 'Install Cutlane'
     [CutlaneSetupTest]::SendMessage($setup.Location, 0xC, [IntPtr]::Zero, $installTo) | Out-Null
     Save-SetupPreview $setup $Screenshot
+    Assert-SetupBannerRotates $setup 'before installation starts'
+    Wait-SetupButton $setup 'Install Cutlane'
     Invoke-SetupCommand $setup 104
     Invoke-SetupCommand $setup 103
+    Wait-SetupButton $setup 'Open Cutlane'
+    Assert-SetupBannerRotates $setup 'after installation finishes'
     Wait-SetupButton $setup 'Open Cutlane'
     foreach ($relative in @('cutlane.exe', 'uninstall.exe', 'media-tools/ffmpeg.exe', 'media-tools/avcodec-62.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $installTo $relative) -PathType Leaf)) {
