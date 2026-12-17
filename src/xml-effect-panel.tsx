@@ -33,9 +33,10 @@ function readPresets(): SavedXml[] {
   } catch { return []; }
 }
 
-export function XmlEffectPanel({ blockedReason, apply }: {
+export function XmlEffectPanel({ blockedReason, apply, openTextThemes }: {
   blockedReason: (preset: XmlEffectPreset) => string | undefined;
   apply: (preset: XmlEffectPreset) => Promise<void>;
+  openTextThemes: () => void;
 }) {
   const [view, setView] = useState<"presets" | "preview">("presets");
   const [previewId, setPreviewId] = useState<string>();
@@ -133,6 +134,7 @@ export function XmlEffectPanel({ blockedReason, apply }: {
     <div className="xml-effect-views" aria-label="Preset views">
       <button type="button" className="subtle" aria-pressed={view === "presets"} onClick={() => setView("presets")}>Library</button>
       <button type="button" className="subtle" aria-pressed={view === "preview"} onClick={() => setView("preview")}>Preview</button>
+      <button type="button" className="subtle" onClick={openTextThemes}>Text themes</button>
     </div>
     {view === "preview" ? <XmlEffectPreview xml={previewCode} /> : <>
     <div className="xml-effect-actions">

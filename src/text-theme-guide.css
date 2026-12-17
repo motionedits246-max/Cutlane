@@ -1,0 +1,196 @@
+.ttg {
+  --ttg-line: #30343d;
+  --ttg-dim: #b4bdc9;
+  --ttg-bright: #eff3f8;
+  --ttg-accent: #a6e0e9;
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  color: var(--ttg-bright);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.ttg h2,
+.ttg h3,
+.ttg p { margin: 0; }
+
+.ttg-hero {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 17px;
+  border-radius: 10px;
+  border: 1px solid var(--ttg-line);
+  background: linear-gradient(126deg, #272e35, #191c22 72%);
+}
+
+.ttg-mark {
+  display: grid;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid #475861;
+  border-radius: 9px;
+  color: var(--ttg-accent);
+  background: #242e35;
+}
+
+.ttg-eyebrow {
+  margin-bottom: 2px;
+  color: var(--ttg-accent);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .1em;
+}
+
+.ttg-hero h2 {
+  font-size: clamp(16px, 2vw, 21px);
+  font-weight: 650;
+  line-height: 1.32;
+}
+
+.ttg-hero p {
+  margin-top: 6px;
+  color: var(--ttg-dim);
+}
+
+.ttg-topic,
+.ttg-example-toolbar,
+.ttg-copy-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ttg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ttg-topic button[aria-pressed="true"] {
+  border-color: #4f727a;
+  background: #28373d;
+  color: var(--ttg-accent);
+}
+
+.ttg :is(button, select, summary, textarea, pre):focus-visible {
+  outline: 2px solid var(--ttg-accent);
+  outline-offset: 2px;
+}
+
+.ttg-card {
+  min-width: 0;
+  padding: 13px 15px;
+  border-radius: 9px;
+  border: 1px solid var(--ttg-line);
+  background-color: #1b1e25;
+}
+
+.ttg-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.ttg-card :is(p, li) {
+  color: var(--ttg-dim);
+}
+
+.ttg-card p, .ttg-card :is(ol, ul) {
+  margin-top: 6px;
+}
+
+.ttg-card :is(ol, ul) {
+  margin-bottom: 0;
+  padding-inline-start: 20px;
+}
+
+.ttg-card li + li { margin-top: 4px; }
+
+.ttg-reference {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 12px;
+}
+
+.ttg-example-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 10px;
+}
+
+.ttg-example-controls select {
+  min-width: 100px;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--ttg-line);
+  border-radius: 6px;
+  background: #20242b;
+  color: var(--ttg-bright);
+  font: inherit;
+}
+
+.ttg-example-controls > span {
+  flex-basis: 100%;
+  color: var(--ttg-dim);
+}
+
+.ttg-example {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ttg-example-toolbar {
+  justify-content: space-between;
+}
+
+.ttg-code-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ttg-bright);
+  font-weight: 600;
+}
+
+.ttg-example :is(pre, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--ttg-line);
+  border-radius: 8px;
+  background: #14171c;
+  color: #d2e6f0;
+  font: 12px/1.55 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+  user-select: text;
+}
+
+.ttg-manual-copy {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.ttg-copy-footer [role="status"] { color: var(--ttg-accent); }
+
+.ttg-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .ttg-hero { padding: 12px; gap: 10px; }
+  .ttg-mark { flex-basis: 34px; width: 34px; height: 34px; }
+}

@@ -1,3 +1,5 @@
+import { TextThemePanel, applyTextThemeChoice, readAutoCaptionTheme, type TextThemeChoice } from "./text-theme-panel";
+import { applyCaptionThemeToProject } from "./caption-theme-recipes";
 import { decodeStudioAssetXml, encodeStudioAssetXml, MAX_STUDIO_ASSET_BYTES, MAX_STUDIO_ASSET_XML_BYTES } from "./media-asset-xml";
 import { CompactActions } from "./compact-actions";
 import { XmlEffectPanel } from "./xml-effect-panel";
@@ -489,6 +491,8 @@ type Dialog =
   | "title-workflows"
   | "thumbnail-maker"
   | "caption-format"
+  | "caption-themes"
+  | "text-themes"
   | "review-comments"
   | "review-share"
   | "social-publish"
@@ -575,6 +579,8 @@ const dialogNames: Record<Exclude<Dialog, null>, string> = {
   "title-workflows": "Title and caption tools",
   "thumbnail-maker": "Thumbnail maker",
   "caption-format": "Format captions",
+  "caption-themes": "Caption themes",
+  "text-themes": "Text themes",
   "smart-bins": "Scan media for smart bins",
   "person-tags": "Tag and find people",
   "face-matches": "Find similar faces",
@@ -706,17 +712,18 @@ type PluginJob = {
   epoch: number;
   anchor: number;
   clip?: Clip;
+  captionTheme?: TextThemeChoice;
   worker?: Worker;
 };
 
 type PluginCaptionInsert =
-  | { status: "added"; root: Project; added: number }
+  | { status: "added"; root: Project; added: number; themeError?: string }
   | { status: "empty"; root: Project; added: 0 }
   | { status: "invalidated"; root: Project; added: 0; reason: string };
 
 function insertPluginCaptions(
   root: Project,
-  job: Pick<PluginJob, "address" | "anchor" | "clip">,
+  job: Pick<PluginJob, "address" | "anchor" | "clip" | "captionTheme">,
   captions: Caption[],
 ): PluginCaptionInsert {
   if ((job.address.sequence && !root.sequences?.some(({ id }) => id === job.address.sequence)) ||
@@ -743,11 +750,27 @@ function insertPluginCaptions(
         : "The clip was edited while auto captions ran. Added 0 captions — rerun Auto captions on the updated clip.",
     };
   }
-  const nextView = addCaptionClips(view, captions, job.anchor, requested);
+  let nextView = addCaptionClips(view, captions, job.anchor, requested);
   const added = nextView.clips.length - view.clips.length;
   if (added <= 0) return { status: "empty", root, added: 0 };
+  let themeError: string | undefined;
+  if (job.captionTheme) {
+    try {
+      const previous = new Set(view.clips.map(({ id }) => id));
+      const fresh = new Set(nextView.clips.filter(({ id }) => !previous.has(id)).map(({ id }) => id));
+      nextView = applyCaptionThemeToProject(nextView, applyTextThemeChoice("caption", job.captionTheme), fresh);
+    } catch (error) {
+      // A theme must not make the transcript disappear, even for a very long cue.
+      themeError = errorMessage(error);
+    }
+  }
   const nextRoot = changeTimeline(root, job.address, () => nextView);
-  return { status: "added", root: nextRoot, added };
+  return { status: "added", root: nextRoot, added, themeError };
+}
+
+function canUseTitleTheme(clip: Clip) {
+  return typeof clip.text === "string" && !clip.textVisual?.svg && !clip.textVisual?.lottie &&
+    !["vector-shape", "animated-background", "timeline-generator"].includes(clip.textVisual?.animation?.id ?? "");
 }
 
 function homeCover(p: Project) {
@@ -2463,6 +2486,10 @@ function App() {
     if (playing || home || mode === "Photo" || showingSource) audioPreviewHub.pause();
   }, [playing, home, mode, showingSource]);
   const timelineCaptions = useMemo(() => captionClips(project), [project]);
+  const styleableCaptions = useMemo(() => {
+    const unlocked = new Set(project.tracks.filter((track) => track.kind === "text" && !track.locked).map(({ id }) => id));
+    return timelineCaptions.filter((item) => unlocked.has(item.trackId) && !item.textVisual?.svg && !item.textVisual?.lottie);
+  }, [project.tracks, timelineCaptions]);
   const exportSelection = useMemo(() => exportScope === "selected" ? selectedExport(project, selectedIds) : undefined,
     [exportScope, project, selectedIds]);
   const exportSource = exportSelection ?? project;
@@ -7584,6 +7611,7 @@ function App() {
       epoch: projectEpoch.current,
       anchor: targetClip.start,
       clip: targetClip,
+      captionTheme: readAutoCaptionTheme(),
     };
     transcriptJobs.current.set(id, {
       epoch: projectEpoch.current,
@@ -7755,7 +7783,7 @@ function App() {
         finishCaptionJob(id, { state: "done", progress: 1, detail: `${plan.added} ${unit} parsed` });
       } else {
         finishCaptionJob(id, { state: "done", progress: 1, detail: `${plan.added} ${unit} added` });
-        setNotice(`Added ${plan.added} timed ${unit} to the timeline.`);
+        setNotice(`Added ${plan.added} timed ${unit} to the timeline.${plan.themeError ? ` The theme was skipped: ${plan.themeError}` : ""}`);
       }
       return;
     }
@@ -8950,7 +8978,7 @@ function App() {
                   )}
                   <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}${tab === "Captions" || tab === "Adjustment" ? " resource-form-content" : ""}`}>
                     {tab === "Presets" ? (
-                      <XmlEffectPanel blockedReason={xmlEffectTarget} apply={applyEditorXmlEffect} />
+                      <XmlEffectPanel blockedReason={xmlEffectTarget} apply={applyEditorXmlEffect} openTextThemes={() => setDialog("text-themes")} />
                     ) : tab === "Media" || tab === "Audio" ? (
                       <>
                         <LibraryControls filters={libraryScope} setFilters={setLibraryFilter} bins={bins} smartTags={smartTags}
@@ -9273,6 +9301,9 @@ function App() {
                               <AudioLines size={14} /> <span>Speech &amp; pause editing</span>
                             </button>
                           )}
+                          <button type="button" className="subtle wide" onClick={() => setDialog("caption-themes")}>
+                            <Sparkles size={14} /> <span>Caption themes</span>
+                          </button>
                           <button type="button" className="subtle wide" onClick={() => { setNotice(""); setDialog("subtitle-editor"); }}>
                             <Type size={14} /> <span>Subtitle track editor</span>
                           </button>
@@ -11050,7 +11081,8 @@ function App() {
         >
           <section
             ref={modal}
-            className={dialog === "transcript-assembly" ? "modal transcript-assembly-modal" : dialog === "keyframe-graph" ? "modal keyframe-graph-modal" : "modal"}
+            className={dialog === "transcript-assembly" ? "modal transcript-assembly-modal" : dialog === "keyframe-graph" ? "modal keyframe-graph-modal"
+              : dialog === "caption-themes" || dialog === "text-themes" ? "modal text-theme-modal" : "modal"}
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
@@ -11661,6 +11693,34 @@ function App() {
                   <label className="field">Import subtitles<input type="file" accept=".csv,text/csv" onChange={(event) => void importCaptionFile(event)} /></label>
                   {notice && <p role="status">{notice}</p>}
                 </div>
+              ) : dialog === "caption-themes" ? (
+                <TextThemePanel key="caption" mode="caption" count={styleableCaptions.length}
+                  countSelected={styleableCaptions.filter((item) => selectedIds.has(item.id)).length}
+                  openGuide={() => openSettingsModal("xml-guide")} apply={(choice, scope) => {
+                    const ids = new Set(styleableCaptions.filter((item) => scope === "all" || selectedIds.has(item.id)).map(({ id }) => id));
+                    if (!ids.size) throw new Error("Select an unlocked caption or choose All unlocked caption clips.");
+                    const next = applyCaptionThemeToProject(project, applyTextThemeChoice("caption", choice), ids);
+                    if (next === project) return "Those captions already use these styles.";
+                    comparePresetEdit(() => commit(() => next));
+                    return `Styled ${ids.size} ${ids.size === 1 ? "caption" : "captions"}. Words and timing unchanged.`;
+                  }} />
+              ) : dialog === "text-themes" ? (
+                <TextThemePanel key="title" mode="title"
+                  count={clip && selectedIds.size === 1 && !isLocked && canUseTitleTheme(clip) && !timelineCaptions.some(({ id }) => id === clip.id) ? 1 : 0}
+                  openGuide={() => openSettingsModal("xml-guide")} addTitle={(choice, text) => {
+                    const at = roundTime(position.current, project.fps);
+                    const seed = { ...newClip(createTrack("text"), at), length: titleLength, text, y: 0, fontSize: 8 };
+                    const styled = applyTextThemeChoice("title", choice)(seed);
+                    const { id: _id, trackId: _track, start: _start, ...fields } = styled;
+                    comparePresetEdit(() => placeOverlay("text", at, fields));
+                    return "Added an editable title at the playhead.";
+                  }} apply={(choice) => {
+                    if (!clip || selectedIds.size !== 1 || isLocked || !canUseTitleTheme(clip)
+                        || timelineCaptions.some(({ id }) => id === clip.id)) throw new Error("Choose one unlocked text title.");
+                    const edited = applyTextThemeChoice("title", choice)(clip);
+                    comparePresetEdit(() => commit((p) => ({ ...p, clips: p.clips.map((item) => item.id === clip.id ? edited : item) })));
+                    return "Title theme applied. Its styling and motion are editable.";
+                  }} />
               ) : dialog === "caption-format" ? (
                 <CaptionFormatting project={project} selection={selectedIds} apply={(next) => { commit(() => next); setDialog(null); }} />
               ) : dialog === "caption-check" ? (
@@ -11764,6 +11824,7 @@ function App() {
                   <button className="subtle" onClick={() => setDialog("caption-check")}>Check subtitles</button>
                   <button className="subtle" disabled={!timelineCaptions.length} onClick={() => setDialog("subtitle-editor")}>Edit subtitle tracks</button>
                   <button className="subtle" disabled={!timelineCaptions.length} onClick={() => setDialog("caption-format")}>Format captions</button>
+                  <button className="subtle" onClick={() => setDialog("caption-themes")}>Caption themes</button>
                   <small className="minor-copy">Caption files use the active timeline. Imports start at the playhead.</small>
                   {notice && <p role="status">{notice}</p>}
                 </div>

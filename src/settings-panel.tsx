@@ -1,4 +1,5 @@
-import { Clapperboard, Download, FolderOpen, HardDrive, Keyboard, Layers, MousePointer2, Puzzle, RotateCcw, Settings2, Sparkles, Upload } from "lucide-react";
+import { TextThemeGuide } from "./text-theme-guide";
+import { BookOpen, Clapperboard, Download, FolderOpen, HardDrive, Keyboard, Layers, MousePointer2, Puzzle, RotateCcw, Settings2, Sparkles, Upload } from "lucide-react";
 import { usePerformanceProfile, type MotionLevel, type MotionSettings, type TransitionStyle } from "./app-motion";
 import { CURSOR_THEMES, type CursorSettings, type CursorSize, type CursorTheme } from "./cursor-themes";
 import type { SystemMonitorMode } from "./system-monitor";
@@ -8,7 +9,7 @@ import { clamp, type Project } from "./model";
 import { Select } from "./select";
 import { ShortcutEditor, type KeyMap } from "./shortcuts";
 
-export type SettingsTab = "general" | "appearance" | "project" | "cache" | "shortcuts" | "jobs" | "plugins" | "updates";
+export type SettingsTab = "general" | "appearance" | "project" | "cache" | "shortcuts" | "jobs" | "plugins" | "updates" | "xml-guide";
 
 export function SettingsModal({
   initialTab = "general",
@@ -131,6 +132,7 @@ export function SettingsModal({
     { id: "jobs", label: t("Jobs"), icon: <Layers size={14} /> },
     { id: "plugins", label: t("Plugins"), icon: <Puzzle size={14} /> },
     { id: "updates", label: t("Updates"), icon: <Download size={14} /> },
+    { id: "xml-guide", label: t("XML Guide"), icon: <BookOpen size={14} /> },
   ];
 
   return (
@@ -154,6 +156,7 @@ export function SettingsModal({
       <div className="settings-panel-body">
         <div className="settings-scroll">
           {activeTab === "updates" && updatesContent}
+          {activeTab === "xml-guide" && <TextThemeGuide t={t} />}
           {activeTab === "general" && (
             <div className="settings-cards">
               <div className="settings-card">
