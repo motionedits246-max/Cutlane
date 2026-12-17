@@ -73,9 +73,17 @@ try {
     buildBrowserFolderTree,
     countAssetsInFolder,
     folderBreadcrumbs,
+    mediaDurationBadge,
     mergeImportedBins,
     visibleFolders,
   } = await vite.ssrLoadModule("/src/media-library.ts");
+
+  assert.equal(mediaDurationBadge(16, 30), "00:16");
+  assert.equal(mediaDurationBadge(3599 + 29 / 30, 30), "59:59");
+  assert.equal(mediaDurationBadge(3600, 30), "1:00:00");
+  assert.equal(mediaDurationBadge(2 * 3600 + 16 * 60 + 21 + 1 / 30, 30), "2:16:21");
+  assert.equal(mediaDurationBadge(123 * 3600 + 5, 30), "123:00:05");
+  console.log("Media thumbnail durations retain hours and keep short clips compact.");
 
   let seq = 0;
   const fakeFiles = [

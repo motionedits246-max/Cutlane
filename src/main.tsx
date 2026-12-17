@@ -173,6 +173,7 @@ import { KeyframeTransfer, TrimControls } from "./trim-controls";
 import { audioAt } from "./timeline-signal";
 import { MediaHoverPreview, AssetOrganizationControls, LibraryControls, ManageBins } from "./library-controls";
 import {
+  mediaDurationBadge,
   addMediaBin,
   buildBrowserFolderTree,
   countAssetsInFolder,
@@ -9169,12 +9170,7 @@ function App() {
                                     )}
                                   </MediaHoverPreview>
                                 )}
-                                <span>
-                                  {timecode(a.duration, project.fps).slice(
-                                    3,
-                                    8,
-                                  )}
-                                </span>
+                                <span>{mediaDurationBadge(a.duration, project.fps)}</span>
                               </button>
                               <div className="asset-meta">
                                 <span title={a.name}>{mediaLabels.some(({ id }) => id === a.organization?.label) &&

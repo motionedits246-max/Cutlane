@@ -1,4 +1,11 @@
-import { uid, type Asset, type MediaBin, type Project } from "./model";
+import { timecode, uid, type Asset, type MediaBin, type Project } from "./model";
+
+/** Compact thumbnail duration without dropping hours from long media. */
+export function mediaDurationBadge(duration: number, fps: number) {
+  const [hours, minutes, seconds] = timecode(duration, fps).split(":");
+  const short = `${minutes}:${seconds}`;
+  return Number(hours) > 0 ? `${Number(hours)}:${short}` : short;
+}
 
 export const mediaLabels = [
   { id: "red", name: "Red", color: "#ef7782" },
