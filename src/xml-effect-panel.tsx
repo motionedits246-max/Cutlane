@@ -1,13 +1,16 @@
 import { CodeXml, Copy, Eye, Download, FileUp, Pencil, Plus, Trash2, WandSparkles, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { XML_EFFECT_AI_PROMPT, XML_EFFECT_EXAMPLE, XML_EFFECT_MAX_BYTES, parseXmlEffectPreset, type XmlEffectPreset } from "./xml-effect-preset";
+import { XML_EFFECT_AI_PROMPT, XML_EFFECT_EXAMPLE, XML_EFFECT_EXAMPLES, XML_EFFECT_KINDS, XML_EFFECT_MAX_BYTES, parseXmlEffectPreset, type XmlEffectKind, type XmlEffectPreset } from "./xml-effect-preset";
 import { desktop, saveXmlEffectPreset } from "./desktop";
 import { XmlEffectPreview } from "./xml-effect-preview";
 import "./xml-effect-panel.css";
 
 const vaultKey = "cutlane.xml-effect-presets.v1";
 const maxPresets = 50;
-type SavedXml = { id: string; xml: string; name: string };
+type SavedXml = { id: string; xml: string; name: string; preset: XmlEffectPreset };
+const kindLabel: Record<XmlEffectKind, string> = {
+  clip: "Clip effect", text: "Text animation", audio: "Audio effect", transition: "Two-clip transition", sound: "Generate sound",
+};
 type Draft = { id?: string; xml: string };
 const failure = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -22,15 +25,18 @@ function readPresets(): SavedXml[] {
       try {
         if (!item || typeof item.id !== "string" || !/^[a-z0-9-]{1,80}$/i.test(item.id)
             || typeof item.xml !== "string" || ids.has(item.id)) return [];
-        const { name } = parseXmlEffectPreset(item.xml);
+        const preset = parseXmlEffectPreset(item.xml);
         ids.add(item.id);
-        return [{ id: item.id, xml: item.xml, name }];
+        return [{ id: item.id, xml: item.xml, name: preset.name, preset }];
       } catch { return []; }
     });
   } catch { return []; }
 }
 
-export function XmlEffectPanel({ canApply, apply }: { canApply: boolean; apply: (preset: XmlEffectPreset) => void }) {
+export function XmlEffectPanel({ blockedReason, apply }: {
+  blockedReason: (preset: XmlEffectPreset) => string | undefined;
+  apply: (preset: XmlEffectPreset) => Promise<void>;
+}) {
   const [view, setView] = useState<"presets" | "preview">("presets");
   const [previewId, setPreviewId] = useState<string>();
   const [saved, setSaved] = useState(readPresets);
@@ -39,6 +45,7 @@ export function XmlEffectPanel({ canApply, apply }: { canApply: boolean; apply: 
   const [confirmDelete, setConfirmDelete] = useState<string>();
   const [promptOpen, setPromptOpen] = useState(false);
   const [working, setWorking] = useState(false);
+  const [example, setExample] = useState<XmlEffectKind>("clip");
   const fileInput = useRef<HTMLInputElement>(null);
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -50,7 +57,8 @@ export function XmlEffectPanel({ canApply, apply }: { canApply: boolean; apply: 
   }
   function save(xml: string, id?: string) {
     try {
-      const { name } = parseXmlEffectPreset(xml);
+      const preset = parseXmlEffectPreset(xml);
+      const { name } = preset;
       const existing = saved.find((item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase() && item.id !== id);
       if (existing?.xml === xml && !id) {
         report(`“${name}” is already in Presets.`);
@@ -58,7 +66,7 @@ export function XmlEffectPanel({ canApply, apply }: { canApply: boolean; apply: 
       }
       if (existing) throw new Error("A preset with this name already exists. Change its name in the XML.");
       if (!id && saved.length >= maxPresets) throw new Error("Remove a saved preset before adding another (50 maximum).");
-      const record = { id: id ?? crypto.randomUUID(), name, xml };
+      const record = { id: id ?? crypto.randomUUID(), name, xml, preset };
       persist([record, ...saved.filter((item) => item.id !== record.id)]);
       setDraft(undefined);
       report(`Saved “${name}”.`);
@@ -107,6 +115,14 @@ export function XmlEffectPanel({ canApply, apply }: { canApply: boolean; apply: 
       requestAnimationFrame(() => promptInput.current?.select());
     }
   }
+  async function applySaved(item: SavedXml) {
+    setWorking(true);
+    try {
+      await apply(item.preset);
+      report(item.preset.kind === "sound" ? `Generated “${item.name}” and added it at the playhead.` : `Applied “${item.name}”.`);
+    } catch (error) { setError(error); }
+    finally { setWorking(false); }
+  }
   function start(next: Draft) {
     setDraft(next);
     setStatus(undefined);
@@ -138,19 +154,25 @@ export function XmlEffectPanel({ canApply, apply }: { canApply: boolean; apply: 
         spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="<cutlane-effect …>"
         onChange={(event) => setDraft({ ...draft, xml: event.currentTarget.value })} />
       <div className="xml-effect-actions">
-        {!draft.id && <button type="button" className="subtle" disabled={!!draft.xml.trim()} onClick={() => setDraft({ xml: XML_EFFECT_EXAMPLE })}><CodeXml size={14} /> Use example</button>}
+        {!draft.id && <>
+          <select aria-label="XML example type" value={example} onChange={(event) => setExample(event.currentTarget.value as XmlEffectKind)}>
+            {XML_EFFECT_KINDS.map((kind) => <option key={kind} value={kind}>{kindLabel[kind]}</option>)}
+          </select>
+          <button type="button" className="subtle" disabled={!!draft.xml.trim()} onClick={() => setDraft({ xml: XML_EFFECT_EXAMPLES[example] })}><CodeXml size={14} /> Use example</button>
+        </>}
         <button type="button" className="subtle" onClick={() => { setDraft(undefined); setStatus(undefined); }}><X size={14} /> Cancel</button>
         <button type="submit" className="primary" disabled={working || !draft.xml.trim()}>Save preset</button>
       </div>
     </form>}
     {!saved.length && !draft && <p className="xml-hint">Paste XML or import a shared file to create your first preset.</p>}
-    {!!saved.length && !canApply && <p className="xml-hint">Select one unlocked video or image clip to apply a preset.</p>}
+    {!!saved.length && <p className="xml-hint">Select the matching clip or pair before applying. Sound presets create a WAV at the playhead.</p>}
     <ul className="xml-presets-list">
       {saved.map((item) => <li key={item.id}>
         <div className="xml-preset-row">
-          <strong title={item.name}>{item.name}</strong>
-          <button type="button" title="Apply to selected clip" aria-label={`Apply ${item.name}`} disabled={!canApply || working || !!draft}
-            onClick={() => { try { apply(parseXmlEffectPreset(item.xml)); report(`Applied “${item.name}”.`); } catch (error) { setError(error); } }}><WandSparkles size={15} /></button>
+          <strong title={`${item.name} · ${kindLabel[item.preset.kind]}`}>{item.name} <small>{kindLabel[item.preset.kind]}</small></strong>
+          <button type="button" title={blockedReason(item.preset) ?? kindLabel[item.preset.kind]} aria-label={`Apply ${item.name}`}
+            disabled={working || !!draft || !!blockedReason(item.preset)}
+            onClick={() => void applySaved(item)}><WandSparkles size={15} /></button>
           <button type="button" title="Preview on sample media" aria-label={`Preview ${item.name}`} disabled={!!draft}
             onClick={() => { setPreviewId(item.id); setView("preview"); }}><Eye size={15} /></button>
           <button type="button" title="Edit XML" aria-label={`Edit ${item.name}`} disabled={working || !!draft} onClick={() => start(item)}><Pencil size={14} /></button>

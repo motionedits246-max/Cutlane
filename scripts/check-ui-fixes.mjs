@@ -322,3 +322,5 @@ try {
 
 // Validate saved XML effects in the existing Windows editor checks.
 await import("./check-xml-effect-preset.mjs");
+await import("./check-xml-transition-recipe.mjs");
+await import("./check-xml-audio-recipe.mjs");

@@ -1,7 +1,9 @@
 import { decodeStudioAssetXml, encodeStudioAssetXml, MAX_STUDIO_ASSET_BYTES, MAX_STUDIO_ASSET_XML_BYTES } from "./media-asset-xml";
 import { CompactActions } from "./compact-actions";
 import { XmlEffectPanel } from "./xml-effect-panel";
-import { applyXmlEffectPreset } from "./xml-effect-preset";
+import { applyXmlEffectPreset, type XmlEffectPreset } from "./xml-effect-preset";
+import { applyXmlAudioSettings, placeXmlSound, renderXmlSound } from "./xml-audio-recipe";
+import { applyXmlTransition } from "./xml-transition-recipe";
 import { SocialJobs, SocialPublish } from "./social-publish";
 import { CameraLogTools } from "./camera-log-tools";
 import { compatibilityPreview, mayNeedPreviewCopy } from "./preview-compatibility";
@@ -2070,6 +2072,8 @@ function App() {
   const [cutoutForClip, setCutoutForClip] = useState<Record<string, string>>({});
   const cutoutRequests = useRef(new Map<string, { clip: string; asset: string; address: TimelineAddress; epoch: number; replacement?: BackgroundPlacement }>());
   const projectEpoch = useRef(0);
+  const xmlSoundJob = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => xmlSoundJob.current?.abort(), []);
   const [localOnly, setLocalOnly] = useState(localOnlyEnabled);
   const [socialExport, setSocialExport] = useState("");
   const [changingLocalOnly, setChangingLocalOnly] = useState(false);
@@ -3667,6 +3671,60 @@ function App() {
       return { ...asset, duration };
     }
     return asset;
+  }
+
+  function xmlEffectTarget(preset: XmlEffectPreset): string | undefined {
+    if (busy) return "Finish the current editor operation first.";
+    if (preset.kind === "sound") return xmlSoundJob.current ? "A sound is already being generated." : undefined;
+    if (preset.kind === "transition") {
+      return selectedIds.size === 2 ? undefined : "Select two adjacent clips on the same video track.";
+    }
+    if (preset.kind === "clip") return eligibleXmlClip ? undefined : "Select one unlocked video or image clip.";
+    const track = clip && project.tracks.find((item) => item.id === clip.trackId);
+    const asset = clip && project.assets.find((item) => item.id === clip.assetId);
+    if (preset.kind === "text") {
+      return selectedIds.size === 1 && !isLocked && track?.kind === "text" && clip?.text !== undefined
+        ? undefined : "Select one unlocked title clip.";
+    }
+    return selectedIds.size === 1 && !isLocked && !clip?.compound && !clip?.sequenceId && asset?.audio
+      && (track?.kind === "audio" || track?.kind === "video") ? undefined : "Select one unlocked clip with audio.";
+  }
+
+  async function applyEditorXmlEffect(preset: XmlEffectPreset) {
+    const reason = xmlEffectTarget(preset);
+    if (reason) throw new Error(reason);
+    if (preset.kind === "sound") {
+      const job = new AbortController();
+      xmlSoundJob.current = job;
+      const epoch = projectEpoch.current;
+      const scope = latestAiScope.current;
+      const at = position.current;
+      const isCurrent = () => !job.signal.aborted && epoch === projectEpoch.current
+        && scope.key !== null && latestAiScope.current === scope;
+      try {
+        const file = await renderXmlSound({ ...preset.sound, title: preset.name }, job.signal);
+        if (!isCurrent()) throw new Error("The project or timeline changed. No sound was added.");
+        const asset = await prepareGeneratedAsset(file);
+        if (!isCurrent()) {
+          if (asset.path.startsWith("blob:")) URL.revokeObjectURL(asset.path);
+          throw new Error("The project or timeline changed. No sound was added.");
+        }
+        const organized: Asset = { ...asset, organization: { addedAt: Date.now(), ...asset.organization } };
+        comparePresetEdit(() => commit((current) => isCurrent() ? placeXmlSound(current, organized, preset.sound, at) : current));
+        setMediaSelected(organized.id);
+        return;
+      } finally {
+        if (xmlSoundJob.current === job) xmlSoundJob.current = undefined;
+      }
+    }
+    if (preset.kind === "transition") {
+      const next = applyXmlTransition(project, [...selectedIds], preset.transition);
+      comparePresetEdit(() => commit(() => next));
+      return;
+    }
+    if (!clip) throw new Error("Select a target clip first.");
+    const updated = preset.kind === "audio" ? applyXmlAudioSettings(clip, preset.audio) : applyXmlEffectPreset(preset, clip);
+    if (updated !== clip) comparePresetEdit(() => commit((p) => ({ ...p, clips: p.clips.map((item) => item.id === updated.id ? updated : item) })));
   }
 
   async function importPhotoIntoVideo(file: File, epoch: number, fromPhotoStudio: boolean) {
@@ -8892,11 +8950,7 @@ function App() {
                   )}
                   <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}${tab === "Captions" || tab === "Adjustment" ? " resource-form-content" : ""}`}>
                     {tab === "Presets" ? (
-                      <XmlEffectPanel canApply={!!eligibleXmlClip && !busy} apply={(preset) => {
-                        if (!eligibleXmlClip || busy) throw new Error("Select one unlocked video or image clip to apply the preset.");
-                        const updated = applyXmlEffectPreset(preset, eligibleXmlClip);
-                        comparePresetEdit(() => commit((p) => ({ ...p, clips: p.clips.map((item) => item.id === updated.id ? updated : item) })));
-                      }} />
+                      <XmlEffectPanel blockedReason={xmlEffectTarget} apply={applyEditorXmlEffect} />
                     ) : tab === "Media" || tab === "Audio" ? (
                       <>
                         <LibraryControls filters={libraryScope} setFilters={setLibraryFilter} bins={bins} smartTags={smartTags}

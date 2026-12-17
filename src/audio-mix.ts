@@ -1,3 +1,4 @@
+import { connectAudioEffectPreview } from "./audio-preview-preset";
 import { stockSounds } from "./stock-sounds";
 import { cropCurve, curveProgress } from "./transform-curves";
 import type { Asset, AudioRole, Clip, Project, Track } from "./model";
@@ -173,7 +174,10 @@ export function previewPeaks(): [number, number] | undefined {
   };
   return [peak(previewMeters[0]), peak(previewMeters[1])];
 }
-const routers = new WeakMap<HTMLMediaElement, { nodes: AudioNode[]; splitter: ChannelSplitterNode; left: GainNode; right: GainNode; channel?: AudioStrip["channel"] }>();
+const routers = new WeakMap<HTMLMediaElement, {
+  nodes: AudioNode[]; effectNodes: AudioNode[]; stereo: GainNode; splitter: ChannelSplitterNode;
+  left: GainNode; right: GainNode; channel?: AudioStrip["channel"]; effect?: AudioFx["preset"];
+}>();
 
 export function resumePreviewAudio() {
   if (typeof AudioContext !== "function") return;
@@ -196,7 +200,7 @@ export function resumePreviewAudio() {
   } catch { /* Element playback remains available. */ }
 }
 
-export function applyPreviewStrip(element: HTMLMediaElement, left: number, right: number, measure = true, channel?: AudioStrip["channel"]) {
+export function applyPreviewStrip(element: HTMLMediaElement, left: number, right: number, measure = true, channel?: AudioStrip["channel"], effect?: AudioFx["preset"]) {
   const context = previewContext;
   let router = routers.get(element);
   if (!router && measure && previewBus && context?.state === "running" && element.crossOrigin === "anonymous") {
@@ -213,11 +217,24 @@ export function applyPreviewStrip(element: HTMLMediaElement, left: number, right
       splitter.connect(leftGain, 0).connect(merger, 0, 0);
       splitter.connect(rightGain, 1).connect(merger, 0, 1);
       merger.connect(previewBus);
-      router = { nodes: [source, stereo, splitter, merger, leftGain, rightGain], splitter, left: leftGain, right: rightGain };
+      router = { nodes: [source, stereo, splitter, merger, leftGain, rightGain], effectNodes: [],
+        stereo, splitter, left: leftGain, right: rightGain };
       routers.set(element, router);
     } catch { /* Fall back to the element where Web Audio is unavailable. */ }
   }
   if (router && context) {
+    if (router.effect !== effect) {
+      router.stereo.disconnect();
+      router.effectNodes.forEach((node) => node.disconnect());
+      try {
+        router.effectNodes = connectAudioEffectPreview(context, router.stereo, router.splitter, effect);
+      } catch {
+        router.stereo.disconnect();
+        router.stereo.connect(router.splitter);
+        router.effectNodes = [];
+      }
+      router.effect = effect;
+    }
     if (router.channel !== channel) {
       router.splitter.disconnect();
       router.splitter.connect(router.left, channel === "right" ? 1 : 0);
@@ -233,7 +250,8 @@ export function applyPreviewStrip(element: HTMLMediaElement, left: number, right
 }
 
 export function releasePreviewStrip(element: HTMLMediaElement) {
-  routers.get(element)?.nodes.forEach((node) => node.disconnect());
+  const router = routers.get(element);
+  if (router) [...router.nodes, ...router.effectNodes].forEach((node) => node.disconnect());
   routers.delete(element);
 }
 
