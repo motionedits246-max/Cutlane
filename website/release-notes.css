@@ -92,3 +92,40 @@
   .notes-intro {padding-bottom:26px;margin-bottom:16px}
   .notes-layout {grid-template-columns:1fr;gap:11px}
 }
+
+/* Custom version menu; the native select remains the data-backed fallback. */
+.notes-rail {z-index:2}
+.notes-picker {position:relative;min-width:0}
+.version-trigger {
+  display:flex;align-items:center;justify-content:space-between;gap:9px;
+  width:100%;min-width:105px;min-height:39px;padding:7px 9px 7px 10px;
+  border:1px solid #383838;border-radius:5px;background:#101010;color:#f4f4f4;
+  font:13px/1.45 var(--mono,monospace);text-align:left;
+}
+.version-trigger:hover,.version-trigger[aria-expanded="true"] {border-color:#858585;background:#171717}
+.version-trigger:disabled {opacity:.55;cursor:default}
+.version-chevron {
+  flex:none;width:6px;height:6px;border-right:1.5px solid #d3d3d3;border-bottom:1.5px solid #d3d3d3;
+  transform:translateY(-2px) rotate(45deg);transition:transform .15s ease;
+}
+.version-trigger[aria-expanded="true"] .version-chevron {transform:translateY(1px) rotate(225deg)}
+.version-list {
+  position:absolute;inset:auto auto auto 0;top:calc(100% + 6px);
+  width:max(100%,176px);max-height:304px;overflow-y:auto;overscroll-behavior:contain;
+  margin:0;padding:4px;list-style:none;border:1px solid #363636;border-radius:7px;
+  background:#121212;color:#eee;box-shadow:0 11px 30px #000b;
+  scrollbar-width:thin;scrollbar-color:#555 #151515;
+}
+.version-list:focus {outline:none}
+.notes-picker[data-opens-up] .version-list {top:auto;bottom:calc(100% + 6px)}
+.notes-picker[data-align-end] .version-list {left:auto;right:0}
+.version-list [role="option"] {
+  display:flex;align-items:center;justify-content:space-between;gap:9px;
+  min-height:35px;padding:6px 8px;border:1px solid transparent;border-radius:4px;
+  font:13px/1.45 var(--mono,monospace);cursor:pointer;overflow-wrap:anywhere;
+}
+.version-list [aria-selected="true"] {color:#fff;background:#202020}
+.version-list [data-active] {border-color:#5d5d5d;background:#2a2a2a;color:#fff}
+.version-check {visibility:hidden;color:#eee;flex:none}
+.version-list [aria-selected="true"] .version-check {visibility:visible}
+@media(max-width:690px){.notes-rail:has(.version-trigger[aria-expanded="true"]) {z-index:2}.version-list [role="option"]{min-height:40px}}

@@ -15,6 +15,127 @@
   const bareRequest = {headers:{Accept:'application/vnd.github+json'},credentials:'omit'};
   let selection = 0;
 
+  function buildVersionMenu() {
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='version-trigger';
+    button.setAttribute('aria-haspopup','listbox');
+    button.setAttribute('aria-controls','release-version-list');
+    button.setAttribute('aria-expanded','false');
+    const value=document.createElement('span'), chevron=document.createElement('span');
+    chevron.className='version-chevron';
+    chevron.setAttribute('aria-hidden','true');
+    button.append(value,chevron);
+
+    const list=document.createElement('ul');
+    list.id='release-version-list';
+    list.className='version-list';
+    list.setAttribute('role','listbox');
+    list.setAttribute('aria-label','Release versions');
+    list.tabIndex=-1;
+    list.hidden=true;
+    picker.append(button,list);
+    select.hidden=true;
+
+    let active=-1, query='', lastType=0;
+    const options=()=>Array.from(list.children);
+    const clamp=(i,max)=>Math.min(Math.max(0,i),max);
+    const optionId=i=>'release-version-option-'+i;
+    function place(){
+      if(list.hidden)return;
+      const rect=button.getBoundingClientRect(), vw=document.documentElement.clientWidth;
+      const down=window.innerHeight-rect.bottom-12, up=rect.top-12;
+      const desired=Math.min(304,Math.max(92,list.scrollHeight));
+      const above=down<desired && up>down;
+      picker.toggleAttribute('data-opens-up',above);
+      picker.toggleAttribute('data-align-end',rect.left+Math.max(rect.width,176)>vw-12);
+      list.style.maxHeight=Math.max(80,Math.min(304,above?up:down))+'px';
+    }
+    function mark(i,reveal=true){
+      const items=options();
+      if(!items.length){active=-1;list.removeAttribute('aria-activedescendant');return;}
+      active=clamp(i,items.length-1);
+      items.forEach((row,index)=>row.toggleAttribute('data-active',index===active));
+      const item=items[active];
+      list.setAttribute('aria-activedescendant',item.id);
+      if(reveal&&!list.hidden){
+        const a=list.getBoundingClientRect(),b=item.getBoundingClientRect();
+        if(b.top<a.top+4)list.scrollTop+=b.top-a.top-4;
+        else if(b.bottom>a.bottom-4)list.scrollTop+=b.bottom-a.bottom+4;
+      }
+    }
+    function paint(){
+      const tracked=options()[active]?.dataset.value;
+      list.replaceChildren(...Array.from(select.options,(opt,i)=>{
+        const row=document.createElement('li'), title=document.createElement('span'), check=document.createElement('span');
+        row.id=optionId(i);row.setAttribute('role','option');row.dataset.value=opt.value;
+        row.setAttribute('aria-selected',String(opt.selected));
+        title.textContent=opt.textContent;
+        check.className='version-check';check.textContent='✓';check.setAttribute('aria-hidden','true');
+        row.append(title,check);return row;
+      }));
+      value.textContent=select.selectedOptions[0]?.textContent||'Choose a version';
+      button.setAttribute('aria-label','Release version: '+value.textContent);
+      button.disabled=select.options.length===0;
+      if(!list.hidden){const index=options().findIndex(x=>x.dataset.value===tracked);place();mark(index>=0?index:select.selectedIndex);}
+    }
+    function open(i=select.selectedIndex){
+      if(button.disabled)return;
+      list.hidden=false; button.setAttribute('aria-expanded','true');
+      place();list.focus({preventScroll:true});mark(i);
+    }
+    function close(restore=false){
+      if(list.hidden)return;
+      list.hidden=true; button.setAttribute('aria-expanded','false');
+      list.removeAttribute('aria-activedescendant');
+      query='';
+      if(restore)button.focus({preventScroll:true});
+    }
+    function choose(i){
+      const option=select.options[i];
+      if(!option)return;
+      close(true);
+      if(select.value!==option.value){
+        select.value=option.value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+    }
+    button.addEventListener('click',()=>list.hidden?open():close(true));
+    button.addEventListener('keydown',e=>{
+      const j={ArrowDown:select.selectedIndex,ArrowUp:select.selectedIndex,Home:0,End:select.options.length-1};
+      if(j[e.key]!==undefined){e.preventDefault();open(j[e.key]);}
+      else if(e.key==='Escape'&&!list.hidden){e.preventDefault();close(true);}
+    });
+    list.addEventListener('keydown',e=>{
+      if(e.key==='Escape'){e.preventDefault();close(true);return;}
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(active);return;}
+      const j={ArrowDown:active+1,ArrowUp:active-1,Home:0,End:select.options.length-1,PageDown:active+5,PageUp:active-5};
+      if(j[e.key]!==undefined){e.preventDefault();mark(j[e.key]);return;}
+      if(e.key.length===1&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+        const now=Date.now();
+        query=now-lastType<650?query+e.key.toLowerCase():e.key.toLowerCase();
+        lastType=now;
+        const hit=options().findIndex(row=>row.dataset.value.toLowerCase().replace(/^v/,'').startsWith(query.replace(/^v/,'')));
+        if(hit>=0){e.preventDefault();mark(hit);}
+      }
+    });
+    list.addEventListener('mousedown',e=>{if(e.target.closest('[role=option]'))e.preventDefault();});
+    list.addEventListener('click',e=>{
+      const row=e.target.closest('[role=option]');
+      if(row)choose(options().indexOf(row));
+    });
+    list.addEventListener('pointermove',e=>{
+      const row=e.target.closest('[role=option]');
+      if(row&&e.pointerType==='mouse')mark(options().indexOf(row),false);
+    });
+    document.addEventListener('pointerdown',e=>{if(!picker.contains(e.target))close(false);});
+    picker.addEventListener('focusout',e=>{if(!picker.contains(e.relatedTarget))close(false);});
+    window.addEventListener('resize',place);
+    window.addEventListener('scroll',place,{passive:true});
+    return paint;
+  }
+  const paintMenu = buildVersionMenu();
+
   function linkDestination(href) {
     if (typeof href !== 'string' || !href || /[\u0000-\u0020]/.test(href)) return null;
     if(href.startsWith('#')) return href;
@@ -105,6 +226,7 @@
     select.value=tag;
     picker.hidden=false;
     $('version-fallback').hidden=true;
+    paintMenu();
   }
   function show(tag){const row=rows.get(tag);if(!row)return false;render(row);refreshPicker(tag);return true;}
   function newest(){return Array.from(rows.values()).filter(row=>!row.prerelease).sort((a,b)=>String(b.published_at??'').localeCompare(String(a.published_at??'')))[0]?.tag_name||savedTag;}
