@@ -48,3 +48,47 @@
 .release-source{padding-block:12px 15px;border-top:1px solid var(--notes-line)}
 .notes-footer{border-top:1px solid var(--notes-line);padding-block:19px;color:var(--notes-fg);font-size:12px}
 @media(max-width:690px){.notes-wrap{padding:46px 0 60px}.notes-layout{grid-template-columns:1fr;gap:11px}.notes-rail{position:static;display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 15px}.notes-rail>.notes-kicker{margin:0}.notes-sync{grid-column:1/-1;margin:0}.notes-picker select,.version-fallback{min-width:108px}.notes-intro{padding-bottom:20px;margin-bottom:16px}.release-prose{font-size:15px}.notes-nav-inner{min-height:56px}.notes-nav-link{font-size:12px}}
+
+/* Carry the homepage's graphite spotlight, Sora type and white actions into the changelog. */
+.notes-page {
+  --notes-bg:#000;
+  --notes-accent:#f5f5f5;
+  --notes-fg:#a7a7a7;
+  --notes-line:#272727;
+  --notes-card:#0d0d0d;
+  background:radial-gradient(ellipse 590px 360px at 50% 0%,#303435 0%,#181a1a 45%,#000 100%) #000;
+}
+.notes-nav {background:transparent;border-color:#ffffff12}
+.notes-nav-inner {min-height:70px}
+.notes-nav-link {
+  display:inline-flex;align-items:center;min-height:38px;padding:0 12px;
+  color:#f5f5f5;border:1px solid #777;border-radius:4px;background:#ffffff06;
+}
+.notes-nav-link:hover {background:#222;color:#fff;text-decoration:none}
+.notes-wrap {max-width:1050px;padding-top:55px}
+.notes-intro {text-align:center;padding:0 0 41px;margin-bottom:29px;border-bottom-color:#222}
+.notes-intro:before {
+  content:"";display:block;width:102px;height:76px;margin:0 auto 12px;
+  background:url("./assets/studio/frame-00.webp") center 61% / 139px auto no-repeat;
+  filter:drop-shadow(0 8px 11px #0008);
+}
+.notes-intro .notes-kicker {font-size:10px;color:#b5b5b5}
+.notes-intro .notes-kicker i {display:none}
+.notes-intro h1 {font-family:var(--display);font-size:clamp(42px,7.7vw,65px);font-weight:590;letter-spacing:-.057em;margin:9px 0 11px}
+.notes-intro>p:last-child {max-width:500px;margin:auto}
+.notes-layout {grid-template-columns:170px minmax(0,1fr);gap:22px}
+.notes-card,.notes-rail {border-radius:6px}
+.release-head {background:#101010}
+.release-tag {background:#202020;color:#f1f1f1;border-color:#393939}
+.release-head h2 {font-family:var(--display);font-weight:610}
+.release-downloads li>a {background:#151515}
+.release-downloads li>a:hover {background:#202020;border-color:#777}
+.file-arrow {display:grid;place-items:center;width:27px;height:27px;border-radius:4px;background:#f1f1f1;color:#111;line-height:1}
+.notes-footer {background:#000}
+@media(max-width:690px){
+  .notes-nav-inner {min-height:58px}
+  .notes-wrap {padding-top:35px}
+  .notes-intro:before {width:86px;height:64px;background-size:115px auto}
+  .notes-intro {padding-bottom:26px;margin-bottom:16px}
+  .notes-layout {grid-template-columns:1fr;gap:11px}
+}
