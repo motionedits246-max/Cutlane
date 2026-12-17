@@ -149,30 +149,9 @@
   easing.addEventListener('change', () => { curve.setAttribute('d', curves[easing.value]); render(); });
   render();
 
-  const hero = $('.hero');
-  const photo = $('.hero-photo');
-  let moveFrame = 0;
-  function stopMove() { cancelAnimationFrame(moveFrame); photo.style.removeProperty('--hero-x'); photo.style.removeProperty('--hero-y'); }
-  hero.addEventListener('pointermove', (event) => {
-    if (reduced.matches || !canHover.matches || event.pointerType !== 'mouse') return;
-    const {clientX, clientY} = event;
-    cancelAnimationFrame(moveFrame);
-    moveFrame = requestAnimationFrame(() => {
-      const box = hero.getBoundingClientRect();
-      photo.style.setProperty('--hero-x', `${(0.5-(clientX-box.left)/box.width)*15}px`);
-      photo.style.setProperty('--hero-y', `${(0.5-(clientY-box.top)/box.height)*12}px`);
-    });
-  });
-  hero.addEventListener('pointerleave', stopMove);
-  if ('IntersectionObserver' in window) {
-    document.documentElement.classList.toggle('motion-ok', !reduced.matches);
-    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-      if (entry.isIntersecting) { entry.target.classList.add('seen'); observer.unobserve(entry.target); }
-    }), {threshold:.19});
-    $$('.section-top,.feature').forEach(ele => observer.observe(ele));
-  }
-  reduced.addEventListener('change', () => {
-    document.documentElement.classList.toggle('motion-ok', !reduced.matches && 'IntersectionObserver' in window);
-    stopMove(); if (reduced.matches) setPlaying(false); render();
-  });
+  $$('[data-tab-link]').forEach(link => link.addEventListener('click', () => {
+    const tab = tabs.find(x => x.dataset.mode === link.dataset.tabLink);
+    if (tab) activate(tab);
+  }));
+  reduced.addEventListener('change', () => { if (reduced.matches) setPlaying(false); render(); });
 })();
