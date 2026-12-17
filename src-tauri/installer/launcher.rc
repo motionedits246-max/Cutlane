@@ -3,3 +3,7 @@
 1 RT_MANIFEST "launcher.manifest"
 100 RCDATA "payload.exe"
 101 RCDATA "cover.jpg"
+102 RCDATA "tip-keyframes.jpg"
+103 RCDATA "tip-cutout.jpg"
+104 RCDATA "tip-xml.jpg"
+105 RCDATA "tip-color.jpg"

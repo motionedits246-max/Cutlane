@@ -16,7 +16,7 @@ if (-not $vs) { throw 'Visual Studio C++ build tools are required to build the i
 $build = Join-Path ([System.IO.Path]::GetTempPath()) ('cutlane-setup-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $build | Out-Null
 try {
-    foreach ($file in @('launcher.cpp', 'launcher.rc', 'launcher.manifest', 'cover.jpg')) {
+    foreach ($file in @('launcher.cpp', 'launcher.rc', 'launcher.manifest', 'cover.jpg', 'tip-keyframes.jpg', 'tip-cutout.jpg', 'tip-xml.jpg', 'tip-color.jpg')) {
         Copy-Item -LiteralPath (Join-Path $source $file) -Destination $build
     }
     Copy-Item -LiteralPath (Join-Path $repo 'src-tauri/icons/icon.ico') -Destination $build
