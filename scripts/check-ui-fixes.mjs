@@ -319,3 +319,6 @@ try {
 } finally {
   await vite.close();
 }
+
+// Validate saved XML effects in the existing Windows editor checks.
+await import("./check-xml-effect-preset.mjs");

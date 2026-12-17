@@ -1,3 +1,7 @@
+import { decodeStudioAssetXml, encodeStudioAssetXml, MAX_STUDIO_ASSET_BYTES, MAX_STUDIO_ASSET_XML_BYTES } from "./media-asset-xml";
+import { CompactActions } from "./compact-actions";
+import { XmlEffectPanel } from "./xml-effect-panel";
+import { applyXmlEffectPreset } from "./xml-effect-preset";
 import { SocialJobs, SocialPublish } from "./social-publish";
 import { CameraLogTools } from "./camera-log-tools";
 import { compatibilityPreview, mayNeedPreviewCopy } from "./preview-compatibility";
@@ -213,6 +217,8 @@ import {
   ArrowRight,
   ArrowRightToLine,
   ArrowUp,
+  Braces,
+  Upload,
   AudioLines,
   AudioWaveform,
   Captions,
@@ -231,6 +237,7 @@ import {
   House,
   Trash2,
   Clapperboard,
+  CodeXml,
   Copy,
   Crosshair,
   Diamond,
@@ -418,6 +425,7 @@ import "./styles.css";
 
 const tabs = [
   { label: "Media" as const, icon: Film },
+  { label: "Presets" as const, icon: CodeXml },
   { label: "Audio" as const, icon: Music2 },
   { label: "Text" as const, icon: Type },
   { label: "Stickers" as const, icon: Star },
@@ -2436,6 +2444,8 @@ function App() {
   const [fileMenu, setFileMenu] = useState(false);
   const [trackMenu, setTrackMenu] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const mediaXmlInput = useRef<HTMLInputElement>(null);
+  const timelineXmlInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const duration = useMemo(() => durationOf(project), [project]);
   const range = useMemo(() => editRange(project), [project]);
@@ -2537,6 +2547,9 @@ function App() {
     clip?.masks?.at(-1);
   const isLocked =
     !!clip && !!project.tracks.find((t) => t.id === clip.trackId)?.locked;
+  const eligibleXmlClip = clip && selectedIds.size === 1 && !isLocked && !clip.compound && !clip.sequenceId &&
+    project.tracks.some((track) => track.id === clip.trackId && track.kind === "video") &&
+    project.assets.some((asset) => asset.id === clip.assetId && (asset.kind === "image" || asset.kind === "video")) ? clip : undefined;
   const pickingChroma = !!clip?.chromaKey && colorPickClip === clip.id && panel === "Cutout" &&
     !home && mode === "Edit" && !dialog && !playing && !isLocked &&
     time >= clip.start && time < endOf(clip);
@@ -4557,6 +4570,75 @@ function App() {
     event.currentTarget.value = "";
     const imported = await probeBrowserFiles(files);
     addAssets(imported);
+  }
+
+  async function importMediaXml(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || busy || home || mode === "Photo") return;
+    const epoch = projectEpoch.current;
+    await withBusy("Importing Cutlane Assets XML", async () => {
+      if (file.size > MAX_STUDIO_ASSET_XML_BYTES) throw new Error("This Cutlane Assets XML file is too large.");
+      const items = decodeStudioAssetXml(await file.text());
+      const prepared: Asset[] = [];
+      try {
+        // Stage everything before changing the timeline or the Media panel.
+        for (const item of items) prepared.push(await prepareGeneratedAsset(item));
+      } catch (error) {
+        for (const asset of prepared) {
+          if (!io.desktop) URL.revokeObjectURL(asset.path);
+        }
+        throw error;
+      }
+      if (projectEpoch.current !== epoch) {
+        for (const asset of prepared) if (!io.desktop) URL.revokeObjectURL(asset.path);
+        return;
+      }
+      addAssets(prepared);
+      setNotice(`Imported ${prepared.length} source file(s) into Media. Drag them onto the timeline to begin.`);
+    });
+  }
+
+  async function exportMediaXml(assets: readonly Asset[]) {
+    if (busy || !assets.length || assets.length > 2 || home || mode === "Photo") return;
+    await withBusy("Exporting Cutlane Assets XML", async () => {
+      const files: File[] = [];
+      let remaining = MAX_STUDIO_ASSET_BYTES;
+      for (const asset of assets) {
+        if (asset.kind === "audio" || /^https?:\/\//i.test(asset.path)) {
+          throw new Error("Cutlane Assets XML supports local images and videos only.");
+        }
+        const url = io.mediaUrl(asset.path);
+        if (!url) throw new Error(`Media is offline: ${asset.name}`);
+        if ((asset.bytes ?? 0) > remaining) throw new Error("These source files are too large to share as one XML.");
+        const response = await fetch(url);
+        if (!response.ok || !response.body) throw new Error(`Could not read ${asset.name}.`);
+        const reader = response.body.getReader();
+        const parts: ArrayBuffer[] = [];
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            remaining -= value.byteLength;
+            if (remaining < 0) { await reader.cancel(); throw new Error("These source files are too large to share as one XML."); }
+            parts.push(new Uint8Array(value).buffer);
+          }
+        } finally { reader.releaseLock(); }
+        files.push(new File(parts, asset.name, { type: response.headers.get("content-type")?.split(";")[0] ?? "" }));
+      }
+      const xml = await encodeStudioAssetXml(files);
+      if (io.desktop) {
+        if (!(await io.saveMediaAssetsXml(xml))) return;
+      } else {
+        const url = URL.createObjectURL(new Blob([xml], { type: "application/xml" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "Cutlane.cutlane-assets.xml";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      setNotice("Assets XML exported with the actual media. It does not contain timeline edits.");
+    });
   }
 
   async function browserFolderImport(event: ChangeEvent<HTMLInputElement>) {
@@ -8409,6 +8491,10 @@ function App() {
         className="hidden"
         onChange={(event) => void browserFolderImport(event)}
       />
+      <input type="file" ref={mediaXmlInput} accept=".xml,application/xml,text/xml" className="hidden"
+        aria-label="Choose Cutlane Assets XML" onChange={(event) => void importMediaXml(event.currentTarget)} />
+      <input type="file" ref={timelineXmlInput} accept=".fcpxml" className="hidden"
+        aria-label="Choose Final Cut timeline XML" onChange={(event) => void importEditList(event.currentTarget)} />
       <input type="file" ref={captionInput} accept=".srt,.vtt,text/vtt" className="hidden" onChange={(event) => void importCaptionFile(event)} />
       {home ? (
         <Dashboard
@@ -8744,7 +8830,7 @@ function App() {
                       <ChevronRight size={14} />
                     </button>
                   </div>
-                  <div className="asset-controls">
+                  {tab !== "Presets" && <div className="asset-controls">
                     <label className="search">
                       <Search size={14} />
                       <input
@@ -8768,24 +8854,24 @@ function App() {
                           <option value="all">All media</option><option value="video">Video</option><option value="image">Images</option><option value="audio">Audio</option>
                           {!!missingMedia.size && <option value="missing">Missing files</option>}
                         </Select>}
-                        <button
-                          className="primary compact-import-btn"
-                          title={`Import media (${shortcuts.importMedia})`} onClick={importMedia}
-                          disabled={!!busy || !!importProgress}
-                        >
-                          <Plus size={14} /> Import
-                        </button>
-                        <button
-                          className="subtle"
-                          title={t("Import folder with subfolders")}
-                          onClick={importFolder}
-                          disabled={!!busy || !!importProgress}
-                        >
-                          <FolderPlus size={14} />
-                        </button>
+                        <CompactActions label="Import media" primary icon={<Download size={15} />} actions={[
+                          { label: "Media files…", icon: <Film size={15} />, run: importMedia, disabled: !!busy || !!importProgress },
+                          { label: "Media folder…", icon: <FolderPlus size={15} />, run: importFolder, disabled: !!busy || !!importProgress },
+                          { label: "Assets XML…", icon: <Braces size={15} />, run: () => mediaXmlInput.current?.click(), disabled: !!busy },
+                          { label: "Timeline XML (.fcpxml)…", icon: <Workflow size={15} />, run: () => timelineXmlInput.current?.click(), disabled: !!busy },
+                        ]} />
+                        <CompactActions label="Export media" icon={<Upload size={15} />} actions={[
+                          { label: "Selected asset as XML", icon: <Braces size={15} />,
+                            run: () => { if (selectedAsset) void exportMediaXml([selectedAsset]); },
+                            disabled: !!busy || !selectedAsset || selectedAsset.kind === "audio" },
+                          ...(rootProject.assets.length === 2 && rootProject.assets.every((a) => a.kind !== "audio") ?
+                            [{ label: "Both assets as XML", icon: <Braces size={15} />, run: () => void exportMediaXml(rootProject.assets), disabled: !!busy }] : []),
+                          { label: "Timeline XML (.fcpxml)", icon: <Workflow size={15} />,
+                            run: () => exportEditList("fcpxml"), disabled: !!busy || !project.clips.length },
+                        ]} />
                       </>
                     ) : null}
-                  </div>
+                  </div>}
                   {importProgress && (
                     <div className="media-import-progress" role="status" aria-live="polite">
                       <div className="media-import-progress-head">
@@ -8805,7 +8891,13 @@ function App() {
                     </div>
                   )}
                   <div className={`asset-content${tab === "Media" || tab === "Audio" ? "" : " preset-content"}${tab === "Captions" || tab === "Adjustment" ? " resource-form-content" : ""}`}>
-                    {tab === "Media" || tab === "Audio" ? (
+                    {tab === "Presets" ? (
+                      <XmlEffectPanel canApply={!!eligibleXmlClip && !busy} apply={(preset) => {
+                        if (!eligibleXmlClip || busy) throw new Error("Select one unlocked video or image clip to apply the preset.");
+                        const updated = applyXmlEffectPreset(preset, eligibleXmlClip);
+                        comparePresetEdit(() => commit((p) => ({ ...p, clips: p.clips.map((item) => item.id === updated.id ? updated : item) })));
+                      }} />
+                    ) : tab === "Media" || tab === "Audio" ? (
                       <>
                         <LibraryControls filters={libraryScope} setFilters={setLibraryFilter} bins={bins} smartTags={smartTags}
                           list={mediaList} setList={setMediaList} manage={(id) => { setEditBinId(id); setDialog("media-bins"); }} />

@@ -2015,6 +2015,76 @@ pub async fn save_ai_bridge_script() -> Result<Option<PathBuf>> {
 }
 
 #[tauri::command]
+pub async fn save_media_assets_xml(text: String) -> Result<Option<PathBuf>> {
+    const MAX_XML_BYTES: usize = 32 * 1024 * 1024 + 4096;
+    if text.len() > MAX_XML_BYTES
+        || !text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<cutlane-assets version=\"1\">\n")
+        || !text.ends_with("</cutlane-assets>\n")
+        || text.contains("<!")
+    {
+        return Err("Unsupported Cutlane Assets XML.".into());
+    }
+    worker(move || {
+        let Some(output) = FileDialog::new()
+            .set_title("Export Cutlane Assets XML")
+            .add_filter("Cutlane Assets XML", &["xml"])
+            .set_file_name("Cutlane.cutlane-assets.xml").save_file()
+        else { return Ok(None); };
+        let output = match output.extension().and_then(|ext| ext.to_str()) {
+            Some(ext) if ext.eq_ignore_ascii_case("xml") => output,
+            None => {
+                let with_extension = output.with_extension("xml");
+                if with_extension.exists() {
+                    return Err("That XML exists. Select it by full name to replace it.".into());
+                }
+                with_extension
+            }
+            _ => return Err("Choose a filename ending in .xml.".into()),
+        };
+        let parent = output.parent().ok_or("Invalid XML destination.")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
+        temp.write_all(text.as_bytes()).map_err(str_error)?;
+        temp.as_file().sync_all().map_err(str_error)?;
+        temp.persist(&output).map_err(str_error)?;
+        Ok(Some(output))
+    }).await
+}
+
+#[tauri::command]
+pub async fn save_xml_effect_preset(name: String, xml: String) -> Result<Option<PathBuf>> {
+    if xml.len() > 32 * 1024 || xml.is_empty() || !xml.contains("<cutlane-effect")
+        || !xml.trim_end().ends_with("</cutlane-effect>") || xml.contains("<!")
+    {
+        return Err("Unsupported Cutlane effect XML.".into());
+    }
+    let name = safe_name(&name.chars().take(64).collect::<String>());
+    worker(move || {
+        let Some(output) = FileDialog::new()
+            .set_title("Export Cutlane effect preset")
+            .add_filter("Cutlane effect XML", &["xml"])
+            .set_file_name(format!("{name}.cutlane-effect.xml")).save_file()
+        else { return Ok(None); };
+        let output = match output.extension().and_then(|ext| ext.to_str()) {
+            Some(ext) if ext.eq_ignore_ascii_case("xml") => output,
+            None => {
+                let with_extension = output.with_extension("xml");
+                if with_extension.exists() {
+                    return Err("That XML already exists. Select it by its full name to replace it.".into());
+                }
+                with_extension
+            }
+            _ => return Err("Choose an XML filename.".into()),
+        };
+        let parent = output.parent().ok_or("Invalid XML destination.")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(str_error)?;
+        temp.write_all(xml.as_bytes()).map_err(str_error)?;
+        temp.as_file().sync_all().map_err(str_error)?;
+        temp.persist(&output).map_err(str_error)?;
+        Ok(Some(output))
+    }).await
+}
+
+#[tauri::command]
 pub async fn save_subtitles(name: String, format: String, text: String) -> Result<Option<PathBuf>> {
     let label = match format.as_str() {
         "srt" => "SubRip subtitles",
