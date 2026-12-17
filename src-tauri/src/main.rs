@@ -217,6 +217,8 @@ mod windows {
                 crate::editor::list_project_versions,
                 crate::editor::open_project_version,
                 crate::editor::save_subtitles,
+                crate::editor::save_xml_effect_preset,
+                crate::editor::save_media_assets_xml,
                 crate::caption_translation::local_translation_languages,
                 crate::caption_translation::translate_caption_batch,
                 crate::dubbing::installed_dub_voices,

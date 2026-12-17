@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+  <defs><linearGradient id="r"><stop stop-color="#141414"/><stop offset="1" stop-color="#eeeeee"/></linearGradient></defs>
+  <rect width="640" height="360" fill="#171d29"/>
+  <path d="M0 0H640V360H0ZM32 26H608V334H32Z" fill="#2e3b50" fill-rule="evenodd"/>
+  <rect x="60" y="58" width="520" height="56" fill="url(#r)" rx="4"/>
+  <path d="M60 139h87v114H60z" fill="#f48470"/><path d="M147 139h87v114h-87z" fill="#ffd783"/>
+  <path d="M234 139h87v114h-87z" fill="#8bd193"/><path d="M321 139h87v114h-87z" fill="#77d9da"/>
+  <path d="M408 139h87v114h-87z" fill="#778be5"/><path d="M495 139h85v114h-85z" fill="#d888c5"/>
+  <circle cx="320" cy="197" r="25" fill="none" stroke="white" stroke-width="2"/>
+  <path d="M320 188v18m-9-9h18M53 58h14M60 51v14m513-7h14m-7-7v14M53 253h14m-7-7v14m513-7h14m-7-7v14" stroke="white" stroke-width="2"/>
+  <text x="60" y="297" font-family="sans-serif" font-size="20" font-weight="700" fill="#ecf0f7">CUTLANE / EFFECT SAMPLE</text>
+</svg>

@@ -10,6 +10,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -44,6 +45,104 @@ HGLOBAL resource(HINSTANCE instance, int id, DWORD& size) {
     auto found = FindResourceW(instance, MAKEINTRESOURCEW(id), RT_RCDATA);
     size = found ? SizeofResource(instance, found) : 0;
     return found ? LoadResource(instance, found) : nullptr;
+}
+
+constexpr ULONGLONG slideDuration = 4000;
+constexpr ULONGLONG fadeDuration = 440;
+constexpr std::size_t slideCount = 5;
+
+struct Banner {
+    IStream* stream{};
+    std::unique_ptr<Gdiplus::Image> image;
+    ~Banner() {
+        image.reset();
+        if (stream) stream->Release();
+    }
+    void load(HINSTANCE module, int id) {
+        DWORD bytes{};
+        const auto resourceBytes = static_cast<const BYTE*>(LockResource(resource(module, id, bytes)));
+        if (resourceBytes && bytes) {
+            stream = SHCreateMemStream(resourceBytes, bytes);
+            if (stream) image.reset(Gdiplus::Image::FromStream(stream));
+        }
+    }
+    bool ready() const {
+        return image && image->GetLastStatus() == Gdiplus::Ok && image->GetWidth() && image->GetHeight();
+    }
+};
+
+struct BannerFrame { std::size_t from, to; float alpha; };
+
+BannerFrame carouselFrame(ULONGLONG time, bool animate) {
+    const auto step = time / slideDuration;
+    const auto index = static_cast<std::size_t>(step % slideCount);
+    const auto phase = time % slideDuration;
+    if (!animate || !step || phase >= fadeDuration) return {index, index, 1.0f};
+    auto alpha = static_cast<float>(phase) / static_cast<float>(fadeDuration);
+    alpha = alpha * alpha * (3.0f - 2.0f * alpha);
+    return {(index + slideCount - 1) % slideCount, index, alpha};
+}
+
+struct BannerDeck {
+    std::array<Banner, slideCount> cards;
+    void load(HINSTANCE module) {
+        for (std::size_t i = 0; i < slideCount; ++i) cards[i].load(module, 101 + static_cast<int>(i));
+    }
+    bool paint(Gdiplus::Graphics& graphics, const Gdiplus::RectF& dest, BannerFrame frame) const {
+        const auto& previous = cards[frame.from].ready() ? cards[frame.from] : cards[0];
+        const auto& next = cards[frame.to].ready() ? cards[frame.to] : cards[0];
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        auto draw = [&](const Banner& card, const Gdiplus::ImageAttributes* attributes) {
+            if (!card.ready()) return false;
+            const auto width = static_cast<float>(card.image->GetWidth());
+            const auto height = static_cast<float>(card.image->GetHeight());
+            const auto ratio = dest.Width / dest.Height;
+            const auto cropWidth = std::min(width, height * ratio);
+            const auto cropHeight = std::min(height, width / ratio);
+            return graphics.DrawImage(card.image.get(), dest, (width - cropWidth) * .5f,
+                (height - cropHeight) * .5f, cropWidth, cropHeight, Gdiplus::UnitPixel, attributes) == Gdiplus::Ok;
+        };
+        if (&previous == &next || frame.alpha >= 1.0f || !previous.ready()) return draw(next, nullptr);
+        if (!draw(previous, nullptr)) return draw(next, nullptr);
+        if (frame.alpha <= 0.0f) return true;
+        Gdiplus::ColorMatrix matrix = {{
+            {1,0,0,0,0}, {0,1,0,0,0}, {0,0,1,0,0}, {0,0,0,frame.alpha,0}, {0,0,0,0,1}
+        }};
+        Gdiplus::ImageAttributes attributes;
+        attributes.SetColorMatrix(&matrix);
+        return draw(next, &attributes);
+    }
+};
+
+int verifyCarousel(HINSTANCE instance) {
+    BannerDeck deck;
+    deck.load(instance);
+    if (!std::all_of(deck.cards.begin(), deck.cards.end(), [](const Banner& card) { return card.ready(); })) return 2;
+    using Pixels = std::array<Gdiplus::ARGB, 12>;
+    auto sample = [&](ULONGLONG time, bool animate, Pixels& result) {
+        Gdiplus::Bitmap canvas(772, 346, PixelFormat32bppARGB);
+        {
+            Gdiplus::Graphics graphics(&canvas);
+            if (!deck.paint(graphics, Gdiplus::RectF(0, 0, 772, 346), carouselFrame(time, animate))) return false;
+        }
+        for (std::size_t i = 0; i < result.size(); ++i) {
+            Gdiplus::Color color;
+            if (canvas.GetPixel(60 + 200 * static_cast<int>(i % 4), 65 + 105 * static_cast<int>(i / 4), &color) != Gdiplus::Ok) return false;
+            result[i] = color.GetValue();
+        }
+        return true;
+    };
+    std::array<Pixels, slideCount> slides{};
+    for (std::size_t i = 0; i < slideCount; ++i) {
+        if (!sample(i * slideDuration + fadeDuration, true, slides[i])) return 3;
+        for (std::size_t j = 0; j < i; ++j) if (slides[i] == slides[j]) return 4;
+    }
+    Pixels atStart{}, between{}, noAnimation{}, loop{};
+    if (!sample(slideDuration, true, atStart) || atStart != slides[0] ||
+        !sample(slideDuration + fadeDuration / 2, true, between) || between == slides[0] || between == slides[1] ||
+        !sample(slideDuration, false, noAnimation) || noAnimation != slides[1] ||
+        !sample(slideCount * slideDuration + fadeDuration, true, loop) || loop != slides[0]) return 5;
+    return 0;
 }
 
 std::wstring registeredFolder() {
@@ -153,8 +252,10 @@ struct Setup {
     HICON icon{};
     HFONT regular{}, button{}, hero{}, subtitle{}, smallFont{};
     HBRUSH editBrush{};
-    IStream* imageStream{};
-    std::unique_ptr<Gdiplus::Image> artwork;
+    BannerDeck banners;
+    ULONGLONG carouselStarted{};
+    BannerFrame shownBanner{0, 0, 1.0f};
+    bool fadeBanners = true;
     std::atomic<int> progress{0};
     int shownProgress = -1;
     int dpi = 96;
@@ -169,8 +270,6 @@ struct Setup {
 
     Setup(HINSTANCE module, bool update) : instance(module), updating(update) {}
     ~Setup() {
-        artwork.reset();
-        if (imageStream) imageStream->Release();
         for (HFONT font : {regular, button, hero, subtitle, smallFont}) if (font) DeleteObject(font);
         if (editBrush) DeleteObject(editBrush);
         if (icon) DestroyIcon(icon);
@@ -214,21 +313,18 @@ struct Setup {
         label(dc, L"Cutlane Setup", rect(42, 0, 420, 37), button, textColor);
 
         fill(dc, rect(16, 50, 772, 346), RGB(10, 26, 31));
-        if (artwork && artwork->GetLastStatus() == Gdiplus::Ok) {
+        {
+            const Gdiplus::RectF dest(float(px(16)), float(px(50)), float(px(772)), float(px(346)));
             Gdiplus::Graphics graphics(dc);
-            graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-            const auto width = static_cast<float>(artwork->GetWidth());
-            const auto height = static_cast<float>(artwork->GetHeight());
-            const float cropHeight = std::min(height, width * (346.0f / 772.0f));
-            const float cropWidth = std::min(width, height * (772.0f / 346.0f));
-            Gdiplus::RectF dest(float(px(16)), float(px(50)), float(px(772)), float(px(346)));
-            graphics.DrawImage(artwork.get(), dest, (width - cropWidth) * 0.5f,
-                               (height - cropHeight) * 0.5f, cropWidth, cropHeight, Gdiplus::UnitPixel);
-        } else {
-            label(dc, L"Cutlane", rect(63, 168, 350, 83), hero, textColor);
+            if (!banners.paint(graphics, dest, shownBanner)) {
+                label(dc, L"Cutlane", rect(63, 168, 350, 83), hero, textColor);
+            }
         }
-        fill(dc, rect(68, 172, 30, 3), gold);
-        label(dc, L"Video editor for Windows", rect(68, 248, 290, 28), subtitle, mint);
+        // Keep the original labels on the steady cover, never over a tip.
+        if (shownBanner.to == 0 && shownBanner.alpha >= 1.0f) {
+            fill(dc, rect(68, 172, 30, 3), gold);
+            label(dc, L"Video editor for Windows", rect(68, 248, 290, 28), subtitle, mint);
+        }
 
         COLORREF status = stage == Stage::failed ? RGB(255, 161, 149) : muted;
         label(dc, message.c_str(), rect(17, 408, 694, 26), regular, status);
@@ -382,7 +478,9 @@ struct Setup {
         EnableWindow(close, FALSE);
         SetWindowTextW(install, confirmRemoval ? L"Uninstalling…" : updating ? L"Updating…"
             : maintenance ? L"Repairing…" : L"Installing…");
-        SetTimer(window, progressTimer, 70, nullptr);
+        carouselStarted = GetTickCount64();
+        shownBanner = {0, 0, 1.0f};
+        SetTimer(window, progressTimer, 33, nullptr);
         redraw();
         try {
             std::thread([this] {
@@ -397,6 +495,7 @@ struct Setup {
 
     void finish(DWORD code) {
         KillTimer(window, progressTimer);
+        shownBanner = {0, 0, 1.0f};
         stage = code ? Stage::failed : Stage::complete;
         if (!code) message = confirmRemoval ? L"Cutlane has been uninstalled. Projects and drafts were kept."
             : updating ? L"Cutlane has been updated"
@@ -459,12 +558,10 @@ LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) {
         state->editBrush = CreateSolidBrush(field);
         state->icon = static_cast<HICON>(LoadImageW(state->instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
                                     state->px(24), state->px(24), LR_DEFAULTCOLOR));
-        DWORD bytes{};
-        auto image = static_cast<const BYTE*>(LockResource(resource(state->instance, 101, bytes)));
-        if (image && bytes) {
-            state->imageStream = SHCreateMemStream(image, bytes);
-            if (state->imageStream) state->artwork.reset(Gdiplus::Image::FromStream(state->imageStream));
-        }
+        state->banners.load(state->instance);
+        BOOL clientAnimation = TRUE;
+        if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &clientAnimation, 0))
+            state->fadeBanners = clientAnimation != FALSE;
         const auto installed = registeredFolder();
         if (!installed.empty()) {
             std::filesystem::path existing(installed);
@@ -548,6 +645,18 @@ LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) {
         }
         break;
     case WM_TIMER: {
+        if (w != progressTimer || state->stage != Stage::installing) return 0;
+        if (!state->confirmRemoval) {
+            const auto frame = carouselFrame(GetTickCount64() - state->carouselStarted, state->fadeBanners);
+            auto& shown = state->shownBanner;
+            if (frame.from != shown.from || frame.to != shown.to || frame.alpha != shown.alpha) {
+                shown = frame;
+                if (!IsIconic(window)) {
+                    const auto bounds = state->rect(16, 50, 772, 346);
+                    InvalidateRect(window, &bounds, FALSE);
+                }
+            }
+        }
         const int current = state->progress.load();
         if (current != state->shownProgress) {
             state->shownProgress = current;
@@ -580,12 +689,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t* commandLine, int) {
     const auto args = CommandLineToArgvW(GetCommandLineW(), &count);
     bool silent = false;
     bool update = false;
+    bool checkCarousel = false;
     for (int i = 1; args && i < count; ++i) {
         silent |= _wcsicmp(args[i], L"/S") == 0 || _wcsicmp(args[i], L"/P") == 0;
         update |= _wcsicmp(args[i], L"/UPDATE") == 0;
+        checkCarousel |= _wcsicmp(args[i], L"/CHECK-CAROUSEL") == 0;
     }
     if (args) LocalFree(args);
-    if (silent) {
+    if (silent && !checkCarousel) {
         std::atomic<int> progress{0};
         return static_cast<int>(runPayload(instance, commandLine, true, {}, progress));
     }
@@ -595,6 +706,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t* commandLine, int) {
     ULONG_PTR token{};
     Gdiplus::GdiplusStartup(&token, &graphics, nullptr);
     int result = [&] {
+        if (checkCarousel) return token ? verifyCarousel(instance) : 1;
         Setup ui(instance, update);
         POINT origin{};
         GetCursorPos(&origin);

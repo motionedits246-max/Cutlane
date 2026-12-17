@@ -96,6 +96,14 @@ function Save-SetupPreview($setup, [string] $path) {
     } finally { $bitmap.Dispose() }
 }
 
+$carousel = Start-Process -FilePath (Resolve-Path -LiteralPath $Installer).Path -ArgumentList '/CHECK-CAROUSEL' -PassThru
+if (-not $carousel.WaitForExit(15000)) {
+    Stop-Process -Id $carousel.Id -Force
+    throw 'The installer carousel check did not finish.'
+}
+if ($carousel.ExitCode -ne 0) { throw "Installer carousel check failed with code $($carousel.ExitCode)." }
+Write-Host 'Verified all five installer banners, timed crossfade, reduced-motion cuts, and looping.'
+
 $installTo = Join-Path $env:RUNNER_TEMP ('Cutlane setup test ' + [guid]::NewGuid().ToString('N'))
 $setup = Open-Setup
 try {

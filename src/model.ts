@@ -24,6 +24,7 @@ export type Kind = "video" | "audio" | "image";
 export type TrackKind = "text" | "effect" | "video" | "audio";
 export type Tab =
   | "Media"
+  | "Presets"
   | "Audio"
   | "Text"
   | "Stickers"
