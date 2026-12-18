@@ -13,4 +13,4 @@ The download and changelog links are pinned to the verified Cutlane v0.33.1 rele
 
 ## Moments-inspired website preview
 
-The supplied Moments extension 0.6.0 was inspected as a design reference, not installed or executed. Its violet controls, translucent rims, rounded surfaces, and dark panel palette informed this version. The site uses Cutlane's own markup, assets, and interactions; no code or assets from the extension are included.
+The supplied Moments extension 0.6.0 was inspected as a design reference, not installed or executed. Its translucent rims and rounded surfaces informed the layout. Website colors come from the shipped editor’s default theme in [src/styles.css](../src/styles.css): graphite panels and Cutlane cyan. The web palette is declared at the top of moments.css. The site uses Cutlane's own markup, assets, and interactions; no code or assets from the extension are included.
