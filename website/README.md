@@ -10,3 +10,7 @@ A static Cutlane landing page that lives under `website/`. No build or package i
 - Sora, Inter and IBM Plex Mono are self-hosted, with SIL OFL notices under `assets/`. No trackers, third-party scripts or remote fonts.
 
 The download and changelog links are pinned to the verified Cutlane v0.33.1 release on GitHub.
+
+## Moments-inspired website preview
+
+The supplied Moments extension 0.6.0 was inspected as a design reference, not installed or executed. Its violet controls, translucent rims, rounded surfaces, and dark panel palette informed this version. The site uses Cutlane's own markup, assets, and interactions; no code or assets from the extension are included.

@@ -3,18 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0c0e12">
 <meta name="description" content="Cutlane is an open-source Windows editor with a multitrack timeline, keyframe graphs, color grading, and local projects.">
 <meta property="og:title" content="Cutlane — Make the cut.">
 <meta property="og:description" content="An open-source video editor for Windows. Your footage, your timeline, your cut.">
 <meta property="og:type" content="website">
 <link rel="icon" href="./assets/cutlane-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./moments.css">
 <script defer src="./site.js"></script>
-<script defer src="./studio.js"></script>
+<script defer src="./moments.js"></script>
 <title>Cutlane · Video editing for Windows</title>
 </head>
-<body>
+<body class="moments-home">
 <svg width="0" height="0" class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
 <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
@@ -36,15 +37,30 @@
 <div class="nav-actions"><a class="nav-cta outline" href="https://github.com/motionedits246-max/Cutlane">GitHub</a><a class="nav-cta solid" href="#download">Download</a></div>
 </div></header>
 <main id="main">
-<section id="top" class="hero" aria-labelledby="hero-title">
-<div class="hero-wash" aria-hidden="true"></div>
-<div class="hero-inner shell">
-<button class="slate-control" type="button" aria-label="Interactive Cutlane clapperboard. Toggle the arm with Enter or Space. Use arrow keys to tilt and Escape to reset." aria-pressed="false">
-<img class="slate-image" src="./assets/studio/frame-00.webp" width="520" height="430" alt="" fetchpriority="high" draggable="false">
-</button>
-<h1 id="hero-title">Video editing<br>for Windows</h1>
-<p class="hero-description">A multitrack timeline, color grading, and keyframes. Your projects stay on your PC.</p>
-<div class="hero-actions"><span class="version"><svg><use href="#win"/></svg> Windows x64 <span>·</span> v0.33.1</span><a class="hero-download" href="https://github.com/motionedits246-max/Cutlane/releases/download/v0.33.1/Cutlane_0.33.1_x64-setup.exe"><svg><use href="#download"/></svg> Download</a></div>
+<section id="top" class="hero moments-hero" aria-labelledby="hero-title">
+<div class="shell moments-hero-inner">
+<div class="moments-intro">
+<p class="moments-label"><i></i> OPEN SOURCE <b></b> WINDOWS x64</p>
+<h1 id="hero-title">Cut with<br><span>clarity.</span></h1>
+<p>Turn raw footage into a finished cut with a multitrack timeline, color grading, and keyframes. Your project stays on your PC.</p>
+<div class="moments-actions">
+<a class="moments-primary" href="https://github.com/motionedits246-max/Cutlane/releases/download/v0.33.1/Cutlane_0.33.1_x64-setup.exe"><svg><use href="#download"/></svg> Download for Windows</a>
+<a class="moments-secondary" href="#workspace">Try the timeline <svg><use href="#arrow"/></svg></a>
+</div>
+<a class="moments-release" href="./release-notes.html?tag=v0.33.1">Version 0.33.1 <svg><use href="#north"/></svg></a>
+</div>
+<div class="moments-art">
+<div class="glass-deck" aria-label="Interactive color grading sample">
+<div class="glass-deck-head"><span><i></i> The long way home</span><span class="glass-deck-format">16:9 · 24 FPS</span></div>
+<div class="glass-deck-screen" data-grade="on">
+<img src="./assets/hero.webp" width="1680" height="714" alt="A winding road across a volcanic landscape" fetchpriority="high">
+<span class="glass-framing" aria-hidden="true"></span>
+<div class="glass-timecode"><i></i> 00:00:01:12</div>
+</div>
+<div class="glass-deck-footer"><div class="glass-media" aria-hidden="true"><div></div><div></div><div></div></div><div class="glass-grade" role="group" aria-label="Compare the color grade" hidden><button type="button" aria-pressed="false" data-grade-view="off">Original</button><button type="button" aria-pressed="true" data-grade-view="on">Graded</button></div></div>
+</div>
+<div class="glass-chip" aria-hidden="true"><span class="glass-chip-icon"><svg viewBox="0 0 24 24"><path d="M3 19h18M5 16c7 0 7-10 14-10"/><circle cx="5" cy="16" r="1.7"/><circle cx="19" cy="6" r="1.7"/></svg></span><span><strong>Motion</strong><small>Keyframe graphs</small></span></div>
+</div>
 </div>
 </section>
 
