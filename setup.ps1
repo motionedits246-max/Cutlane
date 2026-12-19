@@ -1,5 +1,7 @@
 # Cutlane Agent for Windows x64. Compatible with Windows PowerShell 5.1 and PowerShell 7.
 # Run with -CheckOnly for a local inventory, or -Console for a text picker.
+# Keep parameter validation and helper functions out of the caller when piped to Invoke-Expression.
+& {
 [CmdletBinding()]
 param(
     [ValidateSet('claude','codex','opencode','copilot','gemini','detected')]
@@ -9,7 +11,6 @@ param(
     [switch]$Yes
 )
 
-& {
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
@@ -397,4 +398,4 @@ try {
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
-}
+} @args
