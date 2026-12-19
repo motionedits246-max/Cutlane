@@ -27,6 +27,7 @@ $build = '423e5a27'
 $app = Join-Path $base $build
 $packageUrl = "https://github.com/motionedits246-max/Cutlane/releases/download/agent-windows-$build/Cutlane-Agent-Windows-x64.zip"
 $packageHash = '47f723a033f7eba037b725685fce2adb2533168d54cb60eb664d9af3f555b649'
+$packageBytes = 88167264
 $nodeVersion = '24.24.0'
 $nodeUrl = "https://nodejs.org/dist/v$nodeVersion/win-x64/node.exe"
 $nodeHash = '48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e'
@@ -63,6 +64,9 @@ function Set-Palette {
 
 function Write-PanelRow($Row, $Text, $Ink=1, $Fill=0) {
     $width = $ui.Width
+    if ([Console]::WindowWidth -le $width -or [Console]::WindowHeight -lt 19) {
+        throw [IO.IOException]::new('Terminal resized.')
+    }
     if ($Text.Length -gt $width-4) { $Text = $Text.Substring(0,$width-7) + '...' }
     $line = ('  ' + $Text).PadRight($width)
     [Console]::SetCursorPosition($ui.Left, ($ui.Top + $Row))
@@ -79,7 +83,7 @@ function Write-PanelRow($Row, $Text, $Ink=1, $Fill=0) {
 function Show-Timeline {
     $length = $ui.Width - 4
     $position = if ($ui.Motion) { $ui.Tick % $length } else { [int]($length / 3) }
-    $rail = ('-' * $position) + '|>' + ('-' * ($length - $position))
+    $rail = ('=' * $position) + '|>' + ('-' * ($length - $position))
     $rail = $rail.Substring(0,$length)
     Write-PanelRow 1 $rail 3
 }
@@ -92,15 +96,15 @@ function Write-SetupHeading($Title) {
 }
 
 function Get-InstallPlan($Targets) {
+    'DOWNLOADS'
+    if (!$node) { "Private Node.js $nodeVersion from nodejs.org" }
+    if ($needsPackage) { 'Cutlane with FFmpeg, FFprobe and skill (GitHub, 84 MiB)' }
+    if (!$web) { 'Download and run the Microsoft WebView2 Runtime installer' }
+    if ($node -and !$needsPackage -and $web) { 'None required. Existing tools will be checked.' }
     'APP FOLDER'
     $app
     'SKILL FOLDERS'
     foreach ($target in $Targets) { "$($target.Title)  $($target.Dir)" }
-    'DOWNLOADS'
-    if (!$node) { "Private Node.js $nodeVersion from nodejs.org" }
-    if ($needsPackage) { 'Editor, CLI, renderer, FFmpeg, FFprobe and skill from GitHub (84 MiB)' }
-    if (!$web) { 'Download and run the Microsoft WebView2 Runtime installer' }
-    if ($node -and !$needsPackage -and $web) { 'None required. Existing tools will be checked.' }
     'Changed skill files are backed up. Other agents can read shared folders.'
     if ($Targets | Where-Object { !$_.Path }) { 'Missing agent clients require separate approval.' }
 }
@@ -237,13 +241,21 @@ function Select-TerminalAgents {
         [Console]::CursorVisible = $visible
         # Only clear the rows reserved by setup. Keep existing terminal history.
         try {
+            $clearWidth = [Math]::Min($ui.Width,[Console]::WindowWidth-1)
             for ($row=0; $row -lt 18; $row++) {
                 [Console]::SetCursorPosition($ui.Left,($ui.Top + $row))
-                [Console]::Write(' ' * $ui.Width)
+                [Console]::Write(' ' * $clearWidth)
             }
             [Console]::SetCursorPosition($ui.Left,$ui.Top)
         } catch { [Console]::WriteLine() }
     }
+}
+
+function Format-PackageProgress($Bytes) {
+    $percent = [int][Math]::Floor(100 * [Math]::Min(1.0,($Bytes / $packageBytes)))
+    $cells = [int][Math]::Floor($percent / 5)
+    $bar = ('=' * $cells).PadRight(20,'-')
+    return '[{0}] {1,3}%   {2,4:N1} / {3:N1} MiB' -f $bar,$percent,($Bytes / 1MB),($packageBytes / 1MB)
 }
 
 function Invoke-TerminalDownload($Curl, $Uri, $File) {
@@ -257,17 +269,20 @@ function Invoke-TerminalDownload($Curl, $Uri, $File) {
     try {
         $size = New-Object IO.FileInfo($File)
         $timer = [Diagnostics.Stopwatch]::StartNew()
-        while (!$job.WaitForExit(140)) {
+        $delay = if ($ui.Motion) { 140 } else { 1000 }
+        while (!$job.WaitForExit($delay)) {
             $size.Refresh()
-            if (!$size.Exists) { continue }
-            $mb = $size.Length / 1MB
+            $bytes = if ($size.Exists) { $size.Length } else { 0 }
             $icon = if ($ui.Motion) { $ui.Tick++; '|/-\'[$ui.Tick % 4] } else { '>' }
-            $status = '  {0}  {1,-15} {2,7:N1} MiB   {3,4:N0}s' -f $icon,$size.Name,$mb,$timer.Elapsed.TotalSeconds
-            Write-Host ("`r" + $status) -ForegroundColor $ui.Colors[3] -NoNewline
+            $status = if ($Uri -eq $packageUrl) { Format-PackageProgress $bytes }
+                else { '{0,7:N1} MiB   {1,4:N0}s' -f ($bytes / 1MB),$timer.Elapsed.TotalSeconds }
+            Write-Host ("`r  $icon  " + $status.PadRight(50)) -ForegroundColor $ui.Colors[3] -BackgroundColor $ui.Colors[0] -NoNewline
         }
         if ($job.ExitCode -ne 0) { throw "Download failed for $Uri (curl $($job.ExitCode))." }
         $size.Refresh()
-        Write-Host ("`r  +  {0,-15} {1,7:N1} MiB   saved     " -f $size.Name,($size.Length/1MB)) -ForegroundColor $ui.Colors[4]
+        $saved = if ($Uri -eq $packageUrl) { Format-PackageProgress $size.Length }
+            else { '{0,7:N1} MiB   saved' -f ($size.Length / 1MB) }
+        Write-Host ("`r  +  " + $saved.PadRight(50)) -ForegroundColor $ui.Colors[4] -BackgroundColor $ui.Colors[0]
     } finally {
         if (!$job.HasExited) { $job.Kill(); $job.WaitForExit() }
         $job.Dispose()

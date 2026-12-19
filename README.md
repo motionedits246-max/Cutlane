@@ -14,9 +14,20 @@ Open PowerShell and paste this one line. It runs [setup.ps1](setup.ps1) from thi
 curl.exe -fsSL https://raw.githubusercontent.com/motionedits246-max/Cutlane/feature/agent-cli/setup.ps1 | Out-String | Invoke-Expression
 ```
 
-1. Check the number of detected clients. Choose one, all detected, or check individual boxes. The console offers the same choices if a window cannot open. Setup looks for CLI executables and shims on PATH and in common per-user locations. A skill folder can be chosen even if its client was missed.
-2. Review the proposed folders and downloads before accepting. Setup uses the [agent-enabled package](https://github.com/motionedits246-max/Cutlane/releases/tag/agent-windows-423e5a27) with the editor, renderer, FFmpeg, FFprobe and standalone CLI. It reuses Node.js 24+ or offers a private Node.js 24 runtime. If needed, it offers Microsoft's WebView2 Runtime for the live editor. No build toolchain or system PATH changes are required.
+1. In the terminal, use **Up/Down** to move and **Space** to select agents. Setup preselects the CLIs found on PATH and in common per-user locations. You can also select a skill folder for a client it missed.
+2. Press **Enter** to review the folders and downloads. Press **Y** to install. Setup uses the [agent-enabled package](https://github.com/motionedits246-max/Cutlane/releases/tag/agent-windows-423e5a27) with the editor, renderer, FFmpeg, FFprobe and standalone CLI. It reuses Node.js 24+ or offers a private Node.js 24 runtime. If needed, it offers Microsoft's WebView2 Runtime for the live editor. No build toolchain or system PATH changes are required.
 3. Restart your selected agent. Try “Use Cutlane to trim the first two seconds of my video, save a new project and export an MP4. Keep the original.” Include a local input path.
+
+| Key | Terminal controls |
+| --- | --- |
+| **A** / **C** | Select all detected agents or clear the selection |
+| **T** | Cycle through Ocean, Orchid, Amber and Paper |
+| **M** | Toggle the moving playhead and download spinner |
+| **Up/Down** or **Page Up/Down** | Scroll a long review |
+| **Esc** | Return from review or quit from the agent list |
+| **N** / **Q** | Decline changes on review or quit setup |
+
+The terminal panel needs at least 62 columns and 20 rows. Smaller or redirected sessions use numbered prompts. Set a starting theme and disable motion with `.\setup.ps1 -Theme Paper -NoAnimation`. Use `-Console` for the numbered prompts in any terminal.
 
 | Client | CLI command | Default skill directory |
 | --- | --- | --- |

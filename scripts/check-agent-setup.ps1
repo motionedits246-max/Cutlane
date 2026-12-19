@@ -40,6 +40,15 @@ try {
     $source = $source.Replace('![Console]::KeyAvailable', '($ui.Tick -lt 2)').Replace('[Console]::ReadKey($true).Key.ToString()', 'Get-TestKey')
     $script:frames = @()
     function Get-TestKey {
+        if (!$script:frames.Count) {
+            if ((Format-PackageProgress 0) -notmatch ' 0%' -or
+                (Format-PackageProgress ($packageBytes / 2)) -notmatch ' 50%' -or
+                (Format-PackageProgress $packageBytes) -notmatch ' 100%') { throw 'Incorrect progress meter.' }
+            $long = @{ Title='Test'; Path='test.exe'; Dir=('C:\' + ('Projects\' * 14) + 'skills\cutlane') }
+            $lines = @(Get-ReviewLines @($long))
+            if ($lines[0] -ne 'DOWNLOADS' -or !($lines -join '').Contains($long.Dir) -or
+                ($lines | Where-Object { $_.Length -gt $ui.Width - 4 })) { throw 'Review clipped a long folder.' }
+        }
         $checked = @($clients | Where-Object { $_.Checked } | ForEach-Object { $_.Id }) -join ','
         $script:frames += "$($ui.Page) $($ui.Theme) $($ui.Motion) $($ui.Tick) $checked $($ui.Note)"
         return $script:keys.Dequeue()
@@ -50,7 +59,7 @@ try {
     foreach ($key in 'C','Enter','DownArrow','Spacebar','T','M','Enter','PageDown','Escape','A','Enter','N') {
         $script:keys.Enqueue($key)
     }
-    & ([scriptblock]::Create($source))
+    $source | Out-String | Invoke-Expression
     $after = @([Console]::CursorVisible,[Console]::ForegroundColor,[Console]::BackgroundColor) -join ','
     if ($script:keys.Count -or $before -ne $after) { throw 'Console state or key mismatch.' }
     if (Test-Path "$env:LOCALAPPDATA\Programs\Cutlane-Agent") { throw 'Cancel wrote files.' }
@@ -60,8 +69,8 @@ try {
         $script:frames[-1] -notmatch 'Review Orchid False 2 claude,codex,opencode') {
         throw "Unexpected panel history $script:frames"
     }
-    foreach ($key in 'T','T','T','UpArrow','DownArrow','Enter','Y') { $script:keys.Enqueue($key) }
-    & ([scriptblock]::Create($source)) -NoAnimation
+    foreach ($key in 'T','UpArrow','DownArrow','Enter','Y') { $script:keys.Enqueue($key) }
+    & ([scriptblock]::Create($source)) -Theme Amber -NoAnimation
     if ($script:keys.Count -or $script:frames[-1] -notmatch 'Review Paper False 0 claude,codex,opencode') {
         throw "Unexpected second run $script:frames"
     }
@@ -96,7 +105,7 @@ $process = Start-Process -FilePath $exe -ArgumentList ('-NoProfile -File "{0}"' 
 if (!$process.WaitForExit(150000)) { $process.Kill(); throw 'Terminal test timed out.' }
 $result = [IO.File]::ReadAllText("$root\result.txt")
 if ($result -ne 'ok') { throw $result }
-Assert-Setup $true 'terminal renderer, arrows, validation, themes, motion, back, cancel, cleanup and install'
+Assert-Setup $true 'terminal renderer, arrows, validation, themes, motion, wrapped paths, byte progress, cancel, cleanup and install'
 $after = & $setup -CheckOnly
 Assert-Setup (!$after.Missing.Count) 'all dependencies present'
 if ($PSVersionTable.PSVersion.Major -eq 5) {
