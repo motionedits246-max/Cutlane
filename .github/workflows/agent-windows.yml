@@ -2,7 +2,7 @@ name: Build Cutlane agent editor
 on:
   push:
     branches: ['feature/agent-cli']
-    paths-ignore: ['**/*.md', '.agents/**']
+    paths-ignore: ['**/*.md', '.agents/**', 'setup.ps1', 'scripts/check-agent-setup.ps1', '.github/workflows/agent-*.yml']
   workflow_dispatch:
 
 permissions:

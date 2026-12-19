@@ -1,0 +1,46 @@
+name: Publish verified Cutlane agent package
+on:
+  push:
+    branches: ['feature/agent-cli']
+    paths: ['.github/workflows/agent-package.yml']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'motionedits246-max/Cutlane' && github.ref == 'refs/heads/feature/agent-cli'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: motionedits246-max/Cutlane
+      TAG: agent-windows-423e5a27
+      BUILD: 423e5a2770f8891d0920f4ee441c4d9b670de27b
+      FILE: Cutlane-Agent-Windows-x64.zip
+      DIGEST: 47f723a033f7eba037b725685fce2adb2533168d54cb60eb664d9af3f555b649
+    steps:
+      # Promote exactly the tested ZIP without checking out or executing repository code.
+      - name: Verify the original build and publish a separate prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release download "$TAG" --pattern "$FILE"
+            echo "$DIGEST  $FILE" | sha256sum --check -
+            exit 0
+          fi
+          test "$(gh api "repos/$GH_REPO/actions/runs/50501085124" --jq '.head_sha + ":" + .conclusion')" = "$BUILD:success"
+          gh api "repos/$GH_REPO/actions/artifacts/17314524023/zip" > "$FILE"
+          echo "$DIGEST  $FILE" | sha256sum --check -
+          unzip -tq "$FILE"
+          gh release create "$TAG" "$FILE" --target "$BUILD" --prerelease --latest=false \
+            --title "Cutlane Agent for Windows x64 (423e5a27)" \
+            --notes "Portable agent-enabled editor, renderer, FFmpeg, FFprobe, CLI and skill from [Windows build 50501085124](https://github.com/$GH_REPO/actions/runs/50501085124). Requires Node 24 and WebView2. ZIP SHA-256 $DIGEST"
+      - name: Check the anonymous download
+        run: |
+          curl --retry 5 --retry-all-errors -fsSL "https://github.com/$GH_REPO/releases/download/$TAG/$FILE" -o "$FILE"
+          echo "$DIGEST  $FILE" | sha256sum --check -
