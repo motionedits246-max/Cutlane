@@ -12,10 +12,6 @@ jobs:
   install:
     runs-on: windows-2025
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -24,9 +20,21 @@ jobs:
         with:
           node-version: '24'
       - name: Test the public bootstrap, agent selection, installation and repeat runs
-        shell: ${{ matrix.shell }}
+        shell: powershell
+        run: ./scripts/check-agent-setup.ps1
+  modern:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test the public bootstrap, agent selection, installation and repeat runs
+        shell: pwsh
         run: ./scripts/check-agent-setup.ps1
       - name: Exercise installed CLI, renderer and editor
-        if: matrix.shell == 'pwsh'
         shell: pwsh
         run: node scripts/check-agent-windows.mjs "$env:RUNNER_TEMP\Cutlane setup test\Local\Programs\Cutlane-Agent\423e5a27"
