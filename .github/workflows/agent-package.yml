@@ -37,9 +37,9 @@ jobs:
           gh api "repos/$GH_REPO/actions/artifacts/17314524023/zip" > "$FILE"
           echo "$DIGEST  $FILE" | sha256sum --check -
           unzip -tq "$FILE"
-          gh release create "$TAG" "$FILE" --target "$BUILD" --prerelease --latest=false \
+          gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Cutlane Agent for Windows x64 (423e5a27)" \
-            --notes "Portable agent-enabled editor, renderer, FFmpeg, FFprobe, CLI and skill from [Windows build 50501085124](https://github.com/$GH_REPO/actions/runs/50501085124). Requires Node 24 and WebView2. ZIP SHA-256 $DIGEST"
+            --notes "Portable agent-enabled editor, renderer, FFmpeg, FFprobe, CLI and skill from [Windows build 50501085124](https://github.com/$GH_REPO/actions/runs/50501085124). Requires Node 24 and WebView2. Build commit $BUILD. ZIP SHA-256 $DIGEST"
       - name: Check the anonymous download
         run: |
           curl --retry 5 --retry-all-errors -fsSL "https://github.com/$GH_REPO/releases/download/$TAG/$FILE" -o "$FILE"
