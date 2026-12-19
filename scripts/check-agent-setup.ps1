@@ -28,37 +28,55 @@ $check = & $setup -CheckOnly
 Assert-Setup ($check.Detected.Count -eq 3 -and $check.Detected -contains 'codex') 'detect three clients without executing or double-counting shims'
 Assert-Setup ('Node.js 24+' -notin $check.Missing -and 'FFmpeg' -in $check.Missing) 'detect existing Node and missing package'
 Assert-Setup (!(Test-Path $env:LOCALAPPDATA)) 'read-only preflight'
-# Run the actual WinForms controls, with scripted input instead of a human.
-$windowTest = @'
-$form.Add_Shown({
-    $script:initialCount = $checks.CheckedIndices.Count
-    $picker.SelectedIndex = 2
-    $script:singleSelection = @($checks.CheckedItems) -join ','
-    $cancel.PerformClick()
-})
-if ($form.ShowDialog()
-'@
-$windowSource = $source.Replace('elseif (!$Console -and [Environment]::UserInteractive)', 'elseif (!$Console)').Replace('if ($form.ShowDialog()', $windowTest)
-function Read-Host { throw 'Unexpected console fallback.' }
-& ([scriptblock]::Create($windowSource))
-Assert-Setup ($script:initialCount -eq 3 -and $script:singleSelection -eq 'Codex') 'graphical dropdown and cancel'
-# Exercise the exact curl pipeline, canceling either UI before installation.
-$script:canceled = $false
-function Read-Host { $script:canceled = $true; return 'q' }
-$timer = New-Object Windows.Forms.Timer
-$timer.Interval = 200
-$timer.Add_Tick({
-    foreach ($dialog in @([Windows.Forms.Application]::OpenForms)) {
-        if ($dialog.Text -eq 'Cutlane Agent setup') {
-            $script:canceled = $true
-            $dialog.CancelButton.PerformClick()
-        }
+Assert-Setup ($source -notmatch 'Windows\.Forms|MessageBox|ShowDialog') 'setup contains no window controls'
+# The Actions runner redirects standard I/O. Launch a fresh console for the real
+# terminal renderer and replace only keyboard input with a deterministic sequence.
+$testFile = "$root\exercise.ps1"
+$testConsole = @'
+$ErrorActionPreference = 'Stop'
+try {
+    $logFile = Join-Path $PSScriptRoot 'result.txt'
+    $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'bootstrap.ps1'))
+    $source = $source.Replace('![Console]::KeyAvailable', '($ui.Tick -lt 2)').Replace('[Console]::ReadKey($true).Key.ToString()', 'Get-TestKey')
+    $script:frames = @()
+    function Get-TestKey {
+        $checked = @($clients | Where-Object { $_.Checked } | ForEach-Object { $_.Id }) -join ','
+        $script:frames += "$($ui.Page) $($ui.Theme) $($ui.Motion) $($ui.Tick) $checked $($ui.Note)"
+        return $script:keys.Dequeue()
     }
-})
-$timer.Start()
-try { curl.exe -fsSL $uri | Out-String | Invoke-Expression }
-finally { $timer.Stop(); $timer.Dispose() }
-Assert-Setup ($script:canceled -and !(Test-Path $env:LOCALAPPDATA)) 'one-line interactive bootstrap'
+    function Read-Host { throw 'The interactive console unexpectedly fell back to numbered prompts.' }
+    $before = @([Console]::CursorVisible,[Console]::ForegroundColor,[Console]::BackgroundColor) -join ','
+    $script:keys = New-Object System.Collections.Queue
+    foreach ($key in 'C','Enter','DownArrow','Spacebar','T','M','Enter','PageDown','Escape','A','Enter','N') {
+        $script:keys.Enqueue($key)
+    }
+    & ([scriptblock]::Create($source))
+    $after = @([Console]::CursorVisible,[Console]::ForegroundColor,[Console]::BackgroundColor) -join ','
+    if ($script:keys.Count -or $before -ne $after) { throw 'Console state or key mismatch.' }
+    if (Test-Path "$env:LOCALAPPDATA\Programs\Cutlane-Agent") { throw 'Cancel wrote files.' }
+    if ($script:frames[0] -notmatch 'Agents Ocean True 2 claude,codex,opencode' -or
+        $script:frames[2] -notmatch 'Select at least one' -or
+        $script:frames[7] -notmatch 'Review Orchid False 2 codex ' -or
+        $script:frames[-1] -notmatch 'Review Orchid False 2 claude,codex,opencode') {
+        throw "Unexpected panel history $script:frames"
+    }
+    foreach ($key in 'T','T','T','UpArrow','DownArrow','Enter','Y') { $script:keys.Enqueue($key) }
+    & ([scriptblock]::Create($source)) -NoAnimation
+    if ($script:keys.Count -or $script:frames[-1] -notmatch 'Review Paper False 0 claude,codex,opencode') {
+        throw "Unexpected second run $script:frames"
+    }
+    [IO.File]::WriteAllText($logFile, 'ok')
+} catch {
+    [IO.File]::WriteAllText($logFile, "$_`n$($_.ScriptStackTrace)`n$script:frames")
+    exit 1
+}
+'@
+[IO.File]::WriteAllText($testFile, $testConsole)
+[IO.File]::WriteAllText("$root\bootstrap.ps1", $source)
+function Read-Host { $script:canceled = $true; return 'q' }
+$script:canceled = $false
+curl.exe -fsSL $uri | Out-String | Invoke-Expression
+Assert-Setup ($script:canceled -and !(Test-Path $env:LOCALAPPDATA)) 'one-line bootstrap with redirected input'
 $answers = New-Object System.Collections.Queue
 function Read-Host { return $answers.Dequeue() }
 $answers.Enqueue('1,2')
@@ -73,9 +91,12 @@ if ($PSVersionTable.PSVersion.Major -eq 5) {
     $missingNode = & $setup -CheckOnly
     Assert-Setup ('Node.js 24+' -in $missingNode.Missing) 'missing Node'
 }
-$answers.Enqueue('a')
-$answers.Enqueue('yes')
-& $setup -Console
+$exe = (Get-Process -Id $PID).Path
+$process = Start-Process -FilePath $exe -ArgumentList ('-NoProfile -File "{0}"' -f $testFile) -WindowStyle Hidden -PassThru
+if (!$process.WaitForExit(150000)) { $process.Kill(); throw 'Terminal test timed out.' }
+$result = [IO.File]::ReadAllText("$root\result.txt")
+if ($result -ne 'ok') { throw $result }
+Assert-Setup $true 'terminal renderer, arrows, validation, themes, motion, back, cancel, cleanup and install'
 $after = & $setup -CheckOnly
 Assert-Setup (!$after.Missing.Count) 'all dependencies present'
 if ($PSVersionTable.PSVersion.Major -eq 5) {
