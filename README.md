@@ -2,6 +2,50 @@
 
 Cutlane is a local Windows video editor for smaller PCs. The workspace includes a media library, layered preview, Inspector and multitrack timeline.
 
+## Control Cutlane from an agent
+
+This branch includes the Windows editor, a Node 24 CLI and an MCP server. Start with the [agent skill](.agents/skills/cutlane/SKILL.md). Use a local file for unattended cuts or launch a live Windows session for access to the editor's active command palette, presets, inspector, native processing and composited exports.
+
+### Try a cut without the GUI
+
+Use Node 24, FFmpeg and FFprobe. In a checkout, run the commands below from the repository root. No npm install is needed for file edits.
+
+```powershell
+$cli = ".\scripts\cutlane-ai-cli.mjs"
+node $cli --list-tools
+@{mediaPath="input.mp4"} | ConvertTo-Json | node $cli --project source.cutlane --exec project.create --args-file -
+node $cli --project source.cutlane --inspect
+@{start=2;end=4;ripple=$true} | ConvertTo-Json | node $cli --project source.cutlane --exec timeline.cut_range --args-file - --dry-run
+@{start=2;end=4;ripple=$true} | ConvertTo-Json | node $cli --project source.cutlane --exec timeline.cut_range --args-file - --output edit.cutlane
+@{engine="cuts";outPath="edit.mp4"} | ConvertTo-Json | node $cli --project edit.cutlane --exec export.render --args-file -
+```
+
+Use a source longer than four seconds. The example removes seconds 2–4 and saves a sibling project so the original and relative media paths stay intact. Use `--plan edits.json` for ordered edits with one undo step. Commands return JSON. On failure read stderr and the nonzero exit status. The default file edit saves in place. Existing exports and copies are protected.
+
+The `cuts` engine supports one contiguous track of plain video with embedded audio, volume and speed adjustments. The default `native` engine uses [cutlane-render](docs/project-format.md#headless-rendering). Use the Windows editor for titles and effects that need the browser renderer.
+
+### Run the Windows editor under agent control
+
+Download `Cutlane-Agent-Windows-x64` from a successful [agent build](https://github.com/motionedits246-max/Cutlane/actions/workflows/agent-windows.yml?query=branch%3Afeature%2Fagent-cli). Extract the entire package and keep `media-tools` alongside the executables. The portable bridge is `cutlane-ai-cli.mjs` at the package root. Place a working copy of your project next to it or use an absolute project path.
+
+```powershell
+$cli = ".\cutlane-ai-cli.mjs"
+$session = Join-Path $env:TEMP ("cutlane-" + [guid]::NewGuid())
+node $cli --launch-desktop .\cutlane.exe --session $session --project .\edit.cutlane
+node $cli --session $session --inspect
+@{query="color"} | ConvertTo-Json | node $cli --session $session --exec desktop.list_actions --args-file -
+```
+
+Wait for the correct project to open. Use `--session $session` for edits, `desktop.save` for a revision-checked save, and `desktop.export` to submit an export job. Inspect jobs until the requested job finishes. See the skill for background removal, color grading, automation curves, mastering, controls, and export settings.
+
+For MCP, configure the command `node` with arguments `["C:/Cutlane/cutlane-ai-cli.mjs", "--stdio", "--session", "C:/path/to/session"]` using the exact directory returned at launch. Give this directory only to trusted local clients. Any process with write access can submit editor actions. Closing that editor stops the session. Normal launches leave the session bridge off. The restricted per-project MCP profiles from AI Studio remain separate.
+
+### Check the agent tools
+
+- `npm run test:agent` exercises CLI and MCP calls, shared editor operations, undo, permissions, local session transport and the standalone package.
+- `npm run test:agent-media` uses generated footage and verifies frames, sound, duration and source preservation.
+- `node scripts/check-agent-windows.mjs agent-windows` exercises a staged Windows build with WebView2. See the [packaging workflow](.github/workflows/agent-windows.yml) for build steps.
+
 ## Windows builds
 
 Open the latest successful [Build Windows editor run](https://github.com/motionedits246-max/Cutlane/actions/workflows/build-windows.yml). Download **Cutlane-Windows-x64-Setup** to install, or **Cutlane-Windows-x64-EXE** for the portable package. Extract all files and keep the `media-tools` folder beside the portable executable.
