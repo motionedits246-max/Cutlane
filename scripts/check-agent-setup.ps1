@@ -16,8 +16,11 @@ function Assert-Setup($Condition, $Label) {
 
 $uri = "https://raw.githubusercontent.com/motionedits246-max/Cutlane/$env:GITHUB_SHA/setup.ps1"
 $source = curl.exe -fsSL --retry 4 --retry-all-errors $uri | Out-String
-Assert-Setup ($LASTEXITCODE -eq 0 -and $source.Trim() -ceq (Get-Content -Raw setup.ps1).Trim().Replace("`r`n","`n").Replace("`n",[Environment]::NewLine)) 'public setup script matches checkout'
+$local = (Get-Content -Raw setup.ps1).Trim().Replace("`r`n","`n")
+Assert-Setup ($LASTEXITCODE -eq 0 -and $source.Trim().Replace("`r`n","`n") -ceq $local) 'public setup script matches checkout'
 $setup = [scriptblock]::Create($source)
+$empty = & $setup -CheckOnly
+Assert-Setup ($empty.Detected.Count -eq 0) 'no agents detected before test clients are added'
 foreach ($name in 'claude.cmd','codex.cmd','codex.ps1','opencode.cmd') {
     [IO.File]::WriteAllText("$root\$name",'throw "Agent shim must never be executed"')
 }
@@ -39,6 +42,23 @@ $windowSource = $source.Replace('elseif (!$Console -and [Environment]::UserInter
 function Read-Host { throw 'Unexpected console fallback.' }
 & ([scriptblock]::Create($windowSource))
 Assert-Setup ($script:initialCount -eq 3 -and $script:singleSelection -eq 'Codex') 'graphical dropdown and cancel'
+# Exercise the exact curl pipeline, canceling either UI before installation.
+$script:canceled = $false
+function Read-Host { $script:canceled = $true; return 'q' }
+$timer = New-Object Windows.Forms.Timer
+$timer.Interval = 200
+$timer.Add_Tick({
+    foreach ($dialog in @([Windows.Forms.Application]::OpenForms)) {
+        if ($dialog.Text -eq 'Cutlane Agent setup') {
+            $script:canceled = $true
+            $dialog.CancelButton.PerformClick()
+        }
+    }
+})
+$timer.Start()
+try { curl.exe -fsSL $uri | Out-String | Invoke-Expression }
+finally { $timer.Stop(); $timer.Dispose() }
+Assert-Setup ($script:canceled -and !(Test-Path $env:LOCALAPPDATA)) 'one-line interactive bootstrap'
 $answers = New-Object System.Collections.Queue
 function Read-Host { return $answers.Dequeue() }
 $answers.Enqueue('1,2')
@@ -80,6 +100,16 @@ Assert-Setup ($tools.tools.Count -ge 63 -and (Test-Path $editor) -and (Test-Path
 $backups = @(Get-ChildItem -Path "$claude.*.bak")
 Assert-Setup ($backups.Count -eq 1 -and [IO.File]::ReadAllText($backups[0].FullName) -eq 'custom content') 'back up changed skill'
 Assert-Setup (!(Get-ChildItem -Path "$codex.*.bak")) 'unchanged skill stays untouched'
+$answers.Enqueue('yes')
+$answers.Enqueue('no')
+& $setup -Agents copilot
+Assert-Setup ($answers.Count -eq 0 -and (Test-Path "$env:USERPROFILE\.copilot\skills\cutlane\SKILL.md")) 'install only the skill after declining optional client'
+if ($PSVersionTable.PSVersion.Major -gt 5) {
+    # Download the real Microsoft bootstrapper, stopping before the system installer runs.
+    $webTest = $source.Replace('$web = Get-WebViewVersion', '$web = $null').Replace('    $setup = Start-Process -FilePath $bootstrapper', '    return "Microsoft signature verified" #')
+    $result = & ([scriptblock]::Create($webTest)) -Agents detected -Yes
+    Assert-Setup ($result -eq 'Microsoft signature verified') 'missing WebView2 download and signature check'
+}
 Remove-Item -LiteralPath $probe
 $damaged = & $setup -CheckOnly
 Assert-Setup ('FFprobe' -in $damaged.Missing) 'missing packaged tool detected'

@@ -89,6 +89,35 @@ function Confirm-Setup($Question) {
     return (Read-Host "$Question [y/N]") -match '^(y|yes)$'
 }
 
+function Offer-AgentClient($Target) {
+    # Client software is a separate, explicit choice even after the user selects a folder.
+    if ($Target.Path -or $Yes) { return }
+    $name = $Target.Title
+    $winget = Find-Program 'winget' @('exe')
+    $npm = Find-Program 'npm' @('cmd')
+    if ($Target.Package -and $winget) {
+        $command = $winget
+        $options = @('install','--source','winget','--exact','--id',$Target.Package,'--no-upgrade')
+    } elseif ($Target.Id -eq 'gemini' -and $npm -and $nodePath -ne $privateNode) {
+        $command = $npm
+        $options = @('install','-g','@google/gemini-cli')
+    } else {
+        Write-Host "$name was not detected. See $($Target.Help)"
+        if (Confirm-Setup "Open the official $name setup instructions in your browser? Your Cutlane skill is already installed.") {
+            Start-Process $Target.Help
+        }
+        return
+    }
+    $request = "$name was not detected. Download and install this client as well?"
+    if (!(Confirm-Setup "$request`r`n`r`n$command $options`r`n`r`nChoose No to keep just the installed Cutlane skill.")) { return }
+    Write-Host "Installing $name. Follow any prompts in this terminal."
+    & $command @options
+    if ($LASTEXITCODE -ne 0) { Write-Warning "$name setup returned $LASTEXITCODE. See $($Target.Help)" }
+    elseif (!(Find-Program $Target.Id @('exe','cmd','bat','ps1'))) {
+        Write-Host "Open a new terminal and check $($Target.Id) --version."
+    } else { Write-Host "$name is available." -ForegroundColor Green }
+}
+
 function Select-ConsoleAgents {
     Write-Host 'Choose one or more numbers separated by commas, A for all detected, or Q to cancel.'
     for ($i = 0; $i -lt $clients.Count; $i++) {
@@ -236,11 +265,16 @@ $searchDirs = @(
 $claudeHome = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { "$env:USERPROFILE\.claude" }
 $configHome = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { "$env:USERPROFILE\.config" }
 $clients = @(
-    @{ Id='claude'; Title='Claude Code'; Dir="$claudeHome\skills\cutlane" }
-    @{ Id='codex'; Title='Codex'; Dir="$env:USERPROFILE\.agents\skills\cutlane" }
-    @{ Id='opencode'; Title='OpenCode'; Dir="$configHome\opencode\skills\cutlane" }
-    @{ Id='copilot'; Title='GitHub Copilot CLI'; Dir="$env:USERPROFILE\.copilot\skills\cutlane" }
-    @{ Id='gemini'; Title='Gemini CLI'; Dir="$env:USERPROFILE\.gemini\skills\cutlane" }
+    @{ Id='claude'; Title='Claude Code'; Dir="$claudeHome\skills\cutlane"
+       Package='Anthropic.ClaudeCode'; Help='https://code.claude.com/docs/en/setup' }
+    @{ Id='codex'; Title='Codex'; Dir="$env:USERPROFILE\.agents\skills\cutlane"
+       Package='OpenAI.Codex'; Help='https://developers.openai.com/codex/cli/' }
+    @{ Id='opencode'; Title='OpenCode'; Dir="$configHome\opencode\skills\cutlane"
+       Package='Anomaly.OpenCode'; Help='https://opencode.ai/docs/' }
+    @{ Id='copilot'; Title='GitHub Copilot CLI'; Dir="$env:USERPROFILE\.copilot\skills\cutlane"
+       Package='GitHub.Copilot'; Help='https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli' }
+    @{ Id='gemini'; Title='Gemini CLI'; Dir="$env:USERPROFILE\.gemini\skills\cutlane"
+       Help='https://geminicli.com/docs/get-started/installation/' }
 )
 foreach ($client in $clients) {
     $client.Path = Find-Program $client.Id @('exe','cmd','bat','ps1')
@@ -357,6 +391,7 @@ try {
     }
     Write-Host "WebView2 $web is available."
     Install-AgentSkills
+    foreach ($target in $selected) { Offer-AgentClient $target }
     Write-Host 'Ready. Restart the selected agent and ask it to use Cutlane to edit a local video.' -ForegroundColor Green
     Write-Host ('& "{0}" "{1}\cutlane-ai-cli.mjs" --list-tools' -f $nodePath,$app)
 } finally {
