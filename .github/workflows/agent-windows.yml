@@ -41,3 +41,5 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+      - name: Exercise native and live editing on Windows
+        run: node scripts/check-agent-windows.mjs agent-windows

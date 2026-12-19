@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cutlane Video Editor"
+  short_description: "Cut video and edit Cutlane projects from the CLI"
+  default_prompt: "Use $cutlane to remove a section of my video, save an editable project and verify the exported MP4."
