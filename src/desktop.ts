@@ -137,6 +137,8 @@ export const startExport = (
   extras?: DeliveryExtras,
   reservation?: string,
 ) => invoke<ExportStart | null>("start_export", { project, quality, range, format, bitrate, extras, reservation });
+export const reserveAgentExport = (path: string, format: ExportFormat) =>
+  invoke<{ id: string; name: string }>("reserve_agent_export", { path, format });
 export const reserveExportDestination = (name: string, format: ExportFormat) =>
   invoke<{ id: string; name: string } | null>("reserve_export_destination", { name, format });
 export const reserveExportList = (names: string[], format: ExportFormat) =>

@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "agent": "node scripts/cutlane-ai-cli.mjs",
+    "test:agent": "node scripts/check-ai-cli.mjs && node scripts/check-agent-edits.mjs && node scripts/check-agent-studio.mjs",
+    "test:agent-media": "node scripts/check-agent-media.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "0.10.21",

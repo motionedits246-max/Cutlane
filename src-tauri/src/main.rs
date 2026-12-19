@@ -3,6 +3,8 @@
 #[cfg(target_os = "windows")]
 mod editor;
 #[cfg(target_os = "windows")]
+mod agent_session;
+#[cfg(target_os = "windows")]
 mod project_file;
 #[cfg(target_os = "windows")]
 mod review_share;
@@ -190,6 +192,10 @@ mod windows {
                 layout_view,
                 view_status,
                 toggle_view,
+                crate::agent_session::agent_session,
+                crate::agent_session::agent_receive,
+                crate::agent_session::agent_reply,
+                crate::editor::reserve_agent_export,
                 crate::editor::import_media,
                 crate::editor::import_media_with_progress,
                 crate::editor::import_media_folder,

@@ -1,0 +1,43 @@
+name: Build Cutlane agent editor
+on:
+  push:
+    branches: ['feature/agent-cli']
+    paths-ignore: ['**/*.md', '.agents/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:agent
+      - run: npm run build
+      - run: ./scripts/Prepare-MediaTools.ps1
+      - run: npm run test:agent-media
+      - run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - run: cargo build --locked --release --manifest-path cli/Cargo.toml
+      - name: Stage the editor, native renderer and standalone Node bridge
+        run: |
+          New-Item -ItemType Directory -Path agent-windows
+          Copy-Item src-tauri/target/release/cutlane.exe,cli/target/release/cutlane-render.exe agent-windows/
+          Copy-Item media-tools agent-windows/ -Recurse
+          Copy-Item .agents agent-windows/ -Recurse
+          node scripts/build-agent-bridge.mjs agent-windows/cutlane-ai-cli.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cutlane-Agent-Windows-x64
+          path: agent-windows/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

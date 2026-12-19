@@ -1985,7 +1985,7 @@ pub async fn collect_project(project: Project, history: Option<SavedHistory>) ->
 
 #[tauri::command]
 pub async fn save_ai_bridge_script() -> Result<Option<PathBuf>> {
-    const BRIDGE: &[u8] = include_bytes!("../../scripts/cutlane-ai-cli.mjs");
+    const BRIDGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cutlane-ai-cli.mjs"));
     worker(move || {
         let Some(output) = FileDialog::new()
             .add_filter("Node.js module", &["mjs"])
@@ -2423,6 +2423,21 @@ pub async fn inspect_qc_proof(app: AppHandle, id: String) -> Result<crate::media
 #[tauri::command]
 pub async fn reserve_export_destination(app: AppHandle, name: String, format: ExportFormat) -> Result<Option<ExportReservation>> {
     let Some(path) = worker(move || Ok(choose_export_file(&safe_name(&name), format))).await? else { return Ok(None); };
+    reserve_output(&app, path, format).map(Some)
+}
+
+#[tauri::command]
+pub fn reserve_agent_export(app: AppHandle, path: PathBuf, format: ExportFormat) -> Result<ExportReservation> {
+    if !crate::agent_session::enabled() { return Err("Agent mode is off.".into()); }
+    if !path.is_absolute() || !path.parent().is_some_and(Path::is_dir)
+        || (!format.sequence() && !path.extension().and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case(format.extension()))) {
+        return Err("Use a new absolute output path matching the selected format.".into());
+    }
+    reserve_output(&app, path, format)
+}
+
+fn reserve_output(app: &AppHandle, path: PathBuf, format: ExportFormat) -> Result<ExportReservation> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let id = uuid::Uuid::new_v4().to_string();
     if path.exists() { return Err("Choose a new file or folder for the queued export.".into()); }
@@ -2432,7 +2447,7 @@ pub async fn reserve_export_destination(app: AppHandle, name: String, format: Ex
         return Err("Another queued export already uses this destination.".into());
     }
     reservations.insert(id.clone(), (path, format));
-    Ok(Some(ExportReservation { id, name }))
+    Ok(ExportReservation { id, name })
 }
 
 #[tauri::command]
