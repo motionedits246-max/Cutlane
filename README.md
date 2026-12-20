@@ -1,6 +1,124 @@
 # Cutlane
 
-Cutlane is a local Windows video editor for smaller PCs. The workspace includes a media library, layered preview, Inspector and multitrack timeline.
+Cutlane is a local video editor for Windows. Edit on a multitrack timeline, automate cuts from the command line, or let an agent control the editor. The desktop workspace includes a media library, layered preview and Inspector.
+
+| To get started | Choose |
+| --- | --- |
+| Edit by hand | [Download the latest stable Windows installer](https://github.com/motionedits246-max/Cutlane/releases/latest) and open a project in [Home](#home-and-workspaces). |
+| Edit with an AI agent | [Run the PowerShell installer](#install-on-windows-x64) to get the agent-enabled editor, CLI, renderer, media tools and skill. |
+| Automate an edit from source | [Try a cut without the GUI](#try-a-cut-without-the-gui) or [connect to a live editor session](#run-the-windows-editor-under-agent-control). |
+
+[AI Studio](#ai-studio) · [Timeline tools](#project-source-and-timeline-tools) · [Background removal](#background-removal-and-presets) · [Build from source](#build-from-source)
+
+## Control Cutlane from an agent
+
+The [Cutlane skill](.agents/skills/cutlane/SKILL.md) teaches an agent to inspect a project, preview edits, save a working copy and verify the export. The CLI and MCP server expose 63 tools. File mode handles unattended edits. A live Windows session adds the editor's command palette, Inspector, installed presets and composited exports.
+
+### Install on Windows x64
+
+Open **PowerShell** and run the following command. It downloads and runs [setup.ps1](setup.ps1) from `main`. The installer stays in the terminal and asks for approval before downloading the editor or missing dependencies.
+
+```powershell
+curl.exe -fsSL https://raw.githubusercontent.com/motionedits246-max/Cutlane/main/setup.ps1 | Out-String | Invoke-Expression
+```
+
+1. Use **Up/Down** to move and **Space** to toggle agents. Setup preselects the CLIs it detects on PATH and in common per-user locations.
+2. Press **Enter** to review the folders and downloads. Press **Y** to install the [agent prerelease](https://github.com/motionedits246-max/Cutlane/releases/tag/agent-windows-423e5a27). It includes FFmpeg and FFprobe. Setup reuses Node.js 24+ or offers a private Node.js 24 runtime. It also checks for Microsoft WebView2, which the live editor needs.
+3. Restart your agent. Try the request below with the path to a local video longer than four seconds.
+
+> Use Cutlane to cut seconds 2–4 from `C:\Videos\input.mp4` and close the gap. Keep the source intact. Save a new project, export an MP4 and verify that the result is two seconds shorter.
+
+### Terminal controls
+
+| Key | Terminal controls |
+| --- | --- |
+| **A** / **C** | Select all detected agents or clear the selection |
+| **T** | Cycle through Ocean, Orchid, Amber and Paper |
+| **M** | Toggle the moving playhead and download spinner |
+| **Up/Down** or **Page Up/Down** | Scroll a long review |
+| **Esc** | Return from review or quit from the agent list |
+| **N** / **Q** | Decline changes on review or quit setup |
+
+The terminal panel needs at least 62 columns and 20 rows. Smaller or redirected sessions use numbered prompts. Set a starting theme and disable motion with `.\setup.ps1 -Theme Paper -NoAnimation`. Use `-Console` for the numbered prompts in any terminal.
+
+### Supported agents
+
+| Client | CLI command | Default skill directory |
+| --- | --- | --- |
+| Claude Code | `claude` | `~/.claude/skills/cutlane` |
+| Codex | `codex` | `~/.agents/skills/cutlane` |
+| OpenCode | `opencode` | `~/.config/opencode/skills/cutlane` |
+| GitHub Copilot CLI | `copilot` | `~/.copilot/skills/cutlane` |
+| Gemini CLI | `gemini` | `~/.gemini/skills/cutlane` |
+
+Some clients also discover shared skill folders, especially `~/.agents/skills`. Setup respects `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME`. If you select an undetected client, setup separately asks whether to install it with WinGet, use an existing npm installation for Gemini, or open its official instructions if neither option applies. Declining keeps the skill. Accounts and MCP configuration remain untouched. Optional AI models can download when first used.
+
+### Verify or repair an installation
+
+The app lives in `%LOCALAPPDATA%\Programs\Cutlane-Agent`. Setup verifies SHA-256 for Cutlane and private Node downloads and checks the Microsoft signature before executing a WebView2 installer. Run setup again to check for damaged package files and reinstall. Changed skill files are backed up alongside their replacements.
+
+For a checkout or a saved copy of the script, run these separately. The first command only reports local status.
+
+```powershell
+.\setup.ps1 -CheckOnly
+.\setup.ps1 -Console
+.\setup.ps1 -Agents claude,codex,opencode
+```
+
+For unattended installation, `.\setup.ps1 -Agents detected -Yes` accepts the listed dependencies automatically. It skips optional client installs and stops if no supported clients are detected.
+
+### Choose an editing tool
+
+| Task | CLI or MCP tools |
+| --- | --- |
+| Inspect and trim | `project.get_state`, `timeline.trim_clip`, `timeline.cut_range` |
+| Animate a clip or mask | `timeline.set_keyframes`, `timeline.edit_mask_keyframe` |
+| Grade footage | `color.apply_grade`, `color.edit_node` |
+| Mix and master audio | `audio.set_bus`, `audio.master`, `desktop.measure_loudness` |
+| Remove or replace a background | `desktop.select`, `desktop.remove_background`, `desktop.replace_background` |
+| Render and export | `export.render` for a saved project or `desktop.export` for the live timeline |
+
+Use `--list-tools` for the complete argument schemas. Tools starting with `desktop.` require a [live session](#run-the-windows-editor-under-agent-control). Within a session, `desktop.list_actions` shows commands available for the current selection.
+
+### Try a cut without the GUI
+
+Use Node 24, FFmpeg and FFprobe. In a checkout, run the commands below from the repository root. No npm install is needed for file edits.
+
+```powershell
+$cli = ".\scripts\cutlane-ai-cli.mjs"
+node $cli --list-tools
+@{mediaPath="input.mp4"} | ConvertTo-Json | node $cli --project source.cutlane --exec project.create --args-file -
+node $cli --project source.cutlane --inspect
+@{start=2;end=4;ripple=$true} | ConvertTo-Json | node $cli --project source.cutlane --exec timeline.cut_range --args-file - --dry-run
+@{start=2;end=4;ripple=$true} | ConvertTo-Json | node $cli --project source.cutlane --exec timeline.cut_range --args-file - --output edit.cutlane
+@{engine="cuts";outPath="edit.mp4"} | ConvertTo-Json | node $cli --project edit.cutlane --exec export.render --args-file -
+```
+
+Use a source longer than four seconds. The example removes seconds 2–4 and saves a sibling project so the original and relative media paths stay intact. Use `--plan edits.json` for ordered edits with one undo step. Commands return JSON. On failure read stderr and the nonzero exit status. The default file edit saves in place. Existing exports and copies are protected.
+
+The `cuts` engine supports one contiguous track of plain video with embedded audio, volume and speed adjustments. The default `native` engine uses [cutlane-render](docs/project-format.md#headless-rendering). Use the Windows editor for titles and effects that need the browser renderer.
+
+### Run the Windows editor under agent control
+
+Download [Cutlane-Agent-Windows-x64.zip](https://github.com/motionedits246-max/Cutlane/releases/download/agent-windows-423e5a27/Cutlane-Agent-Windows-x64.zip). Extract the entire package and keep `media-tools` alongside the executables. The portable bridge is `cutlane-ai-cli.mjs` at the package root. Place a working copy of your project next to it or use an absolute project path.
+
+```powershell
+$cli = ".\cutlane-ai-cli.mjs"
+$session = Join-Path $env:TEMP ("cutlane-" + [guid]::NewGuid())
+node $cli --launch-desktop .\cutlane.exe --session $session --project .\edit.cutlane
+node $cli --session $session --inspect
+@{query="color"} | ConvertTo-Json | node $cli --session $session --exec desktop.list_actions --args-file -
+```
+
+Wait for the correct project to open. Use `--session $session` for edits, `desktop.save` for a revision-checked save, and `desktop.export` to submit an export job. Inspect jobs until the requested job finishes. See the skill for background removal, color grading, automation curves, mastering, controls, and export settings.
+
+For MCP, configure the command `node` with arguments `["C:/Cutlane/cutlane-ai-cli.mjs", "--stdio", "--session", "C:/path/to/session"]` using the exact directory returned at launch. Give this directory only to trusted local clients. Any process with write access can submit editor actions. Closing that editor stops the session. Normal launches leave the session bridge off. The restricted per-project MCP profiles from AI Studio remain separate.
+
+### Check the agent tools
+
+- `npm run test:agent` exercises CLI and MCP calls, shared editor operations, undo, permissions, local session transport and the standalone package.
+- `npm run test:agent-media` uses generated footage and verifies frames, sound, duration and source preservation.
+- `node scripts/check-agent-windows.mjs agent-windows` exercises a staged Windows build with WebView2. See the [packaging workflow](.github/workflows/agent-windows.yml) for build steps.
 
 ## Windows builds
 
@@ -22,7 +140,7 @@ Open **AI Studio** with **Ctrl+Shift+A**. **API** is the in-app chat: it can ins
 
 In **AI settings → API**, choose **Add provider** for an OpenAI-compatible Chat Completions endpoint or an Anthropic-compatible Messages endpoint. Enter its API base URL, choose a listed model or enter a model ID, and add a key if required. Remote endpoints must use HTTPS. Desktop keys are kept in Windows Credential Manager.
 
-**CLI bridge** is separate from in-app chat. Save the project, then add a coding-agent profile and export its Cutlane MCP configuration for the external agent. You can also ask in API chat: “Add a CLI coding agent named Review Agent using the executable review-agent.” Review and save the suggested profile explicitly. Cutlane doesn't install or start external agents. New custom profiles start with edit permissions off.
+**CLI bridge** is separate from in-app chat. Save the project, then add a coding-agent profile and export its Cutlane MCP configuration for the external agent. You can also ask in API chat to “Add a CLI coding agent named Review Agent using the executable review-agent.” Review and save the suggested profile explicitly. Creating a profile leaves external agent installation and startup to you. New custom profiles start with edit permissions off.
 
 Try “How many clips are on the timeline?” or “Make a whoosh sound effect and add it at the playhead.” Sound effects are rendered locally as editable stereo WAV clips. A supported effect can also be requested for **Media Library only**. This synthesizer is for sound effects, not speech or full songs.
 

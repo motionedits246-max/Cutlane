@@ -1,3 +1,4 @@
+import { useAgentSession } from "./agent-session";
 import { TextThemePanel, applyTextThemeChoice, readAutoCaptionTheme, type TextThemeChoice } from "./text-theme-panel";
 import { applyCaptionThemeToProject } from "./caption-theme-recipes";
 import { decodeStudioAssetXml, encodeStudioAssetXml, MAX_STUDIO_ASSET_BYTES, MAX_STUDIO_ASSET_XML_BYTES } from "./media-asset-xml";
@@ -4070,6 +4071,77 @@ function App() {
     }
   }
 
+  useAgentSession({
+    project, tools: CUTLANE_AI_TOOLS,
+    status: {
+      home, mode, busy, selection, playhead: position.current, dialog, panel, dirty, projectPath,
+      timeline: timelineKey(activeAddress), jobs, notice,
+    },
+    open: path => open(path),
+    actions: () => searchEntries(true),
+    commit: next => {
+      if (rootProject !== latestProject.current) throw new Error("The project changed. Inspect again.");
+      flushSync(() => commitRoot(root => ({
+        ...changeTimeline(root, activeAddress, () => next), audioMix: next.audioMix,
+      })));
+    },
+    select: (ids, at) => {
+      if (ids) {
+        setClipSelection(ids.at(-1) ?? null);
+        setSelection([...new Set(ids)]);
+      }
+      if (at !== undefined) seek(at);
+    },
+    frame: async at => (await import("./ai-timeline-frame")).captureAiTimelineFrame(project, at),
+    call: async (name, args) => {
+      if (name === AI_FRAME_TOOL) return (await import("./ai-timeline-frame")).captureAiTimelineFrame(project, args.at ?? position.current);
+      if (name === "settings.offer_cli_profile") return offerAiCliProfile(args);
+      return runAiSingleTool(name, args);
+    },
+    importMedia: async paths => {
+      const assets = await io.importPaths(paths);
+      if (latestProject.current !== rootProject) throw new Error("The project changed during import.");
+      addAssets(assets);
+      return assets.map(asset => asset.id);
+    },
+    cutout: (item, asset) => {
+      const id = startBackgroundRemoval(item, asset);
+      if (!id) throw new Error("Finish the current job and select an unlocked clip.");
+      return id;
+    },
+    replaceBackground: (item, asset, choice, matchLight) => {
+      if (activeJob || isLocked) throw new Error("Finish the current job and select an unlocked clip.");
+      replaceBackground(item, asset, choice, matchLight);
+    },
+    measure: range => io.measureMixLoudness(project, range),
+    cancel: id => io.cancelJob(id),
+    save: async () => {
+      if (!projectPath || !projectRevision) throw new Error("Open or save a project first.");
+      const result = await io.saveProject(rootProject, projectPath, saveHistory(history), projectRevision);
+      if (!result) throw new Error("Save canceled.");
+      if (latestProject.current === rootProject) {
+        setProjectRevision(result.revision);
+        setSaved(rootProject);
+        remember(result.path, rootProject);
+      }
+      return result;
+    },
+    export: async args => {
+      const snapshot = { ...project, width: args.width ?? project.width, height: args.height ?? project.height, fps: args.fps ?? project.fps };
+      const extras = { ...plainDelivery, ...args.extras, review: { ...plainDelivery.review, ...args.extras?.review } };
+      const reservation = await io.reserveAgentExport(args.outPath, args.format);
+      try {
+        const job = await io.startExport(snapshot, args.quality ?? "balanced", args.range, args.format, args.bitrate, extras, reservation.id);
+        if (!job) throw new Error("Export did not start.");
+        if (job.titles.length) void prepareFrames(snapshot, job);
+        return { jobId: job.id, output: args.outPath, status: "started" };
+      } catch (error) {
+        await io.releaseExportDestination(reservation.id).catch(() => {});
+        throw error;
+      }
+    },
+  });
+
   useEffect(() => {
     const win = window as Window & {
       __CUTLANE_AI__?: {
@@ -7750,6 +7822,7 @@ function App() {
       setJobs((items) => items.map((job) => job.id === id
         ? { ...job, state: "failed", detail: errorMessage(error) } : job));
     });
+    return id;
   }
 
   function setPluginJob(id: string, delta: Partial<Job>) {
