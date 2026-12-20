@@ -23,11 +23,12 @@ if ($env:OS -ne 'Windows_NT' -or $arch -ne 'AMD64' -or $PSVersionTable.PSVersion
 if ($Yes -and !$Agents) { throw 'Specify -Agents with -Yes, for example -Agents detected.' }
 
 $base = Join-Path $env:LOCALAPPDATA 'Programs\Cutlane-Agent'
-$build = '423e5a27'
+$build = '241a957b'
 $app = Join-Path $base $build
 $packageUrl = "https://github.com/motionedits246-max/Cutlane/releases/download/agent-windows-$build/Cutlane-Agent-Windows-x64.zip"
-$packageHash = '47f723a033f7eba037b725685fce2adb2533168d54cb60eb664d9af3f555b649'
-$packageBytes = 88167264
+$packageHash = '9b55454200678ceb93c099abeb7218e5d8460137f4491f6d3f2707bf4444c370'
+$packageBytes = 88172520
+$packageMiB = [Math]::Round($packageBytes / 1MB)
 $nodeVersion = '24.24.0'
 $nodeUrl = "https://nodejs.org/dist/v$nodeVersion/win-x64/node.exe"
 $nodeHash = '48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e'
@@ -98,7 +99,7 @@ function Write-SetupHeading($Title) {
 function Get-InstallPlan($Targets) {
     'DOWNLOADS'
     if (!$node) { "Private Node.js $nodeVersion from nodejs.org" }
-    if ($needsPackage) { 'Cutlane with FFmpeg, FFprobe and skill (GitHub, 84 MiB)' }
+    if ($needsPackage) { "Cutlane with FFmpeg, FFprobe and skill (GitHub, $packageMiB MiB)" }
     if (!$web) { 'Download and run the Microsoft WebView2 Runtime installer' }
     if ($node -and !$needsPackage -and $web) { 'None required. Existing tools will be checked.' }
     'APP FOLDER'
@@ -144,7 +145,7 @@ function Show-SetupPanel {
         if (!$detail) { $detail = 'Skill only. Client installation is optional.' }
         Write-PanelRow 11 $detail 2
         Write-PanelRow 12 ''
-        $packageState = if ($needsPackage) { 'Download 84 MiB' } else { 'Ready' }
+        $packageState = if ($needsPackage) { "Download $packageMiB MiB" } else { 'Ready' }
         $nodeStatus = if ($node) { $node } else { 'Download' }
         $webStatus = if ($web) { 'Ready' } else { 'Download' }
         Write-PanelRow 13 "Cutlane   $packageState       Node.js   $nodeStatus" 1
@@ -434,31 +435,13 @@ function Save-SkillFile($Path, $Text) {
 }
 
 function Install-AgentSkills {
-    # Adapt the exact skill bundled in the verified release for any working directory.
+    # The checkout, portable build and all agents share the exact same skill.
+    # Keep machine-specific paths in data so updates never rewrite instructions.
+    $active = [ordered]@{ build=$build; directory=$app; node=$nodePath }
+    Save-SkillFile "$base\active.json" ($active | ConvertTo-Json)
     $sourceDir = Join-Path $app $skillSource
     $text = [IO.File]::ReadAllText("$sourceDir\SKILL.md")
     $yaml = [IO.File]::ReadAllText("$sourceDir\agents\openai.yaml")
-    $intro = @'
-Use PowerShell from the user's working directory. Set these variables in every new shell. No checkout, global Node, or PATH changes are needed.
-
-```powershell
-$node = '__NODE__'
-$cutlane = '__APP__'
-$cli = Join-Path $cutlane 'cutlane-ai-cli.mjs'
-$editor = Join-Path $cutlane 'cutlane.exe'
-$probe = Join-Path $cutlane 'media-tools\ffprobe.exe'
-```
-'@
-    $intro = $intro.Replace('__NODE__', $nodePath.Replace("'","''")).Replace('__APP__', $app.Replace("'","''"))
-    $start = $text.IndexOf('Use Node 24 from the Cutlane checkout.')
-    $end = $text.IndexOf('## Inspect before editing')
-    if ($start -lt 0 -or $end -le $start) { throw 'Unexpected skill template in the package.' }
-    $text = $text.Substring(0, $start) + $intro + "`n`n" + $text.Substring($end)
-    $text = $text -replace '(?m)^Use the Windows build from this branch[^\r\n]*', 'Use the variables above, a saved working copy and a fresh local session directory. The live editor requires Microsoft WebView2.'
-    $text = $text -replace '(?m)^\$cli = "\.\\cutlane-ai-cli\.mjs"\r?\n', ''
-    $text = $text.Replace('node $cli --','& $node $cli --').Replace('node scripts/cutlane-ai-cli.mjs','& $node $cli')
-    $text = $text.Replace('--launch-desktop .\cutlane.exe','--launch-desktop $editor')
-    $text = $text.Replace('`ffprobe -v','`& $probe -v').Replace('outside the checkout','across directories')
     foreach ($target in $selected) {
         Save-SkillFile "$($target.Dir)\SKILL.md" $text
         if ($target.Id -eq 'codex') { Save-SkillFile "$($target.Dir)\agents\openai.yaml" $yaml }
@@ -555,7 +538,7 @@ if (!$ui.Active) {
     }
 }
 if (!$selected.Count) { Write-Host 'Setup canceled. No changes made.'; return }
-Write-SetupHeading '03   Installing'
+Write-SetupHeading "03   Installing $build"
 Write-Host ('  Skills for ' + (($selected | ForEach-Object { $_.Title }) -join ', '))
 $stage = Join-Path $base ('.setup-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($stage)

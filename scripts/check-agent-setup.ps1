@@ -120,9 +120,16 @@ $open = "$env:XDG_CONFIG_HOME\opencode\skills\cutlane\SKILL.md"
 foreach ($file in $claude,$codex,$open) { Assert-Setup (Test-Path -LiteralPath $file) $file }
 Assert-Setup (!(Test-Path "$env:USERPROFILE\.gemini")) 'no unselected destinations'
 $skill = [IO.File]::ReadAllText($codex)
-Assert-Setup ($skill.StartsWith('---') -and !$skill.Contains('scripts/cutlane-ai-cli.mjs') -and $skill.Contains('& $node $cli --launch-desktop $editor')) 'skill uses installed paths'
+Assert-Setup ($skill.StartsWith('---') -and $skill.Contains('& $node $cli --launch-desktop $editor')) 'skill uses installed paths'
+$bundled = Join-Path $after.Directory '.agents\skills\cutlane\SKILL.md'
+foreach ($file in $claude,$codex,$open) {
+    Assert-Setup ((Get-FileHash -LiteralPath $file).Hash -eq (Get-FileHash -LiteralPath $bundled).Hash) 'installed skill matches the bundle byte for byte'
+}
+$checkout = [IO.File]::ReadAllText((Resolve-Path '.agents\skills\cutlane\SKILL.md').Path)
+Assert-Setup ($skill.Replace("`r`n","`n") -ceq $checkout.Replace("`r`n","`n")) 'no skill drift between source and packaged Windows agent'
 $snippet = [regex]::Match($skill,'(?s)```powershell\s+(.*?)```').Groups[1].Value
 . ([scriptblock]::Create($snippet))
+Assert-Setup ($node -eq $after.Node -and $cutlane -eq $after.Directory) 'active runtime resolves the verified Node and installed build'
 $tools = & $node $cli --list-tools | Out-String | ConvertFrom-Json
 Assert-Setup ($tools.tools.Count -ge 63 -and (Test-Path $editor) -and (Test-Path $probe)) 'run installed skill example from another directory'
 [IO.File]::WriteAllText($claude, 'custom content')

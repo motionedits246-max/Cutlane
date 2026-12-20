@@ -3049,31 +3049,40 @@ impl Graph {
                     let opacity = clip.opacity.clamp(0.0, 100.0) / 100.0;
                     edits.push(if hdr { format!("lutyuv=a='val*{opacity:.4}'") } else { format!("colorchannelmixer=aa={opacity:.4}") });
                 }
+                // FFmpeg's fade filter requires a fixed frame size. With animated scale,
+                // modulate the current alpha plane instead, keeping masks and opacity.
+                let changing_size = clip.keys.iter().any(|key| key.scale.is_some())
+                    || transform.has_modifier("scale") || clip.motion_parent.is_some()
+                    || clip.zoom_in.unwrap_or(0.0) > 0.0 || clip.zoom_out.unwrap_or(0.0) > 0.0;
+                let fade_alpha = |incoming: bool, start: f64, duration: f64| {
+                    if changing_size {
+                        let ramp = format!("clip((T-{start:.6})/{duration:.6},0,1)");
+                        let factor = if incoming { ramp } else { format!("1-{ramp}") };
+                        hdr_timeline::alpha(&format!("alpha(X,Y)*({factor})"), hdr)
+                    } else {
+                        let direction = if incoming { "in" } else { "out" };
+                        format!("fade=t={direction}:st={start:.6}:d={duration:.6}:alpha=1")
+                    }
+                };
                 let fade_in = legacy_cut
                     .filter(|cut| cut.kind == "dissolve")
                     .map(|cut| cut.duration)
                     .unwrap_or(clip.fade_in)
                     .max(clip.visual_fade_in.unwrap_or(0.0));
                 if fade_in > 0.0 {
-                    edits.push(format!(
-                        "fade=t=in:st=0:d={:.6}:alpha=1",
-                        fade_in.min(length)
-                    ));
+                    edits.push(fade_alpha(true, 0.0, fade_in.min(length)));
                 }
                 let fade_out = clip.fade_out.max(clip.visual_fade_out.unwrap_or(0.0));
                 if fade_out > 0.0 {
                     let duration = fade_out.min(length);
-                    edits.push(format!(
-                        "fade=t=out:st={:.6}:d={duration:.6}:alpha=1",
-                        length - duration
-                    ));
+                    edits.push(fade_alpha(false, length - duration, duration));
                 }
                 if head_hold > 0.0 || tail_hold > 0.0 {
                     edits.push(format!("tpad=start_mode=clone:start_duration={head_hold:.6}:stop_mode=clone:stop_duration={tail_hold:.6}"));
                 }
                 if let Some(cut) = transition.as_ref().filter(|cut| cut.centered()) {
                     if cut.kind == "dissolve" {
-                        edits.push(format!("fade=t=in:st=0:d={:.6}:alpha=1", cut.duration));
+                        edits.push(fade_alpha(true, 0.0, cut.duration));
                     } else if let Some(axis) = wipe_axis(&cut.kind) {
                         edits.push(hdr_timeline::alpha(&format!("alpha(X,Y)*lte({axis},min(1,T/{:.6}))", cut.duration), hdr));
                     }

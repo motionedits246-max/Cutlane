@@ -1,7 +1,7 @@
 name: Check Cutlane agent setup
 on:
   push:
-    branches: ['feature/agent-cli']
+    branches: ['main', 'feature/agent-cli']
     paths: ['setup.ps1', 'scripts/check-agent-setup.ps1', '.github/workflows/agent-setup.yml']
   workflow_dispatch:
 
@@ -37,4 +37,6 @@ jobs:
         run: ./scripts/check-agent-setup.ps1
       - name: Exercise installed CLI, renderer and editor
         shell: pwsh
-        run: node scripts/check-agent-windows.mjs "$env:RUNNER_TEMP\Cutlane setup test\Local\Programs\Cutlane-Agent\423e5a27"
+        run: |
+          $active = Get-Content -LiteralPath "$env:RUNNER_TEMP\Cutlane setup test\Local\Programs\Cutlane-Agent\active.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          node scripts/check-agent-windows.mjs $active.directory

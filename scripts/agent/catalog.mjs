@@ -26,7 +26,17 @@ const roles = Object.keys(model.audioRoles);
 const position = { at: num, timelineAt: num };
 const destination = { to: num, toTimelineAt: num };
 const channel = choice(...model.keyChannels, "gain", "volume", "pan", "size");
-const key = { channel, ...position, value: num, curve: { description: "linear, smooth, ease-in, ease-out, two or four curve handles, or null" } };
+const key = { channel, ...position, value: num, curve: {
+  type: ["string", "array", "null"],
+  description: "Named easing, two handles, four ordered transform handles [x1,y1,x2,y2], or null to reset.",
+  anyOf: [choice("linear", "smooth", "ease-in", "ease-out"), list(bounds(0, 1), 2, 2),
+    list(bounds(0, 1), 4, 4), { type: "null" }],
+} };
+const maskGeometry = record({
+  x: bounds(-100, 200), y: bounds(-100, 200), width: bounds(1, 200), height: bounds(1, 200),
+  rotation: bounds(-360, 360), feather: bounds(0, 100), expansion: bounds(-100, 100),
+  rounding: bounds(0, 100), opacity: bounds(0, 100),
+});
 const operation = choice("set", "move", "remove");
 const geometry = { operation, ...position, ...destination };
 const search = { query: str, offset: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1, maximum: 200 } };
@@ -37,11 +47,12 @@ export function extendCatalog(tool, clip) {
   tool("timeline.list_geometry_keyframes", "Inspect masks or corner pin keys.", { ...clip, kind: choice("mask", "cornerPin"), maskId: str, offset: num }, ["kind"], "inspect");
   tool("timeline.add_keyframe", "Set a transform or audio key. Use clip-relative at or absolute timelineAt.",
     { ...clip, ...key }, ["channel", "value"]);
-  tool("timeline.set_keyframes", "Set up to 64 transform or audio points with easing.", { ...clip, points: list(record(key)) }, ["points"]);
+  tool("timeline.set_keyframes", "Merge up to 64 points, replacing only matching channel and time pairs.", { ...clip, points: list(record(key)) }, ["points"]);
   tool("timeline.move_keyframe", "Move a transform or audio key.", { ...clip, channel, ...position, ...destination }, ["channel"]);
   tool("timeline.remove_keyframe", "Remove a transform or audio key.", { ...clip, channel, ...position }, ["channel"]);
-  tool("timeline.edit_mask_keyframe", "Animate mask geometry.", { ...clip, ...geometry, maskId: str, geometry: obj }, ["operation"]);
-  tool("timeline.edit_corner_pin_keyframe", "Animate perspective with four normalized point pairs.",
+  tool("timeline.edit_mask_keyframe", "Animate mask geometry. Circles and squares require equal width and height.",
+    { ...clip, ...geometry, maskId: str, geometry: maskGeometry }, ["operation"]);
+  tool("timeline.edit_corner_pin_keyframe", "Use normalized [x,y] pairs in order top-left, top-right, bottom-left, bottom-right.",
     { ...clip, ...geometry, corners: list(list(num, 2, 2), 4, 4) }, ["operation"]);
   tool("timeline.add_mask", "Add a shape mask and return its ID.", { ...clip,
     shape: choice(...masks.shapes.map(s => s.toLowerCase()).filter(s => s !== "custom")), inverted: bool,
@@ -70,10 +81,11 @@ export function extendCatalog(tool, clip) {
   tool("audio.set_strip", "Set gain, pan, channels and processing on one clip or track.", { ...clip, trackId: str, strip }, ["strip"]);
   tool("desktop.list_actions", "Search all currently available Windows commands, shortcuts, presets and timeline entries.", search, [], mode);
   tool("desktop.run_action", "Run a current action by exact ID. Inspect state for dialogs and background work.", { id: str }, ["id"], mode);
-  tool("desktop.list_controls", "Read current visible buttons, fields, options and canvases.", search, [], mode);
+  tool("desktop.list_controls", "List visible controls (default 60). Each call refreshes IDs. Follow nextOffset for more.", search, [], mode);
   tool("desktop.control", "Interact with a current control by its returned ID. Coordinates use fractions of its bounds.",
     { id: str, action: choice("click", "doubleClick", "change", "focus", "key", "drag", "contextMenu", "hover"),
-      value: str, key: str, x: bounds(0, 1), y: bounds(0, 1), endX: bounds(0, 1), endY: bounds(0, 1) }, ["id", "action"], mode);
+      value: { ...str, minLength: 0, description: "Use an empty string to clear a text field." },
+      key: str, x: bounds(0, 1), y: bounds(0, 1), endX: bounds(0, 1), endY: bounds(0, 1) }, ["id", "action"], mode);
   tool("desktop.select", "Select clips and/or seek the live playhead.", { clipIds: list(str, 0, 500), at: num }, [], mode);
   tool("desktop.list_tools", "List the active editor's AI Studio tool definitions.", {}, [], mode);
   tool("desktop.call_tool", "Call one registered AI Studio tool with its own permissions.", { name: str, args: obj }, ["name", "args"], mode);
