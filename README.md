@@ -23,7 +23,7 @@ curl.exe -fsSL https://raw.githubusercontent.com/motionedits246-max/Cutlane/main
 ```
 
 1. Use **Up/Down** to move and **Space** to toggle agents. Setup preselects the CLIs it detects on PATH and in common per-user locations.
-2. Press **Enter** to review the folders and downloads. Press **Y** to install the [agent prerelease](https://github.com/motionedits246-max/Cutlane/releases/tag/agent-windows-423e5a27). It includes FFmpeg and FFprobe. Setup reuses Node.js 24+ or offers a private Node.js 24 runtime. It also checks for Microsoft WebView2, which the live editor needs.
+2. Press **Enter** to review the folders and downloads. Press **Y** to install the [agent prerelease](https://github.com/motionedits246-max/Cutlane/releases/tag/agent-windows-241a957b). It includes FFmpeg and FFprobe. Setup reuses Node.js 24+ or offers a private Node.js 24 runtime. It also checks for Microsoft WebView2, which the live editor needs.
 3. Restart your agent. Try the request below with the path to a local video longer than four seconds.
 
 > Use Cutlane to cut seconds 2–4 from `C:\Videos\input.mp4` and close the gap. Keep the source intact. Save a new project, export an MP4 and verify that the result is two seconds shorter.
@@ -55,7 +55,17 @@ Some clients also discover shared skill folders, especially `~/.agents/skills`. 
 
 ### Verify or repair an installation
 
-The app lives in `%LOCALAPPDATA%\Programs\Cutlane-Agent`. Setup verifies SHA-256 for Cutlane and private Node downloads and checks the Microsoft signature before executing a WebView2 installer. Run setup again to check for damaged package files and reinstall. Changed skill files are backed up alongside their replacements.
+To update, rerun the [PowerShell command](#install-on-windows-x64), select your agents again and restart them after setup finishes. If you have build `423e5a27`, update before using a dissolve on a clip with animated scale. The new renderer keeps the dissolve and scale keyframes together.
+
+The app lives in `%LOCALAPPDATA%\Programs\Cutlane-Agent`. Setup verifies SHA-256 for Cutlane and private Node downloads and checks the Microsoft signature before executing a WebView2 installer. Rerun setup to repair damaged package files. It backs up changed skills and copies the same instructions to each selected agent.
+
+To verify which build and Node executable the skill uses, run this in PowerShell after installation.
+
+```powershell
+$install = Get-Content -Raw -Encoding UTF8 "$env:LOCALAPPDATA\Programs\Cutlane-Agent\active.json" | ConvertFrom-Json
+$install
+& $install.node (Join-Path $install.directory 'cutlane-ai-cli.mjs') --list-tools
+```
 
 For a checkout or a saved copy of the script, run these separately. The first command only reports local status.
 
@@ -100,7 +110,7 @@ The `cuts` engine supports one contiguous track of plain video with embedded aud
 
 ### Run the Windows editor under agent control
 
-Download [Cutlane-Agent-Windows-x64.zip](https://github.com/motionedits246-max/Cutlane/releases/download/agent-windows-423e5a27/Cutlane-Agent-Windows-x64.zip). Extract the entire package and keep `media-tools` alongside the executables. The portable bridge is `cutlane-ai-cli.mjs` at the package root. Place a working copy of your project next to it or use an absolute project path.
+Download [Cutlane-Agent-Windows-x64.zip](https://github.com/motionedits246-max/Cutlane/releases/download/agent-windows-241a957b/Cutlane-Agent-Windows-x64.zip). Extract the entire package and keep `media-tools` alongside the executables. The portable bridge is `cutlane-ai-cli.mjs` at the package root. Place a working copy of your project next to it or use an absolute project path.
 
 ```powershell
 $cli = ".\cutlane-ai-cli.mjs"
@@ -110,7 +120,7 @@ node $cli --session $session --inspect
 @{query="color"} | ConvertTo-Json | node $cli --session $session --exec desktop.list_actions --args-file -
 ```
 
-Wait for the correct project to open. Use `--session $session` for edits, `desktop.save` for a revision-checked save, and `desktop.export` to submit an export job. Inspect jobs until the requested job finishes. See the skill for background removal, color grading, automation curves, mastering, controls, and export settings.
+Wait for the correct project to open. Use `--session $session` for edits, `desktop.save` for a revision-checked save, and `desktop.export` to submit an export job. Match the returned `jobId` to `jobs[].id` in `--inspect` and check `state` until it reaches `done`, `failed` or `canceled`. Inspect `detail` if the job fails. See the [skill](.agents/skills/cutlane/SKILL.md) for background removal, grading, automation curves, mastering, controls and export settings.
 
 For MCP, configure the command `node` with arguments `["C:/Cutlane/cutlane-ai-cli.mjs", "--stdio", "--session", "C:/path/to/session"]` using the exact directory returned at launch. Give this directory only to trusted local clients. Any process with write access can submit editor actions. Closing that editor stops the session. Normal launches leave the session bridge off. The restricted per-project MCP profiles from AI Studio remain separate.
 
