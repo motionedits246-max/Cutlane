@@ -37,6 +37,8 @@ export function inspect(project) {
       start: c.start, end: model.endOf(c), source: c.source, length: c.length,
       rate: c.rate, volume: c.volume, text: c.text, caption: c.caption,
       x: c.x, y: c.y, scale: c.scale, opacity: c.opacity, rotation: c.rotation,
+      look: c.look, basicLook: c.basicLook, exposure: c.exposure, contrast: c.contrast, saturation: c.saturation,
+      temperature: c.temperature, tint: c.tint, transition: c.transition,
       effects: c.effects, masks: c.masks?.map(m => ({ id: m.id, shape: m.shape })), keyframes: c.keys?.length ?? 0, gradeNodes: (c.grades ?? []).map(g => g.label || g.id),
     })),
   };

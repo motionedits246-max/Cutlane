@@ -89,7 +89,13 @@ export async function dispatchLive(app, tool, args) {
   if (tool === "desktop.list_controls") return listControls(args);
   if (tool === "desktop.control") return interact(args);
   if (status.home || status.mode === "Photo") throw new Error("Open a video project in the editor first.");
-  if (tool === "desktop.cancel_job") return app.cancel(args.id);
+  if (tool === "desktop.cancel_job") {
+    const job = status.jobs?.find(item => item.id === args.id);
+    if (!job) throw new Error("Unknown job ID. Refresh --inspect and check jobs[].id.");
+    if (job.state !== "running" || job.canCancel === false) throw new Error("Job is not running or cannot be canceled.");
+    await app.cancel(args.id);
+    return { jobId: args.id, cancellationRequested: true };
+  }
   if (status.busy) throw new Error(`Editor busy: ${status.busy}`);
   if (mode === "inspect") return inspectKeys(project, tool, args);
   if (mode === "edit" || mode === "batch") {
@@ -118,7 +124,11 @@ export async function dispatchLive(app, tool, args) {
       if (!app.tools.some(t => t.name === args.name)) throw new Error("Unknown AI Studio tool.");
       return { output: await app.call(args.name, args.args) };
     case "desktop.frame": return { frame: await app.frame(args.at ?? status.playhead) };
-    case "desktop.import_media": return { assetIds: await app.importMedia(args.paths) };
+    case "desktop.import_media": {
+      const assetIds = await app.importMedia(args.paths);
+      if (!assetIds.length) throw new Error("No media imported. Check the source paths and formats.");
+      return { assetIds };
+    }
     case "desktop.measure_loudness": return { report: await app.measure(args.range) };
     case "desktop.save": return app.save();
     case "desktop.export": return app.export(args);

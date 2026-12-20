@@ -86,10 +86,21 @@ function Click-Button([string] $Name) {
 }
 
 function Click-PhotoMenu([string] $Name) {
-    Click-Button '^Menu$'
+    # A closing native picker or a newly mounted canvas can dismiss the popover
+    # after Invoke returns. Only reopen a closed menu, never retry its command.
+    $retry = @{ next = [DateTime]::MinValue; attempts = 0 }
     $control = Wait-For "enabled Photo menu item $Name" {
         $candidate = Find-Control $Name
-        if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
+        if ($candidate -and $candidate.Current.IsEnabled) { return $candidate }
+        if (!$candidate -and $retry.attempts -lt 3 -and [DateTime]::UtcNow -ge $retry.next -and
+            !(Find-Control '^Photo menu$' ([System.Windows.Automation.ControlType]::Menu))) {
+            $menu = Find-Control '^Menu$' $button
+            if ($menu -and $menu.Current.IsEnabled) {
+                Click-Control $menu
+                $retry.attempts++
+                $retry.next = [DateTime]::UtcNow.AddSeconds(2)
+            }
+        }
     }
     Click-Control $control
 }

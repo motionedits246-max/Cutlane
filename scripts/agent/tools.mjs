@@ -20,7 +20,7 @@ function tool(name, description, properties, required = [], mode = "edit") {
   if (mode === "edit" || mode === "batch" || mode === "import") schema.expectedRevision = string;
   if (mode === "asset" || mode === "desktop") delete schema.projectPath;
   const args = Object.entries(schema).map(([key, spec]) =>
-    key + (required.includes(key) ? ": " : "?: ") + (spec.enum?.join(" | ") ?? spec.type));
+    key + (required.includes(key) ? ": " : "?: ") + (spec.enum?.join(" | ") ?? (Array.isArray(spec.type) ? spec.type.join(" | ") : spec.type)));
   registry.set(name, { name, mode, description, args: "{ " + args.join(", ") + " }",
     inputSchema: { type: "object", properties: schema, required, additionalProperties: false } });
 }
@@ -67,6 +67,13 @@ export const desktopNames = new Set([...registry.values()].filter(t => t.mode ==
 export const tools = [...registry.values()].map(({ mode, ...item }) => item);
 
 function validate(field, value, spec) {
+  if (spec.anyOf) {
+    for (const option of spec.anyOf) {
+      try { validate(field, value, option); return; } catch { /* Try the next allowed shape. */ }
+    }
+    throw new Error(`Invalid ${field}. ${spec.description}`);
+  }
+  if (spec.type === "null" && value === null) return;
   if (!spec.type) return;
   if (spec.type === "array") {
     if (!Array.isArray(value) || value.length < spec.minItems || value.length > spec.maxItems)
@@ -83,7 +90,7 @@ function validate(field, value, spec) {
       validate(`${field}.${key}`, entry, spec.properties[key]);
     }
   } else if ((spec.type === "integer" ? !Number.isInteger(value) : typeof value !== spec.type)
-      || (spec.type === "string" && !value.trim()) || (spec.enum && !spec.enum.includes(value))
+      || (spec.type === "string" && spec.minLength !== 0 && !value.trim()) || (spec.enum && !spec.enum.includes(value))
       || (typeof value === "number" && (!Number.isFinite(value) || value < spec.minimum
         || value > spec.maximum || (spec.multipleOf && value % spec.multipleOf !== 0)))) {
     throw new Error(`Invalid ${field}. See --list-tools for allowed values.`);

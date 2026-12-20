@@ -86,7 +86,7 @@ function parseCorners(raw: unknown): Quad {
     throw new Error("Provide all four corner positions in order: top-left, top-right, bottom-left, bottom-right.");
   }
   const quad = raw as Quad;
-  if (!validQuad(quad)) throw new Error("Corner positions must form a convex quadrilateral and each coordinate must be between −0.5 and 1.5.");
+  if (!validQuad(quad)) throw new Error("Corner positions must form a convex quadrilateral in top-left, top-right, bottom-left, bottom-right order. Each coordinate must be between −0.5 and 1.5.");
   return quad.map(([x, y]) => [x, y]) as Quad;
 }
 

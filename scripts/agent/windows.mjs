@@ -41,6 +41,14 @@ export function callDesktop(session, tool, args) {
     throw new Error("Live tools use the active timeline. Use desktop.import_media, desktop.export and desktop.save for Windows I/O.");
   if (mode === "batch") for (const step of args.edits) checkTool(step.tool, step.args, true);
   const directory = fs.realpathSync(session);
+  // Reject a missing entry before the editor can import a partial batch.
+  if (tool === "desktop.import_media") {
+    for (const file of args.paths) {
+      if (!path.isAbsolute(file)) throw new Error(`Expected an absolute media path: ${file}`);
+      const stat = fs.statSync(file, { throwIfNoEntry: false });
+      if (!stat?.isFile() && !stat?.isDirectory()) throw new Error(`Media path unavailable: ${file}`);
+    }
+  }
   const id = randomUUID();
   const base = path.join(directory, id);
   const request = base + ".request";
